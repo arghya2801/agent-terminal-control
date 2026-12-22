@@ -9,7 +9,7 @@
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import { agents, answer, queuedImages, catalog, interrupt, askBtw, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, rewind, send, wake, setEffort, setMode, setModel, switchProvider } from './agent.svelte';
-  import { activity, blocks, STANDALONE, summarize, thoughtLine, type Block } from './work';
+  import { activity, blocks, isComment, STANDALONE, summarize, thoughtLine, type Block } from './work';
   import { families, keptEffort, versionOf } from './models';
   import { getActiveKey, queuePrompt } from '../terminal/manager';
   import { providerName } from '../lib/agents';
@@ -434,11 +434,17 @@
                   {:else if it.kind === 'assistant'}
                     {#if it.text}<div class="step text" class:sub={!!it.parent} class:final={fin.has(it.id)}><Markdown text={it.text} /></div>{/if}
                   {:else if it.kind === 'thinking'}
-                    {#if it.text}
+                    {#if it.text && isComment(it.text)}
+                      <div class="step comment" class:sub={!!it.parent}>
+                        <span class="icon"><Icon name="sparkle" size={14} /></span>
+                        <div><Markdown text={it.text} /></div>
+                      </div>
+                    {:else if it.text}
                       <details class="step thinking" class:sub={!!it.parent} open={!!appState.settings?.ui.thinkingOpen}>
                         <summary class="row">
                           <span class="icon"><Icon name="sparkle" size={14} /></span>
-                          <span class="what">{thoughtLine(it.text) || 'Thought'}</span>
+                          <span class="what folded">{thoughtLine(it.text) || 'Thought'}</span>
+                          <span class="what unfolded">Thought</span>
                           <span class="chev" aria-hidden="true"><Icon name="chevron" size={12} /></span>
                         </summary>
                         <div class="thought"><Markdown text={it.text} /></div>
@@ -878,6 +884,24 @@
   }
   .thinking .row {
     color: var(--fg-faint);
+  }
+  /* Open, the thought itself says what its line did. */
+  .thinking[open] .folded,
+  .thinking:not([open]) .unfolded {
+    display: none;
+  }
+  .comment {
+    display: flex;
+    gap: 8px;
+    padding: 4px 0;
+    font-size: calc(13px * var(--chat-scale, 1));
+    color: var(--fg-dim);
+  }
+  .comment > div {
+    min-width: 0;
+  }
+  .comment .icon {
+    height: calc(1em * var(--chat-line, 1.6));
   }
   .thought {
     margin: 2px 0 8px 7px;

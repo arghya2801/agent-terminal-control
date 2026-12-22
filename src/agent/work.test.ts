@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activity, blocks, cleanCommand, relativePaths, jsonError, restoreEol, summarize, thoughtLine, toolVerb } from './work';
+import { activity, blocks, cleanCommand, isComment, relativePaths, jsonError, restoreEol, summarize, thoughtLine, toolVerb } from './work';
 import type { ChatItem } from '../../sidecar/protocol';
 
 const tool = (id: string, name: string, input = '', extra: Partial<ChatItem> = {}): ChatItem => ({ id, kind: 'tool', tool: name, input, done: true, ...extra });
@@ -45,11 +45,15 @@ describe('relativePaths', () => {
 });
 
 describe('activity', () => {
-  it('names the running call, the thought, or the reply', () => {
+  it('names the running call or the reply, and leaves a thought to its row', () => {
     expect(activity([tool('1', 'Bash', 'npm test', { done: false })], null)).toBe('Running npm test');
-    expect(activity([{ id: 'x', kind: 'thinking', text: '**Checking the resize path**\nmore' }], null)).toBe('Checking the resize path');
+    expect(activity([{ id: 'x', kind: 'thinking', text: '**Checking the resize path**\nmore' }], null)).toBe('Thinking');
     expect(activity([{ id: 'x', kind: 'assistant', text: 'Hi' }], null)).toBe('Writing');
     expect(activity([], null)).toBe('Thinking');
+  });
+  it('shows a short thought whole and folds a long one', () => {
+    expect(isComment('The branch still exists, so I am backing up first.')).toBe(true);
+    expect(isComment('x'.repeat(501))).toBe(false);
   });
   it('takes the first sentence of a thought without a heading', () => {
     expect(thoughtLine('The `fit` runs early. Then it resizes.')).toBe('The fit runs early.');

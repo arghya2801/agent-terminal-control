@@ -131,8 +131,8 @@ export function relativePaths(text: string, cwd: string | null): string {
   return text.replace(new RegExp(`${pattern}[\\\\/]`, 'gi'), '');
 }
 
-/** What the agent is doing now, from its newest step: the call it runs, its thought, or
- *  the reply it writes. */
+/** What the agent is doing now, from its newest step: the call it runs, or the reply it
+ *  writes. A thought has its own row, so it is not said twice. */
 export function activity(steps: ChatItem[], cwd: string | null): string {
   const last = steps.at(-1);
   if (!last) return 'Thinking';
@@ -140,10 +140,13 @@ export function activity(steps: ChatItem[], cwd: string | null): string {
     const input = toolAction(last.tool) === 'command' ? cleanCommand(last.input ?? '', cwd) : relativePaths(last.input ?? '', cwd);
     return `${toolVerb(last.tool, true)} ${input}`.trim();
   }
-  if (last.kind === 'thinking') return thoughtLine(last.text ?? '') || 'Thinking';
+  if (last.kind === 'thinking') return 'Thinking';
   if (last.kind === 'assistant') return 'Writing';
   return 'Working';
 }
+
+/** A thought short enough to show whole, as the agent's running comments are (#338). */
+export const isComment = (markdown: string) => markdown.trim().length <= 500;
 
 /** A thought's bold heading, or else its first sentence, as plain text. */
 export function thoughtLine(markdown: string): string {

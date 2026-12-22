@@ -19,6 +19,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - A chat whose subagents are still running shows as working, not as waiting on you.
 - Agents asking a question or for permission have their own Asking group and colour, apart from the ones that finished.
 - Idle times carry on after a restart.
+- Short thoughts show whole instead of folded, and an open thought no longer repeats its first line.
 
 ## [0.8.1] - 2026-12-22
 
