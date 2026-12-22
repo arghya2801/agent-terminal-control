@@ -11,7 +11,9 @@ type Launch = { cwd: string; exe: string; args: string[]; env?: Record<string, s
 /** `codex app-server` with `server` flags. ATC passes npm's codex.js, not its .cmd shim; a
  *  shim given by path only starts through cmd.exe, so each argument is quoted for it. */
 function spawnCodex(o: Launch, server: string[]): ChildProcessWithoutNullStreams {
-  const args = ['app-server', ...server];
+  // Without it Codex has no tool to ask questions with. `-c`, not `--enable`: a CLI that lacks
+  // the feature ignores the setting instead of refusing to start.
+  const args = ['app-server', '-c', 'features.default_mode_request_user_input=true', ...server];
   const opts = { cwd: o.cwd, env: { ...process.env, ...o.env }, windowsHide: true };
   if (o.exe.endsWith('.js')) return spawn(process.execPath, [o.exe, ...args], opts);
   const shim = /\.(cmd|bat)$/i.test(o.exe);
@@ -168,7 +170,7 @@ class Server {
         log('codex line:', String(e));
       }
     });
-    this.started = this.send('initialize', { clientInfo: { name: 'atc', title: 'ATC', version: '1' } }).then(() => this.write({ method: 'initialized' }));
+    this.started = this.send('initialize', { clientInfo: { name: 'atc', title: 'ATC', version: '1' }, capabilities: { experimentalApi: true, requestAttestation: false } }).then(() => this.write({ method: 'initialized' }));
   }
 
   static reader(o: Launch, args: string[]): Server {

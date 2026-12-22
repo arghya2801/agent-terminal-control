@@ -238,7 +238,7 @@
     background: color-mix(in srgb, var(--danger) 12%, transparent);
   }
   .question p {
-    margin: 0 0 8px;
+    margin: 0 0 6px;
     color: var(--fg-bright);
   }
   .muted {
@@ -246,8 +246,8 @@
   }
   .options {
     display: grid;
-    gap: 6px;
-    margin-bottom: 8px;
+    gap: 4px;
+    margin-bottom: 6px;
   }
   .option {
     all: unset;
@@ -255,7 +255,7 @@
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 8px 12px;
+    padding: 5px 10px;
     border: 1px solid var(--border);
     border-radius: calc(10px * var(--radius-scale, 1));
     cursor: pointer;
@@ -317,7 +317,8 @@
     padding: 0 10px;
   }
   .question .field {
-    margin-bottom: 10px;
+    height: 28px;
+    margin-bottom: 6px;
   }
   .field::placeholder {
     color: var(--fg-faint);
