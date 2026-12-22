@@ -11,6 +11,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Right-clicking a link offers Open and Copy link.
 - File paths written as inline code are links.
 - Send now (Ctrl+X Ctrl+S) no longer interrupts Codex; the message joins the running turn.
+- Codex can ask questions, and they show in the question card. The card is more compact.
 
 ## [0.8.0] - 2026-11-28
 

@@ -11,7 +11,9 @@ type Launch = { cwd: string; exe: string; args: string[]; env?: Record<string, s
 /** `codex app-server` with `server` flags. ATC passes npm's codex.js, not its .cmd shim; a
  *  shim given by path only starts through cmd.exe, so each argument is quoted for it. */
 function spawnCodex(o: Launch, server: string[]): ChildProcessWithoutNullStreams {
-  const args = ['app-server', ...server];
+  // Without it Codex has no tool to ask questions with. `-c`, not `--enable`: a CLI that lacks
+  // the feature ignores the setting instead of refusing to start.
+  const args = ['app-server', '-c', 'features.default_mode_request_user_input=true', ...server];
   const opts = { cwd: o.cwd, env: { ...process.env, ...o.env }, windowsHide: true };
   if (o.exe.endsWith('.js')) return spawn(process.execPath, [o.exe, ...args], opts);
   const shim = /\.(cmd|bat)$/i.test(o.exe);
@@ -168,7 +170,7 @@ class Server {
         log('codex line:', String(e));
       }
     });
-    this.started = this.send('initialize', { clientInfo: { name: 'atc', title: 'ATC', version: '1' } }).then(() => this.write({ method: 'initialized' }));
+    this.started = this.send('initialize', { clientInfo: { name: 'atc', title: 'ATC', version: '1' }, capabilities: { experimentalApi: true, requestAttestation: false } }).then(() => this.write({ method: 'initialized' }));
   }
 
   static reader(o: Launch, args: string[]): Server {
@@ -433,6 +435,13 @@ export class Codex {
         this.live({ t: 'item', item: { id: `review:${p.reviewId}`, kind: 'tool', tool: 'Reviewer', input: `${r.status ?? 'decided'}${risk}: ${firstLine(String(what))}`, body: clip(String(what)), output: r.rationale ?? '', done: true, error: r.status !== 'approved' } });
         return;
       }
+      // Codex can settle a question itself; its card must go with it.
+      case 'serverRequest/resolved':
+        for (const [id, r] of this.requests) if (r.rpc === p.requestId) {
+          this.requests.delete(id);
+          this.live({ t: 'resolved', id });
+        }
+        return;
       case 'turn/plan/updated':
         this.live({ t: 'plan', steps: (p.plan ?? []).map((s: Obj) => ({ text: s.step, status: s.status === 'completed' ? 'done' : s.status === 'inProgress' ? 'active' : 'pending' })) });
         return;
@@ -473,7 +482,7 @@ export class Codex {
     } else if (method === 'item/permissions/requestApproval') {
       request = { id, kind: 'permission', tool: 'Permissions', input: p.reason ?? 'Wider access', body: JSON.stringify(p.permissions, null, 2), always: true };
     } else if (method === 'item/tool/requestUserInput') {
-      const questions = (p.questions ?? []).map((q: Obj) => ({ id: q.id, question: q.question, header: q.header, options: q.options ?? [] }));
+      const questions = (p.questions ?? []).map((q: Obj) => ({ id: q.id, question: q.question, header: q.header, options: q.options ?? [], secret: q.isSecret || undefined }));
       request = { id, kind: 'question', tool: 'Question', input: questions[0]?.question ?? '', questions };
     } else {
       this.write({ id: rpc, error: { code: -32601, message: `ATC does not handle ${method}` } });
