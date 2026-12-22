@@ -8,6 +8,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ### Added
 - The Open view highlights the time of an agent idle for an hour. Settings > Sidebar > Idle warning sets the time and colour, or turns it off.
+- Hover a message for when it was sent, or a reply for when it finished. Reopened Claude chats show how long each reply took.
 
 ### Changed
 - The chat toolbar no longer shows base tokens by default. Settings > Cost > Show baseline brings them back.

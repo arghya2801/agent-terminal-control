@@ -20,6 +20,10 @@ export function relativeTime(ms: number, now: number = Date.now()): string {
   return `${Math.floor(delta / (365 * DAY))}y`;
 }
 
+/** "14:32", and the whole date for its tooltip. */
+export const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+export const fullTime = (ms: number) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' });
+
 /** Middle-elide a path so both the drive and the leaf stay readable in a tooltip. */
 export function shortenPath(path: string, max = 44): string {
   if (path.length <= max) return path;
