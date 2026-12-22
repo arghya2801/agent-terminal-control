@@ -265,6 +265,8 @@ export class Codex {
   private echoes: string[] = [];
   /** The turn the last message went to, known before `turn/started`. */
   private starting?: Promise<string | undefined>;
+  /** Sends waiting for a turn that takes no input. */
+  private idle: (() => void)[] = [];
   private echoed = new Map<string, string>();
   /** The turn's tokens: each usage update's `last` is one model request. */
   private used: Tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
@@ -392,6 +394,7 @@ export class Codex {
         this.turn = '';
         this.stop = false;
         this.echoes = [];
+        for (const go of this.idle.splice(0)) go();
         // Codex drops a turn's open approvals with it.
         for (const id of this.requests.keys()) this.live({ t: 'resolved', id });
         this.requests.clear();
@@ -514,10 +517,14 @@ export class Codex {
     this.starting = this.wake().then(async (s) => {
       const running = priority && (this.turn || (await before));
       if (running) {
-        // The turn may have just ended, or take no input (a review): then start one.
+        // The turn may have just ended, or take no input (a review): then start one after it.
         const steered = await s.call('turn/steer', { threadId: this.thread, expectedTurnId: running, input }).catch((e) => log(this.id, 'steer:', String(e)));
         if (steered) return running;
+        if (this.turn) await new Promise<void>((go) => this.idle.push(go));
       }
+      // A turn that ended under the steer cleared these.
+      if (!this.echoes.includes(echo)) this.echoes.push(echo);
+      this.live({ t: 'working', on: true });
       const r = await s.call('turn/start', {
         threadId: this.thread,
         input,
@@ -527,6 +534,7 @@ export class Codex {
       });
       return r?.turn?.id as string | undefined;
     }).catch((e) => {
+      this.echoes = this.echoes.filter((x) => x !== echo);
       this.live({ t: 'working', on: false });
       this.live({ t: 'error', message: String(e?.message ?? e) });
       return undefined;

@@ -351,8 +351,9 @@ Things that cost time once. Add to this list.
   `priority`. The store queues it on the tab (`queuePrompt`) and the manager sends it when
   the tab goes idle. Send now (Ctrl+X Ctrl+S) sends the queue with `priority: 'next'`,
   so it lands at the next step without stopping the turn; `'now'` ended Claude's turn without
-  marking the next one working. Codex gets it through `turn/steer`, or a new turn when the
-  running one takes no input.
+  marking the next one working. Codex gets it through `turn/steer`, or a new turn after a
+  running one that takes no input. A steered message shares its turn's id, so rewinding
+  from it drops the whole turn.
 - With partial messages on, a streamed block's id is `<message id>:<index>`. The CLI then
   sends each finished block as its own assistant message, in order, so the k-th block of
   a message id is the stream with index k.

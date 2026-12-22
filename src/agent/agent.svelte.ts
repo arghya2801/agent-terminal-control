@@ -207,6 +207,8 @@ export function sendNow(key: TabKey, text = '', images: string[] = []) {
   const l = live.get(key);
   if (!agents[key]?.working || !l?.id) return send(key, text, images);
   const had = getTab(key)?.queued;
+  // A Codex command acts on the thread, so it waits for the turn to end.
+  if (l.provider === 'codex' && /^\/(compact|review|undo|new|rename)\b/.test((had ?? text).trim())) return send(key, text, images);
   const held = had ? l.images.splice(0) : [];
   const all = [...held, ...images];
   const body = [had === IMAGES ? '' : had, text].filter((t) => t?.trim()).join('\n\n');
