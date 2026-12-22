@@ -303,6 +303,11 @@ element's `left` and `top` are zoomed again, so menus, tooltips and drags divide
 
 Things that cost time once. Add to this list.
 
+**Right-click**
+- Wails release builds cancel `contextmenu` unless the element has
+  `--default-contextmenu: show` (set on `:root`). Desktop dev builds don't, so a menu that
+  works there can be missing from a release.
+
 **Terminals**
 - ConPTY sends `ESC[6n` at startup and hangs until something answers. xterm answers, but
   only if `term.onData` is wired to `ptyWrite` before `ptySpawn`. A blank terminal almost
