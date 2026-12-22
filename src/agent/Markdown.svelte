@@ -5,12 +5,14 @@
   import { gfm } from 'micromark-extension-gfm';
   import { gfmFromMarkdown } from 'mdast-util-gfm';
   import type { Nodes } from 'mdast';
-  import { onDestroy, untrack } from 'svelte';
+  import { getContext, onDestroy, untrack } from 'svelte';
   import { openLink } from '../lib/ipc';
+  import { linkTarget } from '../lib/links';
   import { appState } from '../lib/stores.svelte';
   import Tokens from './Tokens.svelte';
 
   let { text }: { text: string } = $props();
+  const cwd = getContext<(() => string | null) | undefined>('cwd');
   // A streaming reply changes `text` with every token, and each parse reads all of it. So the
   // tree follows at most every 80 ms, always catching up to the latest text.
   let shown = $state(untrack(() => text));
@@ -38,7 +40,7 @@
 
   function open(e: MouseEvent, url: string) {
     e.preventDefault();
-    void openLink(url).catch((err) => (appState.error = String(err)));
+    void openLink(url, cwd?.()).catch((err) => (appState.error = String(err)));
   }
 </script>
 
@@ -60,7 +62,9 @@
   {:else if n.type === 'break'}<br />
   {:else if n.type === 'thematicBreak'}<hr />
   {:else if n.type === 'blockquote'}<blockquote>{@render kids(n)}</blockquote>
-  {:else if n.type === 'link'}<a href={n.url} title={n.url} onclick={(e) => open(e, n.url)}>{@render kids(n)}</a>
+  {:else if n.type === 'link'}
+    {@const url = linkTarget(shown.slice(n.position?.start.offset, n.position?.end.offset), n.url)}
+    <a href={url} title={url} onclick={(e) => open(e, url)}>{@render kids(n)}</a>
   {:else if n.type === 'image'}<a href={n.url} onclick={(e) => open(e, n.url)}>{n.alt || n.url}</a>
   {:else if n.type === 'list'}
     <svelte:element this={n.ordered ? 'ol' : 'ul'} start={n.start ?? undefined}>{@render kids(n)}</svelte:element>

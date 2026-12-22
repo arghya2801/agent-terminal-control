@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, setContext } from 'svelte';
   import Composer from './Composer.svelte';
   import Markdown from './Markdown.svelte';
   import RequestCard from './RequestCard.svelte';
@@ -33,6 +33,7 @@
     onNewSession?: (model: string) => void;
   } = $props();
 
+  setContext('cwd', () => cwd);
   const name = $derived(providerName(provider));
   const s = $derived(agents[tabKey]);
   const request = $derived(s?.requests[0]);
