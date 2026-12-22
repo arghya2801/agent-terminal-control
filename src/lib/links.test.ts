@@ -32,7 +32,7 @@ describe('codePath', () => {
     expect(codePath('src/lib/links.ts:12', 'C:\\code')).toBe('C:\\code\\src\\lib\\links.ts');
     expect(codePath('.claude\\settings.json', 'C:\\code')).toBe('C:\\code\\.claude\\settings.json');
     expect(codePath('C:\\my code\\a', null)).toBe('C:\\my code\\a');
-    for (const code of ['links.ts', 'and/or', 'origin/main', 'text/html', 'node/14.2', 'src/*.ts', 'npm run a/b.js', 'https://x.com/a.html', '/usr/a.sh', '\\\\host\\a.txt'])
+    for (const code of ['links.ts', 'and/or', '~/.claude/a.json', '%APPDATA%/a/b.json', 'git@github.com:a/b.git', 'origin/main', 'text/html', 'node/14.2', 'src/*.ts', 'npm run a/b.js', 'https://x.com/a.html', '/usr/a.sh', '\\\\host\\a.txt'])
       expect(codePath(code, 'C:\\code')).toBeNull();
   });
 });

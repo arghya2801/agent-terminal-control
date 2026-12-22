@@ -20,7 +20,7 @@ export function localPath(url: string, cwd?: string | null): string | null {
 /** The path that inline code names, or null: a drive path, or a relative one with a folder and an extension. */
 export function codePath(code: string, cwd?: string | null): string | null {
   const drive = /^[a-zA-Z]:[\\/][^\n*?"<>|]*$/;
-  const relative = /^[^\s*?"<>|(){}$=;,`']*[\\/][^\s*?"<>|(){}$=;,`'\\/]*\.[a-zA-Z]\w{0,9}((:\d+){1,2}(-\d+)?|#L\d+(-L?\d+)?)?$/;
+  const relative = /^(?![~%]|[^\\/]*@.*:)[^\s*?"<>|(){}$=;,`']*[\\/][^\s*?"<>|(){}$=;,`'\\/]*\.[a-zA-Z]\w{0,9}((:\d+){1,2}(-\d+)?|#L\d+(-L?\d+)?)?$/;
   return drive.test(code) || relative.test(code) ? localPath(code, cwd) : null;
 }
 
