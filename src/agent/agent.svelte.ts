@@ -200,18 +200,15 @@ export const queuedImages = (key: TabKey) => live.get(key)?.images.length ?? 0;
 /** The queue's text for a message of only images, which the queue shows. */
 const IMAGES = '(images)';
 export const interrupt = (key: TabKey) => op(key, { op: 'interrupt' });
-/** Force send (Ctrl+X Ctrl+S). Claude gets the queue, with `text` added, at its next step
- *  without stopping the turn (`priority: 'next'`; `'now'` ended the turn without marking the
- *  next one working). Codex stops the turn and the queue sends as it ends. */
+/** Force send (Ctrl+X Ctrl+S). The agent gets the queue, with `text` added, without stopping
+ *  the turn: Claude at its next step (`priority: 'next'`; `'now'` ended the turn without
+ *  marking the next one working), Codex through `turn/steer`. */
 export function sendNow(key: TabKey, text = '', images: string[] = []) {
   const l = live.get(key);
-  if (!agents[key]?.working || l?.provider !== 'claude' || !l.id) {
-    if (!agents[key]?.working) return send(key, text, images);
-    send(key, text, images);
-    if (getTab(key)?.queued) interrupt(key);
-    return;
-  }
+  if (!agents[key]?.working || !l?.id) return send(key, text, images);
   const had = getTab(key)?.queued;
+  // A Codex command acts on the thread, so it waits for the turn to end.
+  if (l.provider === 'codex' && /^\/(compact|review|undo|new|rename)\b/.test((had ?? text).trim())) return send(key, text, images);
   const held = had ? l.images.splice(0) : [];
   const all = [...held, ...images];
   const body = [had === IMAGES ? '' : had, text].filter((t) => t?.trim()).join('\n\n');
