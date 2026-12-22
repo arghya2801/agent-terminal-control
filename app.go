@@ -612,17 +612,30 @@ func (a *App) OpenSettingsFile() error {
 	return openTarget(path)
 }
 
-// OpenPath opens a file or folder from a link with its default app, if it exists.
+// runsCode reports whether opening the file would execute it.
+func runsCode(path string) bool {
+	return strings.Contains(";.exe;.com;.bat;.cmd;.msi;.ps1;.vbs;.vbe;.js;.jse;.wsf;.hta;.scr;.lnk;.cpl;.reg;.jar;.py;.pyw;.sh;", ";"+strings.ToLower(filepath.Ext(path))+";")
+}
+
+// OpenPath opens a file or folder from a link with its default app, if it exists. A
+// program or script is shown in Explorer instead, so a link never runs one.
 func (a *App) OpenPath(path string) error {
 	if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) {
 		return fmt.Errorf("not a local absolute path: %s", path)
 	}
 	if st, e := os.Stat(path); e != nil {
 		return e
-	} else if !st.IsDir() && strings.Contains(";.exe;.com;.bat;.cmd;.msi;.ps1;.vbs;.vbe;.js;.jse;.wsf;.hta;.scr;.lnk;.cpl;.reg;.jar;", ";"+strings.ToLower(filepath.Ext(path))+";") {
-		return fmt.Errorf("will not run a program from a link: %s", path)
+	} else if !st.IsDir() && runsCode(path) {
+		return revealFile(path)
 	}
 	return openTarget(path)
+}
+
+// Explorer parses its own command line, so the quotes go around the path only.
+func revealFile(path string) error {
+	cmd := exec.Command("explorer.exe")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + filepath.Clean(path) + `"`}
+	return cmd.Start()
 }
 
 func (a *App) OpenInExplorer(path string) error {
