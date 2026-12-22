@@ -6,6 +6,8 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-22
+
 ### Fixed
 - File links in chats open: relative paths, `file:12` and `#L12` suffixes, `%20`, and backslash paths through hidden folders. A link to a program or script shows it in Explorer.
 - Right-clicking a link offers Open and Copy link.
