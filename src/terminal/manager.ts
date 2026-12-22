@@ -340,8 +340,9 @@ export function openAgentTab(key: TabKey, title: string, cwd: string | null, pro
   return tab;
 }
 
-/** What an agent tab's session reports: its state, its session id, that it exited. */
-export function setAgentState(key: TabKey, s: { activity?: Activity | null; session?: string; exited?: boolean; waiting?: boolean; provider?: AgentProvider; account?: string }) {
+/** What an agent tab's session reports: its state, its session id, that it exited. `quiet`:
+ *  going idle is not a finished turn. */
+export function setAgentState(key: TabKey, s: { activity?: Activity | null; quiet?: boolean; session?: string; exited?: boolean; waiting?: boolean; provider?: AgentProvider; account?: string }) {
   const tab = tabs.get(key);
   if (!tab || tab.term) return;
   if (s.provider) tab.provider = s.provider;
@@ -353,7 +354,8 @@ export function setAgentState(key: TabKey, s: { activity?: Activity | null; sess
     flagAttention(tab, 'blocked');
   } else if (s.activity !== undefined) {
     tab.asking = false;
-    if (tab.activity === 'working' && s.activity === 'idle') flagAttention(tab, 'finished');
+    if (tab.activity === 'working' && s.activity === 'idle' && !s.quiet) flagAttention(tab, 'finished');
+    if (s.activity === 'working') tab.attention = false;
     tab.activity = s.activity;
   }
   if (s.session) tab.boundSession = s.session;

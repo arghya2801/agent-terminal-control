@@ -31,6 +31,9 @@ export function emptyState(): AgentState {
   return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, files: [] };
 }
 
+/** Working, or waiting for its own background subagents, which start the next turn (#351). */
+export const busy = (s: Pick<AgentState, 'working' | 'background'>) => s.working || s.background.some((b) => b.kind === 'local_agent');
+
 let notices = 0;
 /** A notice, unless it repeats the last one: a failed start reports itself as a result,
  *  then again as the exit. */
