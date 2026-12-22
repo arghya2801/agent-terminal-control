@@ -572,6 +572,14 @@
           <input id="gb" type="checkbox" bind:checked={draft.ui.groupByBranch} />
           <span class="muted">Group each project's sessions by git branch</span>
         </label>
+        <label for="iw">Idle warning</label>
+        <div class="check">
+          <label class="check"><input id="iw" type="checkbox" bind:checked={draft.ui.idleWarn} /> <span class="muted">Highlight Open view times after</span></label>
+          <input type="number" min="1" aria-label="Idle warning minutes" bind:value={draft.ui.idleWarnMinutes} disabled={!draft.ui.idleWarn} />
+          <span class="muted">minutes</span>
+          <input type="color" aria-label="Idle warning colour" value={draft.ui.idleWarnColor || getComputedStyle(document.documentElement).getPropertyValue('--warn').trim()} oninput={(e) => draft && (draft.ui.idleWarnColor = e.currentTarget.value)} disabled={!draft.ui.idleWarn} />
+          {#if draft.ui.idleWarnColor}<button class="btn" onclick={() => draft && (draft.ui.idleWarnColor = '')}>Use the theme's</button>{/if}
+        </div>
         <label for="ta">Task box</label>
         <div class="check">
           <select id="ta" aria-label="Task box agent" bind:value={draft.ui.taskAgent}>

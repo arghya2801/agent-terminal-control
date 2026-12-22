@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextWaiting, triageGroup, triageOrder } from './triage';
+import { idleTooLong, nextWaiting, triageGroup, triageOrder } from './triage';
 
 const tab = (key: string, mark: Parameters<typeof triageOrder>[0][0]['mark'], since: number) => ({ key, mark, since });
 
@@ -28,6 +28,16 @@ describe('nextWaiting', () => {
     expect(nextWaiting(tabs, 'a')?.key).toBe('i');
     expect(nextWaiting([tab('new', 'idle', 9), tab('old', 'attention', 3)], null)?.key).toBe('old');
     expect(nextWaiting([tab('w', 'working', 0)], null)).toBeNull();
+  });
+});
+
+describe('idleTooLong', () => {
+  it('counts only agents waiting on you, from the threshold on', () => {
+    const at = 60 * 60_000;
+    expect(idleTooLong(tab('i', 'idle', 0), at - 1, 60)).toBe(false);
+    expect(idleTooLong(tab('i', 'idle', 0), at, 60)).toBe(true);
+    expect(idleTooLong(tab('w', 'working', 0), at, 60)).toBe(false);
+    expect(idleTooLong({ ...tab('d', 'idle', 0), done: true }, at, 60)).toBe(false);
   });
 });
 

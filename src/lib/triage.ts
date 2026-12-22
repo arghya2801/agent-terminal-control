@@ -33,6 +33,11 @@ export function isWaiting(mark: TabMark): boolean {
   return URGENCY[mark] <= URGENCY.idle;
 }
 
+/** Whether an agent has waited on you for `minutes` or more, and is not marked done (#347). */
+export function idleTooLong(t: Triaged, now: number, minutes: number): boolean {
+  return minutes > 0 && isWaiting(t.mark) && !t.done && now - t.since >= minutes * 60_000;
+}
+
 /** The Open view's section for a mark. Rows in triage order keep each section together. */
 export function triageGroup(mark: TabMark, done = false): string {
   return isWaiting(mark) ? (done ? 'Done' : mark === 'blocked' ? 'Asking' : 'Waiting on you') : { working: 'Working', open: 'Shells', exited: 'Exited' }[mark as 'working' | 'open' | 'exited'];
