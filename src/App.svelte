@@ -601,14 +601,15 @@
     if (e.defaultPrevented) return;
     e.preventDefault();
     const target = e.target as HTMLElement;
-    const key = tabAt(target);
+    const link = target.closest<HTMLAnchorElement>('a[href]');
+    // A link in a chat sits inside its tab, so the tab's menu must not take it.
+    const key = link ? null : tabAt(target);
     if (key) {
       activate(key);
       contextMenu = { x: e.clientX, y: e.clientY, items: terminalItems(key) };
       return;
     }
     const field = target.closest<HTMLElement>('input, textarea, [contenteditable="true"]');
-    const link = target.closest<HTMLAnchorElement>('a[href]');
     if (link) {
       // Read now: a streaming reply can replace the anchor while the menu is open.
       const href = link.getAttribute('href')!;
