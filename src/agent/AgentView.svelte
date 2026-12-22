@@ -461,7 +461,7 @@
                 </div>
               {/if}
               {#if !live && (turn.end || replyText)}
-                <div class="end" class:bare={!turn.end?.durationMs && !turn.end?.costUsd} title={hideTurnUsage ? undefined : usage(turn.end)}>
+                <div class="end" title={hideTurnUsage ? undefined : usage(turn.end)}>
                   {#if turn.end?.durationMs}<span class="dur">{interrupted(turn) ? 'Stopped after' : 'Worked for'} {clock(turn.end.durationMs)}</span>{/if}
                   {#if turn.end?.costUsd}<span>{cost(turn.end.costUsd)}</span>{/if}
                   {#if replyText}<button class="act" onclick={() => copy(replyText, `r${i}`)} title="Copy the reply as Markdown"><Icon name={copied === `r${i}` ? 'check' : 'copy'} size={13} /><span>{copied === `r${i}` ? 'Copied' : 'Copy'}</span></button>{/if}
@@ -1011,19 +1011,6 @@
   .turn:hover .end .act,
   .end .act:focus-visible {
     opacity: 1;
-  }
-  /* Only Copy, which shows on hover: it hangs in the gap below instead of widening it. */
-  .end.bare {
-    position: relative;
-    min-height: 0;
-    height: 0;
-    margin: 0;
-  }
-  .end.bare .act {
-    position: absolute;
-    top: 4px;
-    left: 0;
-    margin: 0;
   }
 
   .dock {
