@@ -197,6 +197,11 @@ export interface Settings {
     rowProject: boolean;
     rowState: boolean;
     rowContext: boolean;
+    /** The Open view highlights the time of an agent idle this long. */
+    idleWarn: boolean;
+    idleWarnMinutes: number;
+    /** '' uses the theme's warning colour. */
+    idleWarnColor: string;
     /** Shortcut overrides by action: a chord such as `Ctrl+Shift+T`, or '' for none. */
     keys: Record<string, string>;
     /** `/` outside any input focuses the chat box (#289). */
