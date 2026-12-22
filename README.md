@@ -163,7 +163,7 @@ results from that move.
   agents with a question or permission request; then the one that stopped most recently. Each row has a
   dot for its state, the tab's name, the project, how long it has been in that state,
   how full its context window is, and 5 minutes of output unless it is waiting. The time
-  is highlighted once an agent has been idle for an hour; Settings > Sidebar > Idle warning
+  is highlighted once an agent has been idle for 50 minutes; Settings > Sidebar > Idle warning
   sets how long and the colour, or turns it off
 - Hover a row for Done, which moves a waiting agent to Done until it works again, and
   Queue, which types your next message in when the agent stops
@@ -368,7 +368,7 @@ Every field is optional; missing ones take their default.
     "rowState": true,                   // the state and how long,
     "rowContext": true,                 // and how full the context window is
     "idleWarn": true,                   // highlight the time of an agent idle for
-    "idleWarnMinutes": 60,              // this long, in the Open view
+    "idleWarnMinutes": 50,              // this long, in the Open view
     "idleWarnColor": "",                // "" uses the theme's warning colour
     "keys": { "newTab": "Ctrl+Shift+Q" }, // shortcut overrides; "" removes one
     "taskAgent": "claude",              // what the task box starts with
