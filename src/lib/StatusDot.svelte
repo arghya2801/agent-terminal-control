@@ -31,7 +31,8 @@
   }
   /* A diamond, not a dot: it asks a question, so it reads apart from "finished" without colour. */
   .blocked {
-    background: var(--accent);
+    --ping: var(--info);
+    background: var(--info);
     border-radius: calc(1px * var(--radius-scale, 1));
     transform: rotate(45deg);
     animation: ping 0.9s var(--ease-out) 2;
@@ -47,7 +48,7 @@
   }
   @keyframes ping {
     from {
-      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--ping, var(--accent)) 70%, transparent);
     }
     to {
       box-shadow: 0 0 0 7px transparent;

@@ -240,9 +240,11 @@
     flex-shrink: 0;
     font-variant-numeric: tabular-nums;
   }
-  .attention time,
-  .blocked time {
+  .attention time {
     color: var(--accent);
+  }
+  .blocked time {
+    color: var(--info);
   }
   .ctx.full {
     color: var(--warn);
