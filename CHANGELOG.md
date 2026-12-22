@@ -6,6 +6,8 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-22
+
 ### Added
 - The Open view highlights the time of an agent idle for an hour. Settings > Sidebar > Idle warning sets the time and colour, or turns it off.
 - Hover a message for when it was sent, or a reply for when it finished. Reopened Claude chats show how long each reply took.
