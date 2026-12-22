@@ -216,7 +216,8 @@ export function OpenInExplorer(path: string): $CancellablePromise<void> {
 }
 
 /**
- * OpenPath opens a file or folder from a link with its default app, if it exists.
+ * OpenPath opens a file or folder from a link with its default app, if it exists. A
+ * program or script is shown in Explorer instead, so a link never runs one.
  */
 export function OpenPath(path: string): $CancellablePromise<void> {
     return $Call.ByID(1591734570, path);
