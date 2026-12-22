@@ -6,6 +6,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+### Fixed
+- Copy shows on every reply, not only the latest.
+
 ## [0.8.1] - 2026-12-22
 
 ### Fixed
