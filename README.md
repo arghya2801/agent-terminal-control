@@ -105,7 +105,7 @@ results from that move.
 ## Capabilities
 
 **Agent tabs**
-- Replies stream in as they are written, as formatted text; thinking folds to one line
+- Replies stream in as they are written, as formatted text; long thinking folds to one line
 - Hover a message for when it was sent, or a reply for when it finished
 - Each tool call is one line with its input, a timer while it runs, the tail of its live
   output, and its result. Click it for the whole call, output or diff
