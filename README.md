@@ -116,7 +116,7 @@ results from that move.
   the turn has run. Each turn ends with its duration and cost
 - Enter sends, Shift+Enter adds a line, Esc or Stop interrupts. A message sent while the
   agent works waits above the box and goes when the turn ends; Ctrl+X Ctrl+S or Send now
-  sends it at once
+  sends it at once, without stopping the turn
 - `/btw` asks Claude a side question without stopping it. The answer stays out of the
   conversation
 - Paste or drop images into the message box. Rewind from one of your messages takes the

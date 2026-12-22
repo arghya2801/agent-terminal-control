@@ -261,8 +261,10 @@ export class Codex {
   private turn = '';
   /** Stop came before the turn started. */
   private stop = false;
-  /** The sent prompt's item, shown at once: Codex echoes it only after its hooks run. */
-  private echo = '';
+  /** The sent prompts' items, shown at once: Codex echoes them only after its hooks run. */
+  private echoes: string[] = [];
+  /** The turn the last message went to, known before `turn/started`. */
+  private starting?: Promise<string | undefined>;
   private echoed = new Map<string, string>();
   /** The turn's tokens: each usage update's `last` is one model request. */
   private used: Tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
@@ -389,7 +391,7 @@ export class Codex {
       case 'turn/completed':
         this.turn = '';
         this.stop = false;
-        this.echo = '';
+        this.echoes = [];
         // Codex drops a turn's open approvals with it.
         for (const id of this.requests.keys()) this.live({ t: 'resolved', id });
         this.requests.clear();
@@ -410,10 +412,7 @@ export class Codex {
         const item = itemOf(p.item);
         // The page sent this message's images and still holds them; only their count comes back.
         const { images, ...rest } = item ?? {};
-        if (item?.kind === 'user' && this.echo) {
-          this.echoed.set(item.id, this.echo);
-          this.echo = '';
-        }
+        if (item?.kind === 'user' && this.echoes.length && !this.echoed.has(item.id)) this.echoed.set(item.id, this.echoes.shift()!);
         const echo = item?.kind === 'user' ? this.echoed.get(item.id) : undefined;
         if (echo && method === 'item/completed') this.echoed.delete(item!.id);
         if (item) this.live({ t: 'item', item: item.kind === 'user' ? { ...(echo ? rest : item), id: echo ?? item.id, turn: p.turnId, ...(echo && images?.length ? { sentImages: images.length } : {}) } as ChatItem : item });
@@ -495,8 +494,8 @@ export class Codex {
   }
 
   /** `$name` in a message invokes that skill, as in Codex's TUI; a message that is one of
-   *  COMMANDS runs it. */
-  send(text: string, images: Image[] = []) {
+   *  COMMANDS runs it. `priority` puts it into the running turn. */
+  send(text: string, images: Image[] = [], priority?: 'next') {
     const command = /^\/(\w+)\s*([\s\S]*)$/.exec(text.trim());
     if (command && !images.length && COMMANDS.some((c) => c.name === `/${command[1]}`)) return void this.command(command[1], command[2].trim());
     const skills = [...text.matchAll(/\$([\w:.-]+)/g)].map((m) => this.skills.get(m[1])).filter(Boolean) as Obj[];
@@ -506,19 +505,31 @@ export class Codex {
       ...skills.map((s) => ({ type: 'skill', name: s.name, path: s.path })),
     ];
     this.stop = false;
-    this.echo = `u${++this.n}`;
-    this.live({ t: 'item', item: { id: this.echo, kind: 'user', text, ...(images.length ? { sentImages: images.length } : {}) } });
+    const echo = `u${++this.n}`;
+    this.echoes.push(echo);
+    this.live({ t: 'item', item: { id: echo, kind: 'user', text, ...(images.length ? { sentImages: images.length } : {}) } });
     this.live({ t: 'working', on: true });
+    const before = this.starting;
     // After wake(), which gives a new tab its thread.
-    this.wake().then((s) => s.call('turn/start', {
-      threadId: this.thread,
-      input,
-      ...(this.chosen ? { model: this.chosen } : {}),
-      ...(this.effortChosen ? { effort: this.effortChosen } : {}),
-      ...(this.preset ? PRESETS[this.preset] : {}),
-    })).catch((e) => {
+    this.starting = this.wake().then(async (s) => {
+      const running = priority && (this.turn || (await before));
+      if (running) {
+        // The turn may have just ended, or take no input (a review): then start one.
+        const steered = await s.call('turn/steer', { threadId: this.thread, expectedTurnId: running, input }).catch((e) => log(this.id, 'steer:', String(e)));
+        if (steered) return running;
+      }
+      const r = await s.call('turn/start', {
+        threadId: this.thread,
+        input,
+        ...(this.chosen ? { model: this.chosen } : {}),
+        ...(this.effortChosen ? { effort: this.effortChosen } : {}),
+        ...(this.preset ? PRESETS[this.preset] : {}),
+      });
+      return r?.turn?.id as string | undefined;
+    }).catch((e) => {
       this.live({ t: 'working', on: false });
       this.live({ t: 'error', message: String(e?.message ?? e) });
+      return undefined;
     });
   }
 
