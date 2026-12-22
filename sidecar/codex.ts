@@ -123,11 +123,15 @@ const COMMANDS = [
 function historyOf(thread: Obj): AgentEvent[] {
   const history: AgentEvent[] = [];
   for (const turn of thread.turns ?? []) {
+    // Items carry no times. The turn's start is its first message's; a steered one has none.
+    let at = turn.startedAt ? turn.startedAt * 1000 : undefined;
     for (const it of turn.items ?? []) {
       const item = itemOf(it);
-      if (item) history.push({ t: 'item', item: item.kind === 'user' ? { ...item, turn: turn.id } : item });
+      if (!item) continue;
+      history.push({ t: 'item', item: item.kind === 'user' ? { ...item, turn: turn.id, at } : item });
+      if (item.kind === 'user') at = undefined;
     }
-    if (turn.status !== 'inProgress') history.push({ t: 'item', item: { id: `turn:${turn.id}`, kind: 'turn', durationMs: turn.durationMs ?? undefined } });
+    if (turn.status !== 'inProgress') history.push({ t: 'item', item: { id: `turn:${turn.id}`, kind: 'turn', at: turn.completedAt ? turn.completedAt * 1000 : undefined, durationMs: turn.durationMs ?? undefined } });
   }
   return history;
 }

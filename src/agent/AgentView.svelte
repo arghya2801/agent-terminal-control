@@ -13,6 +13,7 @@
   import { families, keptEffort, versionOf } from './models';
   import { getActiveKey, queuePrompt } from '../terminal/manager';
   import { providerName } from '../lib/agents';
+  import { clockTime, fullTime } from '../lib/format';
   import { cacheTtl, formatTokens, switchNote } from '../lib/costs';
   import { modelInputPrices } from '../lib/ipc';
   import { accountLabel, accountState, appState, runtimeDownload, saveSettings } from '../lib/stores.svelte';
@@ -392,6 +393,7 @@
               <div class="bubble">
                 <!-- Beside the card, out of its width, so hidden buttons never narrow it. -->
                 <div class="actions">
+                  {#if p.at}<time class="at" title="Sent {fullTime(p.at)}">{clockTime(p.at)}</time>{/if}
                   {#if p.text}<button class="act" onclick={() => copy(p.text ?? '', p.id)} title="Copy message" aria-label="Copy message"><Icon name={copied === p.id ? 'check' : 'copy'} size={13} /></button>{/if}
                   {#if canRewind(p)}<button class="act" onclick={() => (rewinding = p)} title="Rewind: go back to before this message" aria-label="Rewind"><Icon name="rewind" size={13} /></button>{/if}
                 </div>
@@ -465,6 +467,7 @@
                   {#if turn.end?.durationMs}<span class="dur">{interrupted(turn) ? 'Stopped after' : 'Worked for'} {clock(turn.end.durationMs)}</span>{/if}
                   {#if turn.end?.costUsd}<span>{cost(turn.end.costUsd)}</span>{/if}
                   {#if replyText}<button class="act" onclick={() => copy(replyText, `r${i}`)} title="Copy the reply as Markdown"><Icon name={copied === `r${i}` ? 'check' : 'copy'} size={13} /><span>{copied === `r${i}` ? 'Copied' : 'Copy'}</span></button>{/if}
+                  {#if turn.end?.at}<time class="at" title="{interrupted(turn) ? 'Stopped' : 'Finished'} {fullTime(turn.end.at)}">{clockTime(turn.end.at)}</time>{/if}
                 </div>
               {/if}
             </div>
@@ -706,8 +709,8 @@
   }
   .bubble {
     position: relative;
-    /* Leaves room beside it for Copy and Rewind, even in a narrow pane. */
-    max-width: min(var(--user-width, 85%), calc(100% - 64px));
+    /* Leaves room beside it for the time, Copy and Rewind, even in a narrow pane. */
+    max-width: min(var(--user-width, 85%), calc(100% - 124px));
     box-sizing: border-box;
     padding: 10px 14px;
     border: 1px solid var(--border);
@@ -742,6 +745,7 @@
     right: calc(100% + 6px);
     bottom: 0;
     display: flex;
+    align-items: center;
     gap: 2px;
     opacity: 0;
     transition: opacity var(--enter) var(--ease-out);
@@ -1003,12 +1007,23 @@
     color: var(--fg-faint);
     font-variant-numeric: tabular-nums;
   }
+  .at {
+    margin: 0 4px;
+    font-size: calc(12px * var(--chat-scale, 1));
+    color: var(--fg-faint);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .end .act {
     margin-left: -4px;
+  }
+  .end .act,
+  .end .at {
     opacity: 0;
     transition: opacity var(--enter) var(--ease-out);
   }
   .turn:hover .end .act,
+  .turn:hover .end .at,
   .end .act:focus-visible {
     opacity: 1;
   }
@@ -1263,6 +1278,7 @@
   :global([data-hide-model-chip]) .model-chip,
   :global([data-hide-effort-chip]) .effort-chip,
   :global([data-hide-turn-timing]) .end .dur,
+  :global([data-hide-turn-timing]) .at,
   :global([data-hide-progress-shimmer]) .step.live .shimmer,
   :global([data-hide-task-list]) .plan-list,
   :global([data-hide-jump-latest]) .jump {

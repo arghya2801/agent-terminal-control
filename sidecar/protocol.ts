@@ -26,6 +26,8 @@ export interface ChatItem {
   agentTokens?: number;
   agentMs?: number;
   durationMs?: number;
+  /** When a message was sent, or a turn ended, in ms. The page stamps live ones. */
+  at?: number;
   /** A turn's cost and tokens, that turn's alone. Codex reports no cost. */
   costUsd?: number;
   tokens?: Tokens;

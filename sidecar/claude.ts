@@ -83,6 +83,40 @@ export function promptOf(text: string): AgentEvent | null {
   return { t: 'item', item: { id: '', kind: 'user', text } };
 }
 
+/** A transcript as chat history. It has no turn ends, so each prompt's work gets one, timed
+ *  from the records. Time after a finished reply is waiting (a background task), not work. */
+export function timedHistory<M extends { type: string; message?: unknown }>(messages: M[], read: (m: M, out: Out) => void): AgentEvent[] {
+  const history: AgentEvent[] = [];
+  let last = 0;
+  let finished = 0;
+  let ms = 0;
+  let worked = false;
+  let rested = true;
+  const end = () => {
+    if (worked && ms) history.push({ t: 'item', item: { id: `turn:${history.length}`, kind: 'turn', at: finished, durationMs: ms } });
+    ms = 0;
+    worked = false;
+  };
+  for (const m of messages) {
+    const at = Date.parse((m as { timestamp?: string }).timestamp ?? '') || 0;
+    const events: AgentEvent[] = [];
+    read(m, (ev) => events.push(ev));
+    const prompt = events.find((ev) => ev.t === 'item' && ev.item.kind === 'user');
+    if (prompt?.t === 'item') {
+      end();
+      if (at) prompt.item.at = at;
+    } else if (at && last && !rested) ms += Math.max(0, at - last);
+    history.push(...events);
+    if (at) last = at;
+    // A record that shows nothing, after the reply, is not when the turn finished.
+    if (events.length) finished = last;
+    if (m.type === 'assistant') worked = true;
+    rested = m.type === 'assistant' && (m.message as { stop_reason?: string } | undefined)?.stop_reason === 'end_turn';
+  }
+  end();
+  return history;
+}
+
 /** One Claude Code session through the Agent SDK: the same CLI, settings, hooks, skills
  *  and session files as in a terminal, without the TUI. */
 export class Claude {
@@ -170,9 +204,9 @@ export class Claude {
 
   private async start(o: { cwd: string; resume?: string; effort?: string }) {
     if (o.resume) {
-      const history: AgentEvent[] = [];
+      let history: AgentEvent[] = [];
       try {
-        for (const m of await getSessionMessages(o.resume, { dir: o.cwd })) this.handle(m as unknown as SDKMessage, (ev) => history.push(ev));
+        history = timedHistory(await getSessionMessages(o.resume, { dir: o.cwd }), (m, out) => this.handle(m as unknown as SDKMessage, out));
       } catch (e) {
         log(this.id, 'history:', String(e));
       }

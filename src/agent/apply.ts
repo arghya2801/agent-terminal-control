@@ -73,7 +73,8 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       // Applied to plain arrays, then assigned once: one event at a time through the
       // reactive state made opening a long transcript slow (#229).
       const draft = { ...s, items: s.items.slice(), requests: s.requests.slice(), plan: s.plan.slice() };
-      for (const e of ev.events) apply(draft, e, now);
+      // No clock: what has no time of its own shows none.
+      for (const e of ev.events) apply(draft, e, 0);
       Object.assign(s, draft);
       return;
     }
@@ -93,7 +94,7 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       const had = find(ev.item.id);
       if (had) Object.assign(had, ev.item);
       else if (ev.item.kind === 'notice') notify(s, ev.item.text ?? '', ev.item.error);
-      else s.items.push({ ...ev.item });
+      else s.items.push(now && (ev.item.kind === 'user' || ev.item.kind === 'turn') ? { at: now, ...ev.item } : { ...ev.item });
       return;
     }
     case 'delta': {
