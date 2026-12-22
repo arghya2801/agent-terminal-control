@@ -1,7 +1,7 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import type { Link, Paragraph } from 'mdast';
 import { describe, expect, it } from 'vitest';
-import { linkTarget, localPath } from './links';
+import { codePath, linkTarget, localPath } from './links';
 
 describe('localPath', () => {
   it('finds local Windows paths', () => {
@@ -24,6 +24,16 @@ describe('localPath', () => {
   it('leaves web links and other schemes alone', () => {
     for (const url of ['https://example.com', 'file://server/share/a.md', 'mailto:a@b.c', '//host/x', '\\\\host\\x', '#top', ''])
       expect(localPath(url, 'C:\\code')).toBeNull();
+  });
+});
+
+describe('codePath', () => {
+  it('finds paths and leaves other code alone', () => {
+    expect(codePath('src/lib/links.ts:12', 'C:\\code')).toBe('C:\\code\\src\\lib\\links.ts');
+    expect(codePath('.claude\\settings.json', 'C:\\code')).toBe('C:\\code\\.claude\\settings.json');
+    expect(codePath('C:\\my code\\a', null)).toBe('C:\\my code\\a');
+    for (const code of ['links.ts', 'and/or', '~/.claude/a.json', '%APPDATA%/a/b.json', 'git@github.com:a/b.git', 'origin/main', 'text/html', 'node/14.2', 'src/*.ts', 'npm run a/b.js', 'https://x.com/a.html', '/usr/a.sh', '\\\\host\\a.txt'])
+      expect(codePath(code, 'C:\\code')).toBeNull();
   });
 });
 

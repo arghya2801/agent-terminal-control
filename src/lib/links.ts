@@ -17,6 +17,13 @@ export function localPath(url: string, cwd?: string | null): string | null {
   return `${cwd.replace(/[\\/]+$/, '')}\\${p.replace(/^\.[\\/]/, '')}`.replaceAll('/', '\\');
 }
 
+/** The path that inline code names, or null: a drive path, or a relative one with a folder and an extension. */
+export function codePath(code: string, cwd?: string | null): string | null {
+  const drive = /^[a-zA-Z]:[\\/][^\n*?"<>|]*$/;
+  const relative = /^(?![~%]|[^\\/]*@.*:)[^\s*?"<>|(){}$=;,`']*[\\/][^\s*?"<>|(){}$=;,`'\\/]*\.[a-zA-Z]\w{0,9}((:\d+){1,2}(-\d+)?|#L\d+(-L?\d+)?)?$/;
+  return drive.test(code) || relative.test(code) ? localPath(code, cwd) : null;
+}
+
 /** A link's destination as written: Markdown reads `\.` as `.`, which eats `C:\x\.claude`. */
 export function linkTarget(source: string, url: string): string {
   if (!/^[a-zA-Z]:/.test(url)) return url;
