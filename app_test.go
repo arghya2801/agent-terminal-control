@@ -488,7 +488,12 @@ func TestOpenPathRefusesBadTargets(t *testing.T) {
 	a := &App{}
 	exe := filepath.Join(t.TempDir(), "x.exe")
 	os.WriteFile(exe, nil, 0600)
-	for _, p := range []string{"relative.md", `\\server\share\a.md`, filepath.Join(t.TempDir(), "missing.md"), exe} {
+	for _, p := range []string{"x.EXE", "a.ps1", "a.py"} {
+		if !runsCode(p) {
+			t.Errorf("runsCode(%q) is false", p)
+		}
+	}
+	for _, p := range []string{"relative.md", `\\server\share\a.md`, filepath.Join(t.TempDir(), "missing.md"), exe + "::$DATA"} {
 		if a.OpenPath(p) == nil {
 			t.Errorf("OpenPath(%q) did not fail", p)
 		}

@@ -4,6 +4,8 @@
  * been read, is the app's own dark theme rather than unstyled white.
  */
 :root {
+  /* Release builds of Wails cancel right-clicks before the app's own menu sees them. */
+  --default-contextmenu: show;
   --bg: #0b0d10;
   --fg: #d6dae0;
   --bg-chrome: #14171c;

@@ -5,12 +5,14 @@
   import { gfm } from 'micromark-extension-gfm';
   import { gfmFromMarkdown } from 'mdast-util-gfm';
   import type { Nodes } from 'mdast';
-  import { onDestroy, untrack } from 'svelte';
+  import { getContext, onDestroy, untrack } from 'svelte';
   import { openLink } from '../lib/ipc';
+  import { codePath, linkTarget, localPath } from '../lib/links';
   import { appState } from '../lib/stores.svelte';
   import Tokens from './Tokens.svelte';
 
   let { text }: { text: string } = $props();
+  const cwd = getContext<(() => string | null) | undefined>('cwd');
   // A streaming reply changes `text` with every token, and each parse reads all of it. So the
   // tree follows at most every 80 ms, always catching up to the latest text.
   let shown = $state(untrack(() => text));
@@ -38,30 +40,35 @@
 
   function open(e: MouseEvent, url: string) {
     e.preventDefault();
-    void openLink(url).catch((err) => (appState.error = String(err)));
+    void openLink(url, cwd?.()).catch((err) => (appState.error = String(err)));
   }
 </script>
 
-{#snippet kids(n: Nodes)}
-  {#if 'children' in n}{#each n.children as c}{@render node(c)}{/each}{/if}
+<!-- `linked`: already inside a link, so code in it must not be a link too. -->
+{#snippet kids(n: Nodes, linked = false)}
+  {#if 'children' in n}{#each n.children as c}{@render node(c, linked)}{/each}{/if}
 {/snippet}
 
-{#snippet node(n: Nodes)}
+{#snippet node(n: Nodes, linked: boolean)}
   {#if n.type === 'paragraph'}<p>{@render kids(n)}</p>
   {:else if n.type === 'heading'}
     <svelte:element this={n.depth === 1 ? 'h3' : n.depth === 2 ? 'h4' : 'h5'}>{@render kids(n)}</svelte:element>
   {:else if n.type === 'text'}{n.value}
-  {:else if n.type === 'strong'}<strong>{@render kids(n)}</strong>
-  {:else if n.type === 'emphasis'}<em>{@render kids(n)}</em>
-  {:else if n.type === 'delete'}<del>{@render kids(n)}</del>
-  {:else if n.type === 'inlineCode'}<code>{n.value}</code>
+  {:else if n.type === 'strong'}<strong>{@render kids(n, linked)}</strong>
+  {:else if n.type === 'emphasis'}<em>{@render kids(n, linked)}</em>
+  {:else if n.type === 'delete'}<del>{@render kids(n, linked)}</del>
+  {:else if n.type === 'inlineCode'}
+    {@const path = linked ? null : codePath(n.value, cwd?.())}
+    {#if path}<a href={n.value} title={path} data-path={path} onclick={(e) => open(e, n.value)}><code>{n.value}</code></a>{:else}<code>{n.value}</code>{/if}
   {:else if n.type === 'code'}
     <div class="code"><pre><code><Tokens text={n.value} lang={n.lang} /></code></pre><button class="copy" onclick={(e) => copy(e, n.value)}>Copy</button></div>
   {:else if n.type === 'break'}<br />
   {:else if n.type === 'thematicBreak'}<hr />
   {:else if n.type === 'blockquote'}<blockquote>{@render kids(n)}</blockquote>
-  {:else if n.type === 'link'}<a href={n.url} title={n.url} onclick={(e) => open(e, n.url)}>{@render kids(n)}</a>
-  {:else if n.type === 'image'}<a href={n.url} onclick={(e) => open(e, n.url)}>{n.alt || n.url}</a>
+  {:else if n.type === 'link'}
+    {@const url = linkTarget(shown.slice(n.position?.start.offset, n.position?.end.offset), n.url)}
+    <a href={url} title={url} data-path={localPath(url, cwd?.())} onclick={(e) => open(e, url)}>{@render kids(n, true)}</a>
+  {:else if n.type === 'image'}<a href={n.url} data-path={localPath(n.url, cwd?.())} onclick={(e) => open(e, n.url)}>{n.alt || n.url}</a>
   {:else if n.type === 'list'}
     <svelte:element this={n.ordered ? 'ol' : 'ul'} start={n.start ?? undefined}>{@render kids(n)}</svelte:element>
   {:else if n.type === 'listItem'}
@@ -177,6 +184,9 @@
   }
   .md :global(a) {
     color: var(--accent);
+  }
+  .md :global(a > code) {
+    color: inherit;
   }
   .md :global(hr) {
     border: 0;

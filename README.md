@@ -5,9 +5,9 @@
 <p align="center">Agent Terminal Control<br>
 A Windows terminal for Claude Code and Codex sessions.</p>
 
-<p align="center"><b>Download v0.8.0:</b>
-<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.0/ATC_0.8.0_x64_en-US.msi">MSI installer</a> (recommended) |
-<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.0/ATC_0.8.0_x64-setup.exe">Setup exe</a> |
+<p align="center"><b>Download v0.8.1:</b>
+<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.1/ATC_0.8.1_x64_en-US.msi">MSI installer</a> (recommended) |
+<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.1/ATC_0.8.1_x64-setup.exe">Setup exe</a> |
 <a href="https://github.com/arghya2801/agent-terminal-control/releases/latest/download/atc.exe">Portable atc.exe</a><br>
 <a href="https://github.com/arghya2801/agent-terminal-control/releases">Release notes and older versions</a></p>
 
@@ -116,7 +116,7 @@ results from that move.
   the turn has run. Each turn ends with its duration and cost
 - Enter sends, Shift+Enter adds a line, Esc or Stop interrupts. A message sent while the
   agent works waits above the box and goes when the turn ends; Ctrl+X Ctrl+S or Send now
-  sends it at once
+  sends it at once, without stopping the turn
 - `/btw` asks Claude a side question without stopping it. The answer stays out of the
   conversation
 - Paste or drop images into the message box. Rewind from one of your messages takes the

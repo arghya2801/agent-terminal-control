@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, setContext } from 'svelte';
   import Composer from './Composer.svelte';
   import Markdown from './Markdown.svelte';
   import RequestCard from './RequestCard.svelte';
@@ -33,6 +33,7 @@
     onNewSession?: (model: string) => void;
   } = $props();
 
+  setContext('cwd', () => cwd);
   const name = $derived(providerName(provider));
   const s = $derived(agents[tabKey]);
   const request = $derived(s?.requests[0]);
@@ -555,7 +556,7 @@
       {@const pics = queuedImages(tabKey)}
       <p class="aside queued">
         <span title={queued}>Sends when {name} finishes: {queued}{pics ? ` (+${pics} image${pics > 1 ? 's' : ''})` : ''}</span>
-        <button class="link" onclick={() => sendNow(tabKey)} title={provider === 'claude' ? 'Ctrl+X Ctrl+S: sent at the next step, without stopping the turn' : 'Ctrl+X Ctrl+S: stop the turn; this sends as it ends'}>Send now</button>
+        <button class="link" onclick={() => sendNow(tabKey)} title="Ctrl+X Ctrl+S: sent at the next step, without stopping the turn">Send now</button>
         <button class="link" onclick={() => queuePrompt(tabKey, null)}>Cancel</button>
       </p>
     {/if}

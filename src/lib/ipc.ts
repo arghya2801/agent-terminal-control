@@ -87,8 +87,8 @@ export function appVersion(): Promise<string> { return App.Version(); }
 export function openUrl(url: string): Promise<void> { return App.OpenURL(url); }
 export function openPath(path: string): Promise<void> { return App.OpenPath(path); }
 /** A link from rendered text: a local path opens with its default app, anything else in the browser. */
-export function openLink(url: string): Promise<void> {
-  const path = localPath(url);
+export function openLink(url: string, cwd?: string | null): Promise<void> {
+  const path = localPath(url, cwd);
   return path ? openPath(path) : openUrl(url);
 }
 
