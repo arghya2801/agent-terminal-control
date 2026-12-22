@@ -7,7 +7,7 @@
   import type { Nodes } from 'mdast';
   import { getContext, onDestroy, untrack } from 'svelte';
   import { openLink } from '../lib/ipc';
-  import { linkTarget } from '../lib/links';
+  import { linkTarget, localPath } from '../lib/links';
   import { appState } from '../lib/stores.svelte';
   import Tokens from './Tokens.svelte';
 
@@ -64,8 +64,8 @@
   {:else if n.type === 'blockquote'}<blockquote>{@render kids(n)}</blockquote>
   {:else if n.type === 'link'}
     {@const url = linkTarget(shown.slice(n.position?.start.offset, n.position?.end.offset), n.url)}
-    <a href={url} title={url} onclick={(e) => open(e, url)}>{@render kids(n)}</a>
-  {:else if n.type === 'image'}<a href={n.url} onclick={(e) => open(e, n.url)}>{n.alt || n.url}</a>
+    <a href={url} title={url} data-path={localPath(url, cwd?.())} onclick={(e) => open(e, url)}>{@render kids(n)}</a>
+  {:else if n.type === 'image'}<a href={n.url} data-path={localPath(n.url, cwd?.())} onclick={(e) => open(e, n.url)}>{n.alt || n.url}</a>
   {:else if n.type === 'list'}
     <svelte:element this={n.ordered ? 'ol' : 'ul'} start={n.start ?? undefined}>{@render kids(n)}</svelte:element>
   {:else if n.type === 'listItem'}

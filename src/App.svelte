@@ -607,6 +607,19 @@
       contextMenu = { x: e.clientX, y: e.clientY, items: terminalItems(key) };
       return;
     }
+    const link = target.closest<HTMLAnchorElement>('a[href]');
+    if (link) {
+      const copy = () => navigator.clipboard.writeText(link.dataset.path ?? link.getAttribute('href')!);
+      contextMenu = {
+        x: e.clientX,
+        y: e.clientY,
+        items: [
+          { label: 'Open', run: () => link.click() },
+          { label: 'Copy link', icon: 'copy', run: () => void copy().catch(() => (appState.error = 'Could not copy to the clipboard')) },
+        ],
+      };
+      return;
+    }
     const field = target.closest<HTMLElement>('input, textarea, [contenteditable="true"]');
     if (field) contextMenu = { x: e.clientX, y: e.clientY, items: editItems(field) };
   }
