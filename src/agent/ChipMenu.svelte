@@ -276,11 +276,12 @@
       transform: translateX(-4px);
     }
   }
-  /* One line per choice: the name, then what it is for, cut to fit. */
+  /* The name, then what it is for, cut to fit; a note goes whole on the lines below. */
   .text {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 8px;
+    column-gap: 8px;
     min-width: 0;
     flex: 1;
   }
@@ -289,16 +290,19 @@
     font-size: calc(12.5px * var(--chat-scale, 1));
     color: var(--fg-bright);
   }
-  .desc.note {
-    color: var(--warn);
-  }
   .desc {
+    flex: 1 1 0;
     min-width: 0;
     font-size: calc(11.5px * var(--chat-scale, 1));
     color: var(--fg-faint);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .desc.note {
+    flex-basis: 100%;
+    color: var(--warn);
+    white-space: normal;
   }
   .badge {
     font-size: calc(11px * var(--chat-scale, 1));
