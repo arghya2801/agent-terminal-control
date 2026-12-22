@@ -364,6 +364,8 @@ Things that cost time once. Add to this list.
   a message id is the stream with index k.
 - A question or permission makes the tab idle, not working, so the Open view puts it under
   waiting and notifies once. `resolved` puts it back to working.
+- A turn that ends with subagents still in the background leaves the tab working (`busy` in
+  `src/agent/apply.ts`): the CLI starts another turn with their results.
 - An SDK session never shows the TUI's "trust this folder?" prompt. Resuming one writes a
   few hundred bytes of metadata to its transcript, as the TUI does.
 - Two app-servers cannot hold one Codex thread: the second gets "already has an active
