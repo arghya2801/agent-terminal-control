@@ -31,6 +31,12 @@ describe('parseSavedTabs', () => {
     expect(parseSavedTabs(JSON.stringify({ tabs, active: 0 }))?.tabs.map((t) => 'terminal' in t && t.terminal)).toEqual([true, false]);
   });
 
+  it('keeps when an agent stopped, and drops a bad time', () => {
+    const tab = { kind: 'session', provider: 'claude', sessionId: 's', cwd: 'D:/p' };
+    const tabs = [{ ...tab, since: 1000 }, { ...tab, since: 'x' }, { ...tab, since: -1 }];
+    expect(parseSavedTabs(JSON.stringify({ tabs, active: 0 }))?.tabs.map((t) => 'since' in t && t.since)).toEqual([1000, false, false]);
+  });
+
   it('treats missing, empty or corrupt storage as nothing to restore', () => {
     expect(parseSavedTabs(null)).toBeNull();
     expect(parseSavedTabs('')).toBeNull();
