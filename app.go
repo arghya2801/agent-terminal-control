@@ -614,7 +614,7 @@ func (a *App) OpenSettingsFile() error {
 
 // runsCode reports whether opening the file would execute it.
 func runsCode(path string) bool {
-	return strings.Contains(";.exe;.com;.bat;.cmd;.msi;.ps1;.vbs;.vbe;.js;.jse;.wsf;.hta;.scr;.lnk;.cpl;.reg;.jar;.py;.pyw;.sh;", ";"+strings.ToLower(filepath.Ext(path))+";")
+	return strings.Contains(";.exe;.com;.bat;.cmd;.msi;.ps1;.vbs;.vbe;.js;.jse;.wsf;.hta;.scr;.lnk;.cpl;.reg;.jar;.py;.pyw;.sh;.msc;.pif;.url;.wsh;.ws;.scf;.msp;.chm;.appref-ms;.application;.settingcontent-ms;.diagcab;.pyc;.pyz;.pyzw;.msix;.appinstaller;", ";"+strings.ToLower(filepath.Ext(path))+";")
 }
 
 // OpenPath opens a file or folder from a link with its default app, if it exists. A
@@ -622,6 +622,11 @@ func runsCode(path string) bool {
 func (a *App) OpenPath(path string) error {
 	if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) {
 		return fmt.Errorf("not a local absolute path: %s", path)
+	}
+	// Windows ignores trailing dots and spaces, and `:` names a stream; either hides the type.
+	path = strings.TrimRight(path, ". ")
+	if strings.Contains(path[len(filepath.VolumeName(path)):], ":") {
+		return fmt.Errorf("not a file path: %s", path)
 	}
 	if st, e := os.Stat(path); e != nil {
 		return e

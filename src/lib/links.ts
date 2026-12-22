@@ -4,6 +4,8 @@ export function localPath(url: string, cwd?: string | null): string | null {
   let p = url.replace(file, '').replace(/^\/(?=[a-zA-Z]:)/, '');
   // Line references: `a.ts:12`, `a.ts:12:5`, `a.ts#L12-L20`.
   p = p.replace(/(#L\d+(C\d+)?(-L?\d+(C\d+)?)?|(:\d+){1,2}(-\d+)?)$/, '');
+  // A heading anchor: `README.md#install`.
+  p = p.replace(/(\.\w+)#[^\\/]*$/, '$1');
   try {
     p = decodeURIComponent(p);
   } catch {
@@ -17,5 +19,6 @@ export function localPath(url: string, cwd?: string | null): string | null {
 
 /** A link's destination as written: Markdown reads `\.` as `.`, which eats `C:\x\.claude`. */
 export function linkTarget(source: string, url: string): string {
+  if (!/^[a-zA-Z]:/.test(url)) return url;
   return /\]\(\s*<?([a-zA-Z]:\\[^\n>]*?)>?(?:\s+["'][^\n]*)?\)$/.exec(source)?.[1] ?? url;
 }

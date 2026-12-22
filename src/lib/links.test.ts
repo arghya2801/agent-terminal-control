@@ -12,7 +12,7 @@ describe('localPath', () => {
     expect(localPath('C:/my%20code/100%.md')).toBe('C:\\my%20code\\100%.md');
   });
   it('drops line references', () => {
-    for (const ref of [':12', ':12:5', '#L12', '#L12-L20', ':12-20'])
+    for (const ref of [':12', ':12:5', '#L12', '#L12-L20', ':12-20', '#install'])
       expect(localPath(`C:/code/a.ts${ref}`)).toBe('C:\\code\\a.ts');
   });
   it('resolves relative paths against the folder', () => {
@@ -33,5 +33,6 @@ describe('linkTarget', () => {
     expect(target('[a](C:\\x\\.claude\\a.md)')).toBe('C:\\x\\.claude\\a.md');
     expect(target('[a](<C:\\my code\\.a\\b.md> "t")')).toBe('C:\\my code\\.a\\b.md');
     expect(target('[a](https://example.com)')).toBe('https://example.com');
+    expect(target('[![a](C:\\x\\a.png)](https://example.com)')).toBe('https://example.com');
   });
 });
