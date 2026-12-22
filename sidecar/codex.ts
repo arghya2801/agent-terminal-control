@@ -435,6 +435,13 @@ export class Codex {
         this.live({ t: 'item', item: { id: `review:${p.reviewId}`, kind: 'tool', tool: 'Reviewer', input: `${r.status ?? 'decided'}${risk}: ${firstLine(String(what))}`, body: clip(String(what)), output: r.rationale ?? '', done: true, error: r.status !== 'approved' } });
         return;
       }
+      // Codex can settle a question itself; its card must go with it.
+      case 'serverRequest/resolved':
+        for (const [id, r] of this.requests) if (r.rpc === p.requestId) {
+          this.requests.delete(id);
+          this.live({ t: 'resolved', id });
+        }
+        return;
       case 'turn/plan/updated':
         this.live({ t: 'plan', steps: (p.plan ?? []).map((s: Obj) => ({ text: s.step, status: s.status === 'completed' ? 'done' : s.status === 'inProgress' ? 'active' : 'pending' })) });
         return;
@@ -475,7 +482,7 @@ export class Codex {
     } else if (method === 'item/permissions/requestApproval') {
       request = { id, kind: 'permission', tool: 'Permissions', input: p.reason ?? 'Wider access', body: JSON.stringify(p.permissions, null, 2), always: true };
     } else if (method === 'item/tool/requestUserInput') {
-      const questions = (p.questions ?? []).map((q: Obj) => ({ id: q.id, question: q.question, header: q.header, options: q.options ?? [] }));
+      const questions = (p.questions ?? []).map((q: Obj) => ({ id: q.id, question: q.question, header: q.header, options: q.options ?? [], secret: q.isSecret || undefined }));
       request = { id, kind: 'question', tool: 'Question', input: questions[0]?.question ?? '', questions };
     } else {
       this.write({ id: rpc, error: { code: -32601, message: `ATC does not handle ${method}` } });

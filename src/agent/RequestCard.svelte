@@ -94,7 +94,7 @@
             </button>
           {/each}
         </div>
-        <input class="field" placeholder="Or type your own answer" aria-label="Your own answer: {q.question}" bind:value={other[q.id]} oninput={() => !q.multi && (chosen[q.id] = [])} />
+        <input class="field" style:-webkit-text-security={q.secret ? 'disc' : null} autocomplete="off" placeholder="Or type your own answer" aria-label="Your own answer: {q.question}" bind:value={other[q.id]} oninput={() => !q.multi && (chosen[q.id] = [])} />
       </div>
     {/each}
     </div>

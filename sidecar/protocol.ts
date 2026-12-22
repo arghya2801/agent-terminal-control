@@ -96,6 +96,8 @@ export interface Question {
   question: string;
   header?: string;
   multi?: boolean;
+  /** The typed answer is shown as dots. */
+  secret?: boolean;
   options: { label: string; description?: string }[];
 }
 
