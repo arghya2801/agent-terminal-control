@@ -32,8 +32,8 @@ describe('nextWaiting', () => {
 });
 
 describe('triageGroup', () => {
-  it('puts every blocked state under one heading', () => {
-    expect(['attention', 'interrupted', 'idle', 'working', 'open', 'exited'].map((m) => triageGroup(m as never)))
-      .toEqual(['Waiting on you', 'Waiting on you', 'Waiting on you', 'Working', 'Shells', 'Exited']);
+  it('sets a question apart from the finished and stopped agents', () => {
+    expect(['blocked', 'attention', 'interrupted', 'idle', 'working', 'open', 'exited'].map((m) => triageGroup(m as never)))
+      .toEqual(['Asking', 'Waiting on you', 'Waiting on you', 'Waiting on you', 'Working', 'Shells', 'Exited']);
   });
 });

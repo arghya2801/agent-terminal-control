@@ -35,7 +35,7 @@ export function isWaiting(mark: TabMark): boolean {
 
 /** The Open view's section for a mark. Rows in triage order keep each section together. */
 export function triageGroup(mark: TabMark, done = false): string {
-  return isWaiting(mark) ? (done ? 'Done' : 'Waiting on you') : { working: 'Working', open: 'Shells', exited: 'Exited' }[mark as 'working' | 'open' | 'exited'];
+  return isWaiting(mark) ? (done ? 'Done' : mark === 'blocked' ? 'Asking' : 'Waiting on you') : { working: 'Working', open: 'Shells', exited: 'Exited' }[mark as 'working' | 'open' | 'exited'];
 }
 
 /** What the row says about how long it has been in its state. */

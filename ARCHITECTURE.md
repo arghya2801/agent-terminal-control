@@ -288,8 +288,8 @@ wins there. A turn that ends with a prompt on screen notifies as blocked, not fi
 tab entered its mark. A queued message waits through `blocked`, so it never answers the
 prompt.
 
-The Open view sorts with `triageOrder`. Waiting on you (blocked, attention, interrupted
-and idle) comes first: blocked, then whichever started waiting most recently. Working,
+The Open view sorts with `triageOrder`. Asking (blocked) comes first, then Waiting on
+you (attention, interrupted and idle), whichever started waiting most recently first. Working,
 open and exited follow, each longest in its state first, and tabs marked done sit
 between shells and exited.
 

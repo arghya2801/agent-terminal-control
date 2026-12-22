@@ -158,8 +158,8 @@ results from that move.
 - Drag the sidebar's edge to resize it; double-click to reset
 
 **Sidebar: open** (`Ctrl+Shift+K` switches views)
-- Every open tab, under Waiting on you, Working, Shells and Done. Agents asking a question
-  or for permission come first, then the one that stopped most recently. Each row has a
+- Every open tab, under Asking, Waiting on you, Working, Shells and Done. Asking holds the
+  agents with a question or permission request; then the one that stopped most recently. Each row has a
   dot for its state, the tab's name, the project, how long it has been in that state,
   how full its context window is, and 5 minutes of output unless it is waiting
 - Hover a row for Done, which moves a waiting agent to Done until it works again, and

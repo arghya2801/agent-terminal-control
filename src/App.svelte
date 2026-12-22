@@ -1700,9 +1700,12 @@
     content: attr(data-tile);
     font-size: calc(12px * var(--tile-scale));
   }
-  .panes :global([data-mark='attention'])::after,
-  .panes :global([data-mark='blocked'])::after {
+  .panes :global([data-mark='attention'])::after {
     background: var(--accent);
+    color: var(--bg);
+  }
+  .panes :global([data-mark='blocked'])::after {
+    background: var(--info);
     color: var(--bg);
   }
   .panes :global([data-mark='working'])::after {
