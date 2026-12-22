@@ -8,6 +8,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ### Fixed
 - Copy shows on every reply, not only the latest.
+- The model menu's cost warnings show in full.
 
 ## [0.8.1] - 2026-12-22
 
