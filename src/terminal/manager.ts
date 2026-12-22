@@ -25,6 +25,7 @@ import { decodeOsc52 } from '../lib/osc52';
 import { clearChatFind, findInChat } from '../agent/find';
 import type { Palette } from '../lib/theme';
 import { blockedScreen, claudeTitle, tabMark, usableTitle, type Activity, type TabMark } from '../lib/format';
+import { isWaiting } from '../lib/triage';
 import { cycleIndex } from './cycle';
 import type { AgentProvider, SessionMeta, Dims, PtyEvent, SpawnOpts, TabKey, TerminalSettings } from '../types';
 import {
@@ -105,6 +106,9 @@ export interface Tab {
   /** The state the sidebar shows, and since when: "waiting 12m", and who waited longest. */
   mark: TabMark;
   markSince: number;
+  /** When the agent last stopped, kept through its exit and saved for the next launch (#346);
+   *  null while it works. */
+  stoppedAt: number | null;
   /** Output bytes per BUCKET_MS, oldest first, ending at `bucketAt`. */
   buckets: number[];
   bucketAt: number;
@@ -217,8 +221,11 @@ function notify() {
   for (const t of tabs.values()) {
     const mark = tabMark(t);
     if (mark !== t.mark) {
+      // Only a restored tab is open with a stop time.
+      t.markSince = t.mark === 'open' && mark === 'idle' ? (t.stoppedAt ?? now) : now;
       t.mark = mark;
-      t.markSince = now;
+      if (isWaiting(mark)) t.stoppedAt = t.markSince;
+      else if (mark !== 'exited') t.stoppedAt = null;
       if (mark === 'exited') t.queued = null;
       if ((mark === 'idle' || mark === 'attention') && t.queued) {
         const text = t.queued;
@@ -332,7 +339,7 @@ export function openAgentTab(key: TabKey, title: string, cwd: string | null, pro
     provider, account, boundSession: key.startsWith('session:') ? key.slice(8) : null, existingSessions: [], codexSequence: null,
     key, title, autoTitle: null, customTitle: null, activity: null, claudeName: null, attention: false, asking: false, done: false,
     queued: null, projectKey, startedAt: now, lastOutputAt: now, cwd, term: null, fit: null, search: null, container,
-    ptyId: null, exited: false, exitCode: null, dims: null, unacked: 0, mark: 'open', markSince: now,
+    ptyId: null, exited: false, exitCode: null, dims: null, unacked: 0, mark: 'open', markSince: now, stoppedAt: null,
     buckets: new Array(BUCKETS).fill(0), bucketAt: Math.floor(now / BUCKET_MS),
   };
   tabs.set(key, tab);
@@ -340,8 +347,9 @@ export function openAgentTab(key: TabKey, title: string, cwd: string | null, pro
   return tab;
 }
 
-/** What an agent tab's session reports: its state, its session id, that it exited. */
-export function setAgentState(key: TabKey, s: { activity?: Activity | null; session?: string; exited?: boolean; waiting?: boolean; provider?: AgentProvider; account?: string }) {
+/** What an agent tab's session reports: its state, its session id, that it exited. `quiet`:
+ *  going idle is not a finished turn. */
+export function setAgentState(key: TabKey, s: { activity?: Activity | null; quiet?: boolean; session?: string; exited?: boolean; waiting?: boolean; provider?: AgentProvider; account?: string }) {
   const tab = tabs.get(key);
   if (!tab || tab.term) return;
   if (s.provider) tab.provider = s.provider;
@@ -353,7 +361,8 @@ export function setAgentState(key: TabKey, s: { activity?: Activity | null; sess
     flagAttention(tab, 'blocked');
   } else if (s.activity !== undefined) {
     tab.asking = false;
-    if (tab.activity === 'working' && s.activity === 'idle') flagAttention(tab, 'finished');
+    if (tab.activity === 'working' && s.activity === 'idle' && !s.quiet) flagAttention(tab, 'finished');
+    if (s.activity === 'working') tab.attention = false;
     tab.activity = s.activity;
   }
   if (s.session) tab.boundSession = s.session;
@@ -516,6 +525,7 @@ export async function openTab(
     unacked: 0,
     mark: 'open',
     markSince: Date.now(),
+    stoppedAt: null,
     buckets: new Array(BUCKETS).fill(0),
     bucketAt: Math.floor(Date.now() / BUCKET_MS),
   };
@@ -966,6 +976,15 @@ export function queuePrompt(key: TabKey, text: string | null) {
   const tab = tabs.get(key);
   if (!tab || tab.exited) return;
   tab.queued = text?.trim() || null;
+  notify();
+}
+
+/** Carry a restored tab's idle time over the restart. */
+export function restoreStopped(key: TabKey, at: number) {
+  const tab = tabs.get(key);
+  if (!tab || (tab.mark !== 'open' && tab.mark !== 'idle')) return;
+  tab.stoppedAt = at;
+  if (tab.mark === 'idle') tab.markSince = at;
   notify();
 }
 

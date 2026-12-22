@@ -88,6 +88,7 @@
     setAgentTitle,
     pressEsc,
     markDone,
+    restoreStopped,
     type AttentionReason,
     type Tab,
   } from './terminal/manager';
@@ -260,7 +261,7 @@
         ...(t.provider && t.term ? { terminal: true as const } : {}),
         ...(t.account ? { account: t.account } : {}),
       };
-      const done = t.done ? { done: true as const } : {};
+      const done = { ...(t.done ? { done: true as const } : {}), ...(t.stoppedAt ? { since: t.stoppedAt } : {}) };
       const sessionId = sessionIdOf(t);
       if (sessionId && t.cwd) return { kind: 'session', provider: t.provider ?? 'claude', sessionId, cwd: t.cwd, ...common, ...done };
       if (t.provider && t.cwd) return { kind: 'agent', provider: t.provider, cwd: t.cwd, ...common, ...done };
@@ -314,6 +315,7 @@
       }
       if (t.customTitle) renameTab(key, t.customTitle);
       if (t.kind !== 'shell' && t.done) markDone(key);
+      if (t.kind !== 'shell' && t.since) restoreStopped(key, t.since);
       keys.push(key);
     }
     const focus = keys[saved.active];
@@ -1700,9 +1702,12 @@
     content: attr(data-tile);
     font-size: calc(12px * var(--tile-scale));
   }
-  .panes :global([data-mark='attention'])::after,
-  .panes :global([data-mark='blocked'])::after {
+  .panes :global([data-mark='attention'])::after {
     background: var(--accent);
+    color: var(--bg);
+  }
+  .panes :global([data-mark='blocked'])::after {
+    background: var(--info);
     color: var(--bg);
   }
   .panes :global([data-mark='working'])::after {

@@ -8,7 +8,7 @@
   import { providerName } from '../lib/agents';
   import StatusDot from '../lib/StatusDot.svelte';
   import { appState } from '../lib/stores.svelte';
-  import { isWaiting, stateWord, triageGroup, triageOrder } from '../lib/triage';
+  import { idleTooLong, isWaiting, stateWord, triageGroup, triageOrder } from '../lib/triage';
   import { activate, focusActiveTerminal, markDone, outputHistory, queuePrompt, sendText } from '../terminal/manager';
   import type { TabKey, TabSummary } from '../types';
 
@@ -36,6 +36,9 @@
 
   const graph = $derived(appState.settings?.ui.outputGraph !== false);
   const show = $derived({ project: appState.settings?.ui.rowProject !== false, state: appState.settings?.ui.rowState !== false, context: appState.settings?.ui.rowContext !== false });
+
+  const ui = $derived(appState.settings?.ui);
+  const idleColor = (t: (typeof shown)[number]) => (ui?.idleWarn && idleTooLong(t, now, ui.idleWarnMinutes) ? ui.idleWarnColor || 'var(--warn)' : null);
 
   const projectName = (key: string | null) => (key ? appState.index.projects.find((p) => p.key === key)?.name ?? '' : '');
 
@@ -116,7 +119,7 @@
     <span class="title"><Highlight text={tab.title} {query} /></span>
     <span class="meta">
       {#if show.project && projectName(tab.projectKey)}<span class="project"><Highlight text={projectName(tab.projectKey)} {query} /></span>{/if}
-      {#if show.state || naming.has(tab.key)}<time>{naming.has(tab.key) ? 'Naming…' : `${stateWord(tab.mark)} ${relativeTime(tab.since, now)}`}</time>{/if}
+      {#if show.state || naming.has(tab.key)}<time style:color={idleColor(tab)}>{naming.has(tab.key) ? 'Naming…' : `${stateWord(tab.mark)} ${relativeTime(tab.since, now)}`}</time>{/if}
       {#if show.context && fill !== undefined}<span class="ctx" class:full={fill >= 0.8} title="Context window {Math.round(fill * 100)}% full">{Math.round(fill * 100)}%</span>{/if}
     </span>
     {#if !wait && graph}<svg class="spark" viewBox="0 0 60 10" preserveAspectRatio="none" aria-hidden="true"><path d={sparkPath((void now, outputHistory(tab.key)))} /></svg>{/if}
@@ -240,9 +243,11 @@
     flex-shrink: 0;
     font-variant-numeric: tabular-nums;
   }
-  .attention time,
-  .blocked time {
+  .attention time {
     color: var(--accent);
+  }
+  .blocked time {
+    color: var(--info);
   }
   .ctx.full {
     color: var(--warn);

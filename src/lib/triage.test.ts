@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextWaiting, triageGroup, triageOrder } from './triage';
+import { idleTooLong, nextWaiting, triageGroup, triageOrder } from './triage';
 
 const tab = (key: string, mark: Parameters<typeof triageOrder>[0][0]['mark'], since: number) => ({ key, mark, since });
 
@@ -31,9 +31,19 @@ describe('nextWaiting', () => {
   });
 });
 
+describe('idleTooLong', () => {
+  it('counts only agents waiting on you, from the threshold on', () => {
+    const at = 60 * 60_000;
+    expect(idleTooLong(tab('i', 'idle', 0), at - 1, 60)).toBe(false);
+    expect(idleTooLong(tab('i', 'idle', 0), at, 60)).toBe(true);
+    expect(idleTooLong(tab('w', 'working', 0), at, 60)).toBe(false);
+    expect(idleTooLong({ ...tab('d', 'idle', 0), done: true }, at, 60)).toBe(false);
+  });
+});
+
 describe('triageGroup', () => {
-  it('puts every blocked state under one heading', () => {
-    expect(['attention', 'interrupted', 'idle', 'working', 'open', 'exited'].map((m) => triageGroup(m as never)))
-      .toEqual(['Waiting on you', 'Waiting on you', 'Waiting on you', 'Working', 'Shells', 'Exited']);
+  it('sets a question apart from the finished and stopped agents', () => {
+    expect(['blocked', 'attention', 'interrupted', 'idle', 'working', 'open', 'exited'].map((m) => triageGroup(m as never)))
+      .toEqual(['Asking', 'Waiting on you', 'Waiting on you', 'Waiting on you', 'Working', 'Shells', 'Exited']);
   });
 });

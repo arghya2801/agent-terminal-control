@@ -123,7 +123,8 @@
 
   const view = $derived(sidebarView());
   const working = $derived(tabs.filter((t) => tabMark(t) === 'working').length);
-  const waiting = $derived(tabs.filter((t) => ['attention', 'blocked'].includes(tabMark(t))).length);
+  const asking = $derived(tabs.filter((t) => tabMark(t) === 'blocked').length);
+  const waiting = $derived(tabs.filter((t) => tabMark(t) === 'attention').length);
   const scratchSessions = $derived(
     appState.index.projects.filter((p) => p.kind).reduce((n, p) => n + p.sessions.length, 0),
   );
@@ -429,7 +430,7 @@
 
   <footer>
     {#if view === 'open'}
-      {[`${tabs.length} open`, working && `${working} working`, waiting && `${waiting} waiting on you`].filter(Boolean).join(', ')}
+      {[`${tabs.length} open`, asking && `${asking} asking`, working && `${working} working`, waiting && `${waiting} waiting on you`].filter(Boolean).join(', ')}
     {:else}
       {appState.index.projects.filter((p) => !p.kind).length} projects, {appState.index.sessionCount - scratchSessions} sessions
     {/if}

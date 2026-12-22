@@ -5,9 +5,9 @@
 <p align="center">Agent Terminal Control<br>
 A Windows terminal for Claude Code and Codex sessions.</p>
 
-<p align="center"><b>Download v0.8.1:</b>
-<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.1/ATC_0.8.1_x64_en-US.msi">MSI installer</a> (recommended) |
-<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.1/ATC_0.8.1_x64-setup.exe">Setup exe</a> |
+<p align="center"><b>Download v0.8.2:</b>
+<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.2/ATC_0.8.2_x64_en-US.msi">MSI installer</a> (recommended) |
+<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.2/ATC_0.8.2_x64-setup.exe">Setup exe</a> |
 <a href="https://github.com/arghya2801/agent-terminal-control/releases/latest/download/atc.exe">Portable atc.exe</a><br>
 <a href="https://github.com/arghya2801/agent-terminal-control/releases">Release notes and older versions</a></p>
 
@@ -105,7 +105,8 @@ results from that move.
 ## Capabilities
 
 **Agent tabs**
-- Replies stream in as they are written, as formatted text; thinking folds to one line
+- Replies stream in as they are written, as formatted text; long thinking folds to one line
+- Hover a message for when it was sent, or a reply for when it finished
 - Each tool call is one line with its input, a timer while it runs, the tail of its live
   output, and its result. Click it for the whole call, output or diff
 - Permission prompts, questions and plan approvals are cards: Allow, Always allow or
@@ -158,10 +159,12 @@ results from that move.
 - Drag the sidebar's edge to resize it; double-click to reset
 
 **Sidebar: open** (`Ctrl+Shift+K` switches views)
-- Every open tab, under Waiting on you, Working, Shells and Done. Agents asking a question
-  or for permission come first, then the one that stopped most recently. Each row has a
+- Every open tab, under Asking, Waiting on you, Working, Shells and Done. Asking holds the
+  agents with a question or permission request; then the one that stopped most recently. Each row has a
   dot for its state, the tab's name, the project, how long it has been in that state,
-  how full its context window is, and 5 minutes of output unless it is waiting
+  how full its context window is, and 5 minutes of output unless it is waiting. The time
+  is highlighted once an agent has been idle for 50 minutes; Settings > Sidebar > Idle warning
+  sets how long and the colour, or turns it off
 - Hover a row for Done, which moves a waiting agent to Done until it works again, and
   Queue, which types your next message in when the agent stops
 - A task box at the top: type a task and press Enter to start it in the background. The
@@ -364,6 +367,9 @@ Every field is optional; missing ones take their default.
     "rowProject": true,                 // Open view rows: the project,
     "rowState": true,                   // the state and how long,
     "rowContext": true,                 // and how full the context window is
+    "idleWarn": true,                   // highlight the time of an agent idle for
+    "idleWarnMinutes": 50,              // this long, in the Open view
+    "idleWarnColor": "",                // "" uses the theme's warning colour
     "keys": { "newTab": "Ctrl+Shift+Q" }, // shortcut overrides; "" removes one
     "taskAgent": "claude",              // what the task box starts with
     "taskProject": "",                  // "" = the focused tab's project

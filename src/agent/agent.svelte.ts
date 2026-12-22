@@ -5,8 +5,8 @@
  */
 import { agentCatalog, agentClose, agentOpen, agentSend, Channel, suggestSessionName } from '../lib/ipc';
 import { sessionKey } from '../lib/agents';
-import { countOutput, getTab, markDone, onClosed, queuePrompt, setAgentHooks, setAgentState } from '../terminal/manager';
-import { apply, emptyState, withSentImages, type AgentState } from './apply';
+import { countOutput, getTab, markDone, onClosed, queuePrompt, sendText, setAgentHooks, setAgentState } from '../terminal/manager';
+import { apply, busy, emptyState, withSentImages, type AgentState } from './apply';
 import type { AgentEvent, Answer, ChatItem, Command, Image, Model } from '../../sidecar/protocol';
 import type { AgentProvider, SessionMeta, TabKey } from '../types';
 import { accountFor, appState, refresh } from '../lib/stores.svelte';
@@ -130,18 +130,32 @@ function receive(key: TabKey, ev: AgentEvent) {
     case 'session':
       setAgentState(key, { session: `${l.provider}:${ev.id}` });
       break;
-    case 'working':
-      setAgentState(key, { activity: ev.on ? 'working' : 'idle' });
+    case 'working': {
+      setAgentState(key, { activity: busy(s) ? 'working' : 'idle' });
+      // Subagents keep the tab working, but the agent itself can take the queued message.
+      const queued = !ev.on && busy(s) && getTab(key)?.queued;
+      if (queued) {
+        queuePrompt(key, null);
+        sendText(key, queued);
+      }
       if (!ev.on && l.unnamed && s.sessionId) {
         l.unnamed = false;
         if (appState.settings?.ui.autoName !== false) void autoName(key, `${l.provider}:${s.sessionId}`);
       }
       break;
+    }
+    case 'background': {
+      const now = getTab(key)?.activity;
+      const next = busy(s) ? 'working' : 'idle';
+      // Quiet: the agent goes on with what its subagents found, and finishes then.
+      if (now && now !== next && !s.requests.length) setAgentState(key, { activity: next, quiet: true });
+      break;
+    }
     case 'request':
       setAgentState(key, { waiting: true });
       break;
     case 'resolved':
-      if (!s.requests.length) setAgentState(key, s.working ? { activity: 'working' } : { waiting: false });
+      if (!s.requests.length) setAgentState(key, busy(s) ? { activity: 'working' } : { waiting: false });
       break;
     case 'exit':
       setAgentState(key, { exited: true, activity: null });

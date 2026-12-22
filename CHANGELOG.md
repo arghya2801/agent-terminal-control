@@ -6,6 +6,23 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-22
+
+### Added
+- The Open view highlights the time of an agent idle for 50 minutes, before the prompt cache expires. Settings > Sidebar > Idle warning sets the time and colour, or turns it off.
+- Hover a message for when it was sent, or a reply for when it finished. Reopened Claude chats show how long each reply took.
+
+### Changed
+- The chat toolbar no longer shows base tokens by default. Settings > Cost > Show baseline brings them back.
+
+### Fixed
+- Copy shows on every reply, not only the latest.
+- The model menu's cost warnings show in full.
+- A chat whose subagents are still running shows as working, not as waiting on you.
+- Agents asking a question or for permission have their own Asking group and colour, apart from the ones that finished.
+- Idle times carry on after a restart.
+- Short thoughts show whole instead of folded, and an open thought no longer repeats its first line.
+
 ## [0.8.1] - 2026-12-22
 
 ### Fixed

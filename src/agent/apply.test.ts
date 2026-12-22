@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apply, emptyState, withSentImages } from './apply';
+import { apply, busy, emptyState, withSentImages } from './apply';
 import type { AgentEvent } from '../../sidecar/protocol';
 
 // The events a real Haiku turn produced: a streamed tool call, its result, a streamed reply.
@@ -21,9 +21,19 @@ const turn: AgentEvent[] = [
 ];
 
 describe('apply', () => {
+  it('stays busy while a background subagent runs, but not for a background command', () => {
+    const s = emptyState();
+    const task = (kind: string) => ({ id: kind, kind, description: '', since: 0 });
+    apply(s, { t: 'background', tasks: [task('local_bash')] });
+    expect(busy(s)).toBe(false);
+    apply(s, { t: 'background', tasks: [task('local_bash'), task('local_agent')] });
+    expect(busy(s)).toBe(true);
+    apply(s, { t: 'background', tasks: [] });
+    expect(busy(s)).toBe(false);
+  });
   it('builds history in one assignment that matches applying it event by event', () => {
     const oneByOne = emptyState();
-    for (const ev of turn) apply(oneByOne, ev, 1000);
+    for (const ev of turn) apply(oneByOne, ev, 0);
     const batched = emptyState();
     const before = batched.items;
     apply(batched, { t: 'history', events: turn }, 1000);
@@ -35,10 +45,10 @@ describe('apply', () => {
     const s = emptyState();
     const sent = [['data:image/png;base64,AAA'], ['data:image/png;base64,BBB']];
     const echo: AgentEvent = { t: 'item', item: { id: 'u1', kind: 'user', text: 'look', sentImages: 1 } };
-    apply(s, withSentImages(echo, s.items, sent));
-    // Codex repeats the item when it completes; that repeat must not take the next images.
-    apply(s, withSentImages(echo, s.items, sent));
-    expect(s.items).toEqual([{ id: 'u1', kind: 'user', text: 'look', images: ['data:image/png;base64,AAA'] }]);
+    apply(s, withSentImages(echo, s.items, sent), 1000);
+    // Codex repeats the item when it completes; that repeat must not take the next images, nor move its time.
+    apply(s, withSentImages(echo, s.items, sent), 2000);
+    expect(s.items).toEqual([{ id: 'u1', at: 1000, kind: 'user', text: 'look', images: ['data:image/png;base64,AAA'] }]);
     expect(sent).toEqual([['data:image/png;base64,BBB']]);
   });
   it('lands drafts, finals and results on the same items', () => {
