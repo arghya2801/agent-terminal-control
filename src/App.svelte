@@ -100,7 +100,7 @@
   import type { IconName } from './lib/Icon.svelte';
   import { relativeTime } from './lib/format';
   import { parseSavedTabs, type SavedTab } from './lib/restore';
-  import { agentCommand, appendLog, gitChanges, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
+  import { agentCommand, appendLog, gitChanges, openLink, openPath, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
   import { projectKey } from './lib/paths';
   import { handoffPrompt, resolveSessions, type TabRef } from './lib/sessions';
   import { zoomLabel } from './lib/zoom';
@@ -607,20 +607,22 @@
       contextMenu = { x: e.clientX, y: e.clientY, items: terminalItems(key) };
       return;
     }
+    const field = target.closest<HTMLElement>('input, textarea, [contenteditable="true"]');
     const link = target.closest<HTMLAnchorElement>('a[href]');
     if (link) {
-      const copy = () => navigator.clipboard.writeText(link.dataset.path ?? link.getAttribute('href')!);
-      contextMenu = {
-        x: e.clientX,
-        y: e.clientY,
-        items: [
-          { label: 'Open', run: () => link.click() },
-          { label: 'Copy link', icon: 'copy', run: () => void copy().catch(() => (appState.error = 'Could not copy to the clipboard')) },
-        ],
-      };
+      // Read now: a streaming reply can replace the anchor while the menu is open.
+      const href = link.getAttribute('href')!;
+      const path = link.dataset.path;
+      const open = () => (path ? openPath(path) : openLink(href)).catch((err) => (appState.error = String(err)));
+      const copy = () => navigator.clipboard.writeText(path ?? href).catch(() => (appState.error = 'Could not copy to the clipboard'));
+      const items: MenuItem[] = [
+        { label: 'Open', run: () => void open() },
+        { label: 'Copy link', icon: 'copy', run: () => void copy() },
+      ];
+      if (field) items.push(...editItems(field).map((item, i) => (i ? item : { ...item, sep: true })));
+      contextMenu = { x: e.clientX, y: e.clientY, items };
       return;
     }
-    const field = target.closest<HTMLElement>('input, textarea, [contenteditable="true"]');
     if (field) contextMenu = { x: e.clientX, y: e.clientY, items: editItems(field) };
   }
 
