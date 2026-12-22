@@ -6,6 +6,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+### Changed
+- The chat toolbar no longer shows base tokens by default. Settings > Cost > Show baseline brings them back.
+
 ### Fixed
 - Copy shows on every reply, not only the latest.
 - The model menu's cost warnings show in full.
