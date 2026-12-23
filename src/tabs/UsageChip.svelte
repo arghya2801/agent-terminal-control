@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { chipLimit, codexLimits, planLimits, resetsIn, resetsShort, type PlanLimit } from '../lib/plan';
+  import { enabledAgents } from '../lib/agents';
   import { formatUsd } from '../lib/costs';
   import { loadCodexLimits, loadCosts, planState } from '../lib/limits.svelte';
   import { appState, refreshMs } from '../lib/stores.svelte';
@@ -20,8 +21,9 @@
   const PEEK_DELAY = 400;
   const SPEND_STALE = 60_000;
 
-  const claude = $derived(planState.claude ? planLimits(planState.claude) : []);
-  const codex = $derived(planState.codex ? codexLimits(planState.codex) : []);
+  const on = $derived(enabledAgents(appState.settings));
+  const claude = $derived(planState.claude && on.includes('claude') ? planLimits(planState.claude) : []);
+  const codex = $derived(planState.codex && on.includes('codex') ? codexLimits(planState.codex) : []);
   const top = $derived(chipLimit(claude, codex, provider));
   $effect(() => {
     if (provider === 'codex' && !planState.codexMissing && Date.now() - planState.codexAt > refreshMs('codex')) void loadCodexLimits();

@@ -2,11 +2,13 @@
   import SessionList from './SessionList.svelte';
   import OpenList from './OpenList.svelte';
   import TaskBox from './TaskBox.svelte';
+  import Notices from './Notices.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from '../lib/Icon.svelte';
   import { tick } from 'svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
-  import { installUpdate, newerRelease, openUrl, type GitChanges } from '../lib/ipc';
+  import { installUpdate, newerRelease, openUrl, type GitChanges, type Release } from '../lib/ipc';
+  import { enabledAgents, providerName } from '../lib/agents';
   import { pageZoom } from '../lib/desktop';
   import { activate, focusActiveTerminal, markDone, splitWith } from '../terminal/manager';
   import { isWaiting } from '../lib/triage';
@@ -49,7 +51,9 @@
     onNameTabs,
     namingTabs,
     onDispatch,
+    onSetup,
   }: {
+    onSetup: () => void;
     activeKey: TabKey | null;
     activeSessionId: string | null;
     /** How full each agent tab's context window is, 0..1. */
@@ -89,7 +93,7 @@
   let refreshing = $state(false);
   let openRows = $state<OpenList>();
   /** A newer release on GitHub, checked once per launch (#172). */
-  let update = $state<{ version: string; url: string; installable: boolean } | null>(null);
+  let update = $state<Release | null>(null);
   /** The install prompt: closed, asking, or the step it is on. */
   let installing = $state<'ask' | 'busy' | string | null>(null);
   /** A check by hand that found nothing, said in the footer for a moment. */
@@ -252,11 +256,10 @@
         onclick={onPickAgent}
         oncontextmenu={(e) => {
           e.preventDefault();
+          const on = enabledAgents(appState.settings);
           menu = { x: e.clientX, y: e.clientY, items: [
-            { label: 'Ask Claude', icon: 'agent', run: () => onAsk('claude') },
-            { label: 'Ask Codex', icon: 'agent', run: () => onAsk('codex') },
-            { label: 'Chat with Claude, no tools', icon: 'agent', sep: true, run: () => onNewChat('claude') },
-            { label: 'Chat with Codex, read-only sandbox', icon: 'agent', run: () => onNewChat('codex') },
+            ...on.map((p) => ({ label: `Ask ${providerName(p)}`, icon: 'agent' as const, run: () => onAsk(p) })),
+            ...on.map((p, i) => ({ label: p === 'claude' ? 'Chat with Claude, no tools' : 'Chat with Codex, read-only sandbox', icon: 'agent' as const, sep: i === 0, run: () => onNewChat(p) })),
           ] };
         }}
         title="New chat in the scratch directory; right-click for more{chord('askAgent') ? ` (${chord('askAgent')})` : ''}"
@@ -428,6 +431,7 @@
     />
   </div>
 
+  <Notices {onSetup} />
   <footer>
     {#if view === 'open'}
       {[`${tabs.length} open`, asking && `${asking} asking`, working && `${working} working`, waiting && `${waiting} waiting on you`].filter(Boolean).join(', ')}
@@ -435,7 +439,7 @@
       {appState.index.projects.filter((p) => !p.kind).length} projects, {appState.index.sessionCount - scratchSessions} sessions
     {/if}
     {#if update}
-      <button class="update" onclick={() => (installing = 'ask')} title="Install it">{update.version} is out</button>
+      <button class="update" onclick={() => (installing = 'ask')} title="ATC {update.version}, you have {update.current}">New version</button>
     {:else if upToDate}
       <span>ATC is up to date</span>
     {/if}
@@ -449,9 +453,9 @@
     {:else if installing !== 'ask'}
       Could not install: {installing}
     {:else if update.installable}
-      Install <strong>ATC {update.version}</strong>? ATC downloads it, closes and runs the installer. Open terminals and agents end.
+      Install <strong>ATC {update.version}</strong>? You have {update.current}. ATC downloads it, closes and runs the installer. Open terminals and agents end.
     {:else}
-      <strong>ATC {update.version}</strong> is out. This build cannot update itself.
+      The latest version is <strong>ATC {update.version}</strong>. You have {update.current}. This build cannot update itself.
     {/if}
     <button class="update" onclick={() => void openUrl(update!.url)}>Release notes</button>
   </ConfirmDialog>

@@ -67,6 +67,7 @@ failed spawn. The other events are `index://updated`, `settings://updated` and
 | `sessions.go` | Session preview, transcript search and Rename with Haiku or Luna |
 | `accounts.go` | Claude accounts: DPAPI storage and the env each launch gets |
 | `updates.go` | The release check and Install: download, run the installer, quit |
+| `clis.go` | The Claude and Codex CLIs' versions against npm's latest |
 | `internal/pty/pty_windows.go` | Shell choice, ConPTY, UTF-8 streaming, backpressure, process cleanup |
 | `internal/pty/conpty.go` | Loads the bundled `conpty.dll` beside the exe, else the one in Windows |
 | `internal/core/settings.go` | Defaults, paths, atomic saves, agent command lines and quoting |
@@ -256,6 +257,13 @@ A portable exe downloads beside itself as `atc.exe.new`, swaps names with the ru
 exe, which Windows allows, and starts the new one. The old file stays as `atc.exe.old`
 until the next update replaces it.
 
+`clis.go` checks the agent CLIs once per launch (`ui.checkClis`), after the tabs open: it runs
+`--version` on each and reads the latest from npm, whose version numbers the native installs
+share. Claude's `autoUpdatesChannel` picks its `stable` or `latest` tag. A dismissed notice
+stays away until the next release (`src/lib/clis.svelte.ts`). `CliUpdate` runs `claude update` or
+`codex update`, which pick the method for how the CLI was installed; the page then checks the
+version again and shows the CLI's own words if it did not change.
+
 ## Frontend
 
 | Path | Does |
@@ -269,6 +277,8 @@ until the next update replaces it.
 | `src/lib/triage.ts` | `triageOrder`, `nextWaiting`, `triageGroup`, `stateWord` |
 | `src/lib/stores.svelte.ts` | `appState`: index, settings, notes; applying them (`applySettings` on a theme, zoom or terminal change, the cheap `applyUi` on every save, `previewTheme` for the theme picker); refresh intervals |
 | `src/lib/keymap.ts` | Chords, `ui.keys` overrides (each replaces all of its action's defaults), the shortcut list, newline handling for Claude and Codex |
+| `src/settings/SetupPanel.svelte` | The setup screen: opened by itself when ATC started without a `settings.json` (`FirstRun`), else offered once in the sidebar until `ui.setupSeen` |
+| `src/lib/agents.ts` | `enabledAgents`, which every menu that starts an agent and both limits readers go through |
 | `src/settings/KeysSection.svelte` | Settings > Keyboard: record, clear and reset shortcuts |
 | `src/lib/restore.ts` | Parsing saved tabs, which are untrusted |
 | `src/settings/SettingsPanel.svelte` | The settings page: one section per tab, a search across all of them, saving a moment after each edit |

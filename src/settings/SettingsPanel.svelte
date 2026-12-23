@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { sessionKey } from '../lib/agents';
+  import { enabledAgents, sessionKey, setAgent } from '../lib/agents';
   import { fuzzyScore } from '../lib/fuzzy';
   import Page from '../lib/Page.svelte';
   import SectionNav from '../lib/SectionNav.svelte';
@@ -15,13 +15,15 @@
   import ProfilesRow from './ProfilesRow.svelte';
   import ThemeEditor from './ThemeEditor.svelte';
   import { findTheme } from '../lib/themes';
+  import CliUpdate from '../lib/CliUpdate.svelte';
+  import { checkClis, cliState } from '../lib/clis.svelte';
   import { HIDEABLE } from '../lib/hide';
   import { agentRuntimeInUse, appVersion, openSettingsFile, openUrl, shells } from '../lib/ipc';
   import { accountState, appState, refresh, saveSettings, themeState } from '../lib/stores.svelte';
   import { cssVariables } from '../lib/theme';
-  import type { Account, Settings } from '../types';
+  import type { Account, AgentProvider, Settings } from '../types';
 
-  let { onClose, onSignIn, project = '' }: { onClose: () => void; onSignIn: (a: Account) => void; project?: string } = $props();
+  let { onClose, onSetup, onSignIn, project = '' }: { onClose: () => void; onSetup: () => void; onSignIn: (a: Account) => void; project?: string } = $props();
 
   const SECTIONS = [
     { id: 's-general', label: 'General' },
@@ -254,6 +256,18 @@
   }
 </script>
 
+{#snippet useAgent(provider: AgentProvider)}
+  {@const on = enabledAgents(draft)}
+  <div class="check"><input type="checkbox" aria-label="Use {provider === 'codex' ? 'Codex' : 'Claude'}" checked={on.includes(provider)} disabled={on.length === 1 && on.includes(provider)} onchange={(e) => draft && setAgent(draft, provider, e.currentTarget.checked)} /></div>
+{/snippet}
+
+{#snippet cliVersion(provider: AgentProvider)}
+  {@const c = cliState.list.find((x) => x.provider === provider)}
+  <div class="muted" title={c?.path}>
+    {#if !c}Not checked{:else if c.missing}Not installed{:else}{c.installed || 'Unknown'}{c.outdated ? `, latest ${c.latest}` : c.latest && c.installed ? ', up to date' : ''}{#if c.outdated}{' '}<CliUpdate cli={c} />{/if}{/if}
+  </div>
+{/snippet}
+
 <Page title="Settings" modal {onClose}>
   {#snippet actions()}
     {#if saved}<span class="muted saved">Saved</span>{/if}
@@ -276,6 +290,11 @@
     <SectionNav sections={SECTIONS} current={query.trim() ? null : tab} onPick={pick}>
       <h2 id="s-general">General</h2>
       <div class="grid">
+        <label for="setup">Setup</label>
+        <div class="check">
+          <button id="setup" class="btn" onclick={onSetup}>Open setup</button>
+          <span class="muted">Which agents you use, their CLIs, and a few common settings</span>
+        </div>
         <label for="rt">Restore tabs</label>
         <label class="check">
           <input id="rt" type="checkbox" bind:checked={draft.ui.restoreTabs} />
@@ -597,9 +616,15 @@
       <h2 id="s-agents">Agents</h2>
       <div class="agents">
         <span></span><span class="col">Claude</span><span class="col">Codex</span>
+        <span>Use<span class="muted hint">One turned off is left out of menus, limits and update checks. Its past sessions stay listed</span></span>
+        {@render useAgent('claude')}
+        {@render useAgent('codex')}
         <label for="cc">Command</label>
         <input id="cc" bind:value={draft.claude.command} />
         <input aria-label="Codex command" bind:value={draft.codex.command} />
+        <div><span class="check">Version <button class="btn" disabled={cliState.checking} onclick={() => void checkClis()}>{cliState.checking ? 'Checking…' : 'Check now'}</button></span>{#if cliState.error}<span class="hint cli-error" role="alert">{cliState.error}</span>{/if}</div>
+        {@render cliVersion('claude')}
+        {@render cliVersion('codex')}
         <label for="ra">Resume arguments<span class="muted hint">One per line; <code>{'{session}'}</code> is the session id</span></label>
         <textarea id="ra" bind:value={resumeArgs}></textarea>
         <textarea aria-label="Codex resume arguments" bind:value={codexResumeArgs}></textarea>
@@ -782,6 +807,11 @@
           <input id="cu" type="checkbox" bind:checked={draft.ui.checkUpdates} />
           <span class="muted">Ask GitHub for a newer release on launch. Check for updates in the ⋯ menu still works when off</span>
         </label>
+        <label for="ccl">Check the agent CLIs</label>
+        <label class="check">
+          <input id="ccl" type="checkbox" bind:checked={draft.ui.checkClis} />
+          <span class="muted">On launch, say when Claude Code or the Codex CLI is missing or behind its latest release on npm</span>
+        </label>
         <label for="pl">Automatic prices</label>
         <label class="check">
           <input id="pl" type="checkbox" bind:checked={draft.prices.litellm} />
@@ -838,6 +868,10 @@
 </Page>
 
 <style>
+  .cli-error {
+    color: var(--danger);
+    overflow-wrap: anywhere;
+  }
   .agents {
     display: grid;
     grid-template-columns: 190px minmax(0, 220px) minmax(0, 220px);

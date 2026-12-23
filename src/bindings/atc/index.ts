@@ -7,6 +7,7 @@ export {
 };
 
 export {
+    Cli,
     ConfigFile,
     FileFilter,
     Hit,

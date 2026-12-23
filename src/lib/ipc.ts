@@ -8,7 +8,7 @@ import { Account as AccountModel } from '../bindings/atc/internal/core/models';
 import { Options } from '../bindings/atc/internal/pty/models';
 import { Channel } from './desktop';
 import { localPath } from './links';
-import type { Account, AgentProvider, ConfigFile, CostRow, IndexSnapshot, PtyEvent, Settings, SpawnOpts, StatsSnapshot } from '../types';
+import type { Account, AgentProvider, Cli, ConfigFile, CostRow, IndexSnapshot, PtyEvent, Settings, SpawnOpts, StatsSnapshot } from '../types';
 import type { AgentEvent } from '../../sidecar/protocol';
 
 export { Channel };
@@ -76,13 +76,22 @@ export function readTextFile(path: string): Promise<string> { return App.ReadTex
 
 export function writeTextFile(path: string, contents: string): Promise<void> { return App.WriteTextFile(path, contents); }
 
-/** The latest release when it is newer than this build, or null. */
-export function newerRelease(): Promise<{ version: string; url: string; installable: boolean } | null> { return App.NewerRelease(); }
+export interface Release { version: string; current: string; url: string; installable: boolean }
+/** The latest release when it is newer than this build, or null. Wails sends Go's nil as `{}`. */
+export function newerRelease(): Promise<Release | null> { return App.NewerRelease().then((r) => (r?.version ? r : null)); }
 
 /** Download the latest release for this kind of install, start it, and quit. */
 export function installUpdate(): Promise<void> { return App.InstallUpdate(); }
 
+/** The Claude and Codex CLIs' versions against their latest releases. */
+export function cliVersions(): Promise<Cli[]> { return App.CliVersions() as Promise<Cli[]>; }
+
+/** Runs `claude update` or `codex update`; resolves to the end of its output. */
+export function cliUpdate(provider: AgentProvider): Promise<string> { return App.CliUpdate(provider); }
+
 /** Open an http(s) link in the default browser. */
+/** No settings.json when ATC started: a new install. */
+export function firstRun(): Promise<boolean> { return App.FirstRun(); }
 export function appVersion(): Promise<string> { return App.Version(); }
 export function openUrl(url: string): Promise<void> { return App.OpenURL(url); }
 export function openPath(path: string): Promise<void> { return App.OpenPath(path); }

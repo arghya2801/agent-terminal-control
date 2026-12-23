@@ -1,3 +1,5 @@
+import { enabledAgents } from './agents';
+import { appState } from './stores.svelte';
 import { claudeUsage, codexUsage, limitsHistory, usageContext, usageCosts } from './ipc';
 import { codexLimits, planLimits, type PlanLimit } from './plan';
 import { dailyTotals, localDay } from './costs';
@@ -35,7 +37,7 @@ export const planState = new PlanState();
 let costsLoading: Promise<void> | null = null;
 
 export async function loadClaudeLimits() {
-  if (planState.claudeLoading) return;
+  if (planState.claudeLoading || !enabledAgents(appState.settings).includes('claude')) return;
   planState.claudeLoading = true;
   try {
     planState.claude = await claudeUsage();
@@ -50,7 +52,7 @@ export async function loadClaudeLimits() {
 
 /** Each read starts and stops a `codex app-server`, so callers keep these rare. */
 export async function loadCodexLimits() {
-  if (planState.codexLoading) return;
+  if (planState.codexLoading || !enabledAgents(appState.settings).includes('codex')) return;
   planState.codexLoading = true;
   try {
     const plan = await codexUsage();

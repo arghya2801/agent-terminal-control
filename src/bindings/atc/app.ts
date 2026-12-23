@@ -106,6 +106,24 @@ export function ClaudeUsage(): $CancellablePromise<any> {
     return $Call.ByID(1473339486);
 }
 
+/**
+ * CliUpdate runs the CLI's own `update`, which knows how it was installed, and returns the
+ * end of what it said.
+ */
+export function CliUpdate(provider: string): $CancellablePromise<string> {
+    return $Call.ByID(1426677888, provider);
+}
+
+/**
+ * CliVersions compares the Claude and Codex CLIs with their latest releases on npm, which
+ * native installs share version numbers with.
+ */
+export function CliVersions(): $CancellablePromise<$models.Cli[]> {
+    return $Call.ByID(740453448).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
 export function CodexUsage(): $CancellablePromise<any> {
     return $Call.ByID(495665875);
 }
@@ -116,12 +134,19 @@ export function CodexUsageStop(): $CancellablePromise<void> {
 
 export function ConfigFiles(project: string): $CancellablePromise<$models.ConfigFile[]> {
     return $Call.ByID(1611404230, project).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType5($result);
     });
 }
 
 export function CreateConfigFile(path: string): $CancellablePromise<void> {
     return $Call.ByID(1579287097, path);
+}
+
+/**
+ * FirstRun reports whether ATC started without a settings.json, as on a new install.
+ */
+export function FirstRun(): $CancellablePromise<boolean> {
+    return $Call.ByID(1197698006);
 }
 
 /**
@@ -168,19 +193,19 @@ export function InstallUpdate(): $CancellablePromise<void> {
  */
 export function LimitsHistory(): $CancellablePromise<core$0.$Object[]> {
     return $Call.ByID(3318804439).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType7($result);
     });
 }
 
 export function ListThemes(): $CancellablePromise<any[]> {
     return $Call.ByID(3487303623).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
 export function ModelInputPrices(models: string[]): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(1296579212, models).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType6($result);
     });
 }
 
@@ -259,7 +284,7 @@ export function PtySpawn(opts: pty$0.Options, channel: string): $CancellableProm
 
 export function PtyStats(id: string): $CancellablePromise<pty$0.Stats> {
     return $Call.ByID(2755809123, id).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType9($result);
     });
 }
 
@@ -304,7 +329,7 @@ export function ScratchDir(): $CancellablePromise<string> {
  */
 export function SearchTranscripts(query: string): $CancellablePromise<$models.Hit[]> {
     return $Call.ByID(3911383572, query).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType11($result);
     });
 }
 
@@ -313,7 +338,7 @@ export function SearchTranscripts(query: string): $CancellablePromise<$models.Hi
  */
 export function SessionPreview(file: string): $CancellablePromise<$models.Turn[]> {
     return $Call.ByID(1692154921, file).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType13($result);
     });
 }
 
@@ -327,7 +352,7 @@ export function SetWindowTheme(light: boolean): $CancellablePromise<void> {
 
 export function SettingsGet(): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(3976832780).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType6($result);
     });
 }
 
@@ -337,7 +362,7 @@ export function SettingsSet(settings: any): $CancellablePromise<void> {
 
 export function Shells(): $CancellablePromise<string[]> {
     return $Call.ByID(3911918).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType14($result);
     });
 }
 
@@ -359,13 +384,13 @@ export function TakeOpen(): $CancellablePromise<string> {
 
 export function UsageContext(): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(2412441907).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType6($result);
     });
 }
 
 export function UsageCosts(): $CancellablePromise<any[]> {
     return $Call.ByID(1276991634).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
@@ -394,14 +419,16 @@ export function WriteTextFile(path: string, contents: string): $CancellablePromi
 // Private type creation functions
 const $$createType0 = core$0.Account.createFrom;
 const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = $models.ConfigFile.createFrom;
+const $$createType2 = $models.Cli.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = $Create.Map($Create.Any, $Create.Any);
+const $$createType4 = $models.ConfigFile.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $Create.Array($Create.Any);
-const $$createType7 = pty$0.Stats.createFrom;
-const $$createType8 = $models.Hit.createFrom;
-const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = $models.Turn.createFrom;
+const $$createType6 = $Create.Map($Create.Any, $Create.Any);
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = $Create.Array($Create.Any);
+const $$createType9 = pty$0.Stats.createFrom;
+const $$createType10 = $models.Hit.createFrom;
 const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = $Create.Array($Create.Any);
+const $$createType12 = $models.Turn.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = $Create.Array($Create.Any);

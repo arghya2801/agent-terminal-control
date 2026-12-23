@@ -5,9 +5,9 @@
 <p align="center">Agent Terminal Control<br>
 A Windows terminal for Claude Code and Codex sessions.</p>
 
-<p align="center"><b>Download v0.8.2:</b>
-<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.2/ATC_0.8.2_x64_en-US.msi">MSI installer</a> (recommended) |
-<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.2/ATC_0.8.2_x64-setup.exe">Setup exe</a> |
+<p align="center"><b>Download v0.8.3:</b>
+<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.3/ATC_0.8.3_x64_en-US.msi">MSI installer</a> (recommended) |
+<a href="https://github.com/arghya2801/agent-terminal-control/releases/download/v0.8.3/ATC_0.8.3_x64-setup.exe">Setup exe</a> |
 <a href="https://github.com/arghya2801/agent-terminal-control/releases/latest/download/atc.exe">Portable atc.exe</a><br>
 <a href="https://github.com/arghya2801/agent-terminal-control/releases">Release notes and older versions</a></p>
 
@@ -64,7 +64,7 @@ ConPTY built into Windows unless those two files sit beside it.
 
 ### Updating
 
-**Check for updates** in the ⋯ menu or the command palette, or the "is out" note at the
+**Check for updates** in the ⋯ menu or the command palette, or the "New version" note at the
 bottom of the sidebar, downloads the same kind of file you installed, closes ATC and runs
 it. Open terminals and agents end. To update by hand, download the new release and run
 the same kind of file you installed:
@@ -276,6 +276,7 @@ Configure Codex in Settings or add this block to `settings.json`:
 
 ```json
 "codex": {
+  "enabled": true,
   "command": "codex",
   "args": [],
   "chatArgs": ["--sandbox", "read-only"],
@@ -364,6 +365,8 @@ Every field is optional; missing ones take their default.
     "toastCorner": "bottom-right",      // or "bottom-left", "top-right", "top-left"
     "blockedDetection": true,           // read terminal agents' screens for a question
     "checkUpdates": true,               // ask GitHub for a newer release on launch
+    "checkClis": true,                  // compare the Claude and Codex CLIs with npm's latest on launch
+    "setupSeen": false,                 // true once setup was opened or its offer dismissed
     "rowProject": true,                 // Open view rows: the project,
     "rowState": true,                   // the state and how long,
     "rowContext": true,                 // and how full the context window is
@@ -392,6 +395,7 @@ Every field is optional; missing ones take their default.
     "gpuTabs": 4                        // tabs drawn with WebGL; 0 = software rendering
   },
   "claude": {
+    "enabled": true,                          // false leaves it out of menus, limits and update checks
     "command": "claude",
     "args": [],                               // on every launch, e.g. ["--model", "opus"]
     "chatArgs": ["--tools=", "--strict-mcp-config"],  // added for chats

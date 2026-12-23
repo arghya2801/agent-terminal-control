@@ -6,6 +6,20 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-23
+
+### Added
+- On launch, the sidebar says when Claude Code or the Codex CLI is missing or behind its latest release. Settings > Agents shows both versions, and Settings > Advanced > Check the agent CLIs turns the check off.
+- Update Claude Code or the Codex CLI from that notice or from Settings > Agents. ATC runs the CLI's own `update`, and asks first when tabs are open.
+- A new install opens with a setup screen: which agents you use, their CLIs, and a few common settings. Existing installs get a one-time offer, and it stays in Settings > General.
+- Turn off an agent you don't use, in setup or Settings > Agents. It leaves the menus, limits and update checks; its past sessions stay listed.
+
+### Changed
+- The sidebar's update note says "New version", and clicking it shows the version you have and the latest one.
+
+### Fixed
+- An up-to-date ATC no longer shows an update note, and Check for updates says so instead of offering a blank version.
+
 ## [0.8.2] - 2026-12-22
 
 ### Added

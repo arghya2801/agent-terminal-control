@@ -5,6 +5,51 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+/**
+ * Cli is an agent CLI as found on this machine. Installed or Latest is "" when it could
+ * not be read; then the CLI is not called outdated.
+ */
+export class Cli {
+    "provider": string;
+    "path": string;
+    "installed": string;
+    "latest": string;
+    "missing": boolean;
+    "outdated": boolean;
+
+    /** Creates a new Cli instance. */
+    constructor($$source: Partial<Cli> = {}) {
+        if (!("provider" in $$source)) {
+            this["provider"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("installed" in $$source)) {
+            this["installed"] = "";
+        }
+        if (!("latest" in $$source)) {
+            this["latest"] = "";
+        }
+        if (!("missing" in $$source)) {
+            this["missing"] = false;
+        }
+        if (!("outdated" in $$source)) {
+            this["outdated"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Cli instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Cli {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Cli($$parsedSource as Partial<Cli>);
+    }
+}
+
 export class ConfigFile {
     "label": string;
     "path": string;

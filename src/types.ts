@@ -193,6 +193,10 @@ export interface Settings {
     /** Read terminal agents' screens for a permission prompt or question. */
     blockedDetection: boolean;
     checkUpdates: boolean;
+    /** Compare the Claude and Codex CLIs with their latest releases on launch (#362). */
+    checkClis: boolean;
+    /** The setup screen was opened, or its one-time offer dismissed (#363). */
+    setupSeen: boolean;
     /** What an Open view row shows besides its name. */
     rowProject: boolean;
     rowState: boolean;
@@ -248,10 +252,14 @@ export interface Settings {
   config: { extraFiles: string[] };
   /** `args` go on every launch; `chatArgs` on chats too, so they cannot change anything. */
   prices: { litellm: boolean };
-  codex: { command: string; args: string[]; chatArgs: string[]; resumeArgs: string[]; homeDir: string | null; defaultEffort: string };
-  claude: { command: string; args: string[]; chatArgs: string[]; resumeArgs: string[]; scratchDir: string | null; atcLabel: boolean; account: string; defaultEffort: string };
+  /** `enabled` off leaves the agent out of menus, limits and update checks. */
+  codex: { enabled: boolean; command: string; args: string[]; chatArgs: string[]; resumeArgs: string[]; homeDir: string | null; defaultEffort: string };
+  claude: { enabled: boolean; command: string; args: string[]; chatArgs: string[]; resumeArgs: string[]; scratchDir: string | null; atcLabel: boolean; account: string; defaultEffort: string };
   cost: CostSettings;
 }
+
+/** An agent CLI on this machine; `installed` or `latest` is '' when it could not be read. */
+export interface Cli { provider: AgentProvider; path: string; installed: string; latest: string; missing: boolean; outdated: boolean }
 
 export interface CostSettings {
   /** Say what changing model or effort costs in the model menu (#290). */

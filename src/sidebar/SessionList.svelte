@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { sessionKey } from '../lib/agents';
+  import { enabledAgents, sessionKey } from '../lib/agents';
   import { agentCommand, openInExplorer, renameSession, searchTranscripts } from '../lib/ipc';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import SessionPreview from './SessionPreview.svelte';
@@ -190,6 +190,9 @@
     });
   }
 
+  const claudeOn = $derived(enabledAgents(appState.settings).includes('claude'));
+  const codexOn = $derived(enabledAgents(appState.settings).includes('codex'));
+
   function projectMenu(e: MouseEvent, p: Project) {
     e.preventDefault();
     const path = p.path;
@@ -198,10 +201,10 @@
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: 'Open in Claude', icon: 'agent', disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude') },
-        ...(accountState.list.length ? [{ label: 'Open in Claude as Claude login', icon: 'agent' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude', false, '') }] : []),
-        ...accountState.list.map((a) => ({ label: `Open in Claude as ${a.label}`, icon: 'agent' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude', false, a.id) })),
-        { label: 'Open in Codex', icon: 'agent', disabled: !path || !p.exists, run: () => onNewAgent(p, 'codex') },
+        ...(claudeOn ? [{ label: 'Open in Claude', icon: 'agent' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude') }] : []),
+        ...(claudeOn && accountState.list.length ? [{ label: 'Open in Claude as Claude login', icon: 'agent' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude', false, '') }] : []),
+        ...(claudeOn ? accountState.list : []).map((a) => ({ label: `Open in Claude as ${a.label}`, icon: 'agent' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude', false, a.id) })),
+        ...(codexOn ? [{ label: 'Open in Codex', icon: 'agent' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'codex') }] : []),
         { label: 'Open terminal here', icon: 'terminal', disabled: !path || !p.exists, run: () => onNewShell(p) },
         { label: 'Rename…', icon: 'pencil', sep: true, disabled: !path, run: () => (renaming = `p:${p.key}`) },
         {
@@ -352,8 +355,8 @@
     <div class="starts">
       {#if onOpenFolder}<button class="start primary" onclick={onOpenFolder}><Icon name="folder" size={14} />Open a folder</button>{/if}
       {#if onAsk}
-        <button class="start" onclick={() => onAsk('claude')}><Icon name="agent" size={14} />Ask Claude</button>
-        <button class="start" onclick={() => onAsk('codex')}><Icon name="agent" size={14} />Ask Codex</button>
+        {#if claudeOn}<button class="start" onclick={() => onAsk('claude')}><Icon name="agent" size={14} />Ask Claude</button>{/if}
+        {#if codexOn}<button class="start" onclick={() => onAsk('codex')}><Icon name="agent" size={14} />Ask Codex</button>{/if}
       {/if}
     </div>
     <dl>
