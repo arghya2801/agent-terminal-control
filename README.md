@@ -276,6 +276,7 @@ Configure Codex in Settings or add this block to `settings.json`:
 
 ```json
 "codex": {
+  "enabled": true,
   "command": "codex",
   "args": [],
   "chatArgs": ["--sandbox", "read-only"],
@@ -365,6 +366,7 @@ Every field is optional; missing ones take their default.
     "blockedDetection": true,           // read terminal agents' screens for a question
     "checkUpdates": true,               // ask GitHub for a newer release on launch
     "checkClis": true,                  // compare the Claude and Codex CLIs with npm's latest on launch
+    "setupSeen": false,                 // true once setup was opened or its offer dismissed
     "rowProject": true,                 // Open view rows: the project,
     "rowState": true,                   // the state and how long,
     "rowContext": true,                 // and how full the context window is
@@ -393,6 +395,7 @@ Every field is optional; missing ones take their default.
     "gpuTabs": 4                        // tabs drawn with WebGL; 0 = software rendering
   },
   "claude": {
+    "enabled": true,                          // false leaves it out of menus, limits and update checks
     "command": "claude",
     "args": [],                               // on every launch, e.g. ["--model", "opus"]
     "chatArgs": ["--tools=", "--strict-mcp-config"],  // added for chats

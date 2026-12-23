@@ -3,7 +3,8 @@
   import { fly } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import ProviderPicker from './lib/ProviderPicker.svelte';
-  import { providerName, sessionKey } from './lib/agents';
+  import SetupPanel from './settings/SetupPanel.svelte';
+  import { enabledAgents, providerName, sessionKey } from './lib/agents';
   import { checkClis } from './lib/clis.svelte';
   import InlineRename from './lib/InlineRename.svelte';
   import TabBar from './tabs/TabBar.svelte';
@@ -102,7 +103,7 @@
   import type { IconName } from './lib/Icon.svelte';
   import { relativeTime } from './lib/format';
   import { parseSavedTabs, type SavedTab } from './lib/restore';
-  import { agentCommand, appendLog, gitChanges, openLink, openPath, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
+  import { agentCommand, appendLog, firstRun, gitChanges, openLink, openPath, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
   import { projectKey } from './lib/paths';
   import { handoffPrompt, resolveSessions, type TabRef } from './lib/sessions';
   import { zoomLabel } from './lib/zoom';
@@ -325,10 +326,10 @@
   }
   let showDebug = $state(false);
   let showFind = $state(false);
-  type PageName = 'settings' | 'usage' | 'shortcuts';
+  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup';
   let page = $state<PageName | null>(null);
-  /** Settings and shortcuts open over the whole app, which waits behind them. */
-  const popup = $derived(page === 'settings' || page === 'shortcuts');
+  /** Settings, setup and shortcuts open over the whole app, which waits behind them. */
+  const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup');
   let renamingTab = $state<TabKey | null>(null);
   /** A busy tab waiting on the close confirmation. */
   let closing = $state<{ key: TabKey; title: string; what: string } | null>(null);
@@ -537,6 +538,12 @@
 
   /** No project: the scratch directory. */
   let picker = $state<{ project: Project | null } | null>(null);
+  /** Asks which agent to start, unless only one is on. */
+  function pickAgent(project: Project | null) {
+    const on = enabledAgents(appState.settings);
+    picker = { project };
+    if (on.length === 1) finishPicker(on[0]);
+  }
   function finishPicker(provider?: AgentProvider) {
     const target = picker;
     picker = null;
@@ -554,7 +561,7 @@
   /** A folder that is not a project yet: pick it, then pick the agent to start there. */
   async function openFolder() {
     const path = await pickFolder().catch((e) => void (error = String(e)));
-    if (path) picker = { project: folderProject(path) };
+    if (path) pickAgent(folderProject(path));
   }
 
   // --- right-click: ATC's own menu, never the WebView's
@@ -752,8 +759,7 @@
     });
     menuAt(e, [
       { label: `Shell${where}`, icon: 'terminal', run: () => void (p ? newShellIn(p) : newTab()) },
-      agent('claude'),
-      agent('codex'),
+      ...enabledAgents(appState.settings).map(agent),
     ]);
   }
 
@@ -779,9 +785,12 @@
       const p = await project();
       if (p) void open(p);
     };
+    const agents: Record<AgentProvider, CommandAction> = {
+      claude: { label: 'Claude', glyph: '✳', colour: 'var(--claude)', run: go((p) => newAgentIn(p, 'claude')) },
+      codex: { label: 'Codex', icon: 'codex', colour: 'var(--codex)', run: go((p) => newAgentIn(p, 'codex')) },
+    };
     return [
-      { label: 'Claude', glyph: '✳', colour: 'var(--claude)', run: go((p) => newAgentIn(p, 'claude')) },
-      { label: 'Codex', icon: 'codex', colour: 'var(--codex)', run: go((p) => newAgentIn(p, 'codex')) },
+      ...enabledAgents(appState.settings).map((p) => agents[p]),
       { label: 'Shell', icon: 'terminal', colour: 'var(--accent)', run: go(newShellIn) },
     ];
   }
@@ -832,14 +841,15 @@
       icon: t.provider ? 'agent' : 'terminal',
       run: () => activate(t.key),
     }));
+    const on = enabledAgents(appState.settings);
     const extras: Command[] = [
-      { id: 'x:folder', label: 'Open a folder…', detail: 'Pick a folder, then Claude or Codex', icon: 'folder', run: () => void openFolder() },
+      { id: 'x:folder', label: 'Open a folder…', detail: 'Pick a folder, then an agent', icon: 'folder', run: () => void openFolder() },
       { id: 'x:claude', label: 'Ask Claude', detail: 'In the scratch directory', icon: 'agent', run: () => askAgent('claude') },
       { id: 'x:codex', label: 'Ask Codex', detail: 'In the scratch directory', icon: 'agent', run: () => askAgent('codex') },
       { id: 'x:chat-claude', label: 'Chat with Claude', detail: 'No tools or MCP servers: it cannot run commands or touch files', icon: 'agent', run: () => inScratch('claude', true) },
       { id: 'x:chat-codex', label: 'Chat with Codex', detail: 'Read-only sandbox: its commands cannot change files', icon: 'agent', run: () => inScratch('codex', true) },
       { id: 'x:update', label: 'Check for updates', detail: 'Download and install a newer ATC', icon: 'chevron', run: () => void sidebar?.checkForUpdates() },
-    ];
+    ].filter((c) => !/claude|codex/.test(c.id) || on.some((p) => c.id.endsWith(p))) as Command[];
     const pages: Command[] = [
       { id: 'g:usage', label: 'Usage and spend', icon: 'usage', chord: chordFor('openUsage'), run: openUsage },
       { id: 'g:settings', label: 'Settings', icon: 'settings', chord: chordFor('openSettings'), run: () => (page = 'settings') },
@@ -1004,7 +1014,7 @@
         break;
       case 'openAgentHere': {
         const p = activeProject();
-        if (p) picker = { project: p };
+        if (p) pickAgent(p);
         else error = 'This tab is not in a project, so there is nowhere to open an agent.';
         break;
       }
@@ -1036,7 +1046,7 @@
         void setSidebarView(sidebarView() === 'open' ? 'sessions' : 'open');
         break;
       case 'askAgent':
-        picker = { project: null };
+        pickAgent(null);
         break;
       case 'palette':
         paletteOpen = true;
@@ -1081,8 +1091,6 @@
       if (page === 'usage') page = null;
     };
     wrapper.addEventListener('focusin', onPaneFocus);
-    // The tab bar's chip shows the limits all the time, not only on the usage page.
-    void loadClaudeLimits();
     const clock = setInterval(() => (now = Date.now()), 15_000);
     // Settings decide whether the sidebar is open, and so how wide the pane is.
     // Spawning before that lands starts the PTY at the wrong width.
@@ -1094,7 +1102,9 @@
       if (open) await newShellIn(folderProject(open));
       else if (!restored) await newTab();
       sync();
-      if (appState.settings?.ui.checkClis !== false) void checkClis();
+      // The setup screen checks the CLIs itself.
+      if (appState.settings?.ui.setupSeen === false && (await firstRun().catch(() => false))) page = 'setup';
+      else if (appState.settings?.ui.checkClis !== false) void checkClis();
     })();
 
     // Covers focus being anywhere outside the terminal -- the sidebar, a button.
@@ -1134,6 +1144,11 @@
 
   // Re-armed when the refresh setting changes. A hidden or minimised window skips its turn
   // and catches up when shown: every ATC window and Claude Code share the account's limit.
+  const claudeOn = $derived(!!appState.settings && enabledAgents(appState.settings).includes('claude'));
+  // The tab bar's chip shows the limits all the time, not only on the usage page.
+  $effect(() => {
+    if (claudeOn) untrack(() => void loadClaudeLimits());
+  });
   $effect(() => {
     const ms = refreshMs('claude');
     const stale = () => !document.hidden && Date.now() - planState.claudeAt >= ms / 2 && void loadClaudeLimits();
@@ -1149,7 +1164,7 @@
   // weekly limit resets, so a run meant to use up this week does not eat into the next.
   // ponytail: 3 minutes early, because a hidden WebView runs timers up to a minute late.
   $effect(() => {
-    if (!appState.settings?.ui.stopAtWeeklyReset || !planState.claude) return;
+    if (!appState.settings?.ui.stopAtWeeklyReset || !claudeOn || !planState.claude) return;
     const weekly = planLimits(planState.claude).find((l) => /^(weekly_all|seven_day)(:|$)/.test(l.key));
     const wait = (weekly?.resetsAt ? Date.parse(weekly.resetsAt) : NaN) - 3 * 60_000 - Date.now();
     if (!(wait > 0)) return;
@@ -1170,7 +1185,7 @@
   let warmAccount: string | undefined;
   $effect(() => {
     const account = appState.settings?.claude.account ?? '';
-    if (!appState.settings?.ui.warmAtReset) return;
+    if (!appState.settings?.ui.warmAtReset || !claudeOn) return;
     if (warmAccount !== undefined && account !== warmAccount) {
       warmReset = warmDone = 0;
       planState.claude = null;
@@ -1226,7 +1241,7 @@
 {#snippet barNew()}
   <div class="new-split">
     <button class="bar-btn" onclick={() => newTab()} title="New shell (Ctrl+Shift+T)" aria-label="New shell"><Icon name="plus" /></button>
-    <button class="bar-btn caret" onclick={newMenu} title="New shell, Claude or Codex" aria-label="New shell, Claude or Codex">
+    <button class="bar-btn caret" onclick={newMenu} title="New shell or agent" aria-label="New shell or agent">
       <Icon name="chevronDown" size={12} />
     </button>
   </div>
@@ -1280,7 +1295,8 @@
         onLaunch={() => (launcher = true)}
         onOpenFolder={openFolder}
         onAsk={askAgent}
-        onPickAgent={() => (picker = { project: null })}
+        onPickAgent={() => pickAgent(null)}
+        onSetup={() => (page = 'setup')}
         {tabs}
         onNewTab={newTab}
         onCloseTab={requestClose}
@@ -1384,7 +1400,7 @@
     {/if}
     {#if launcher}
       {@const all = launcherCommands()}
-      <CommandPalette commands={all} initial={all} label="New tab" placeholder="Find a project. Left and Right pick Claude, Codex or a shell" onClose={() => (launcher = false)} />
+      <CommandPalette commands={all} initial={all} label="New tab" placeholder="Find a project. Left and Right pick an agent or a shell" onClose={() => (launcher = false)} />
     {/if}
     {#if themePicker}
       {@const themes = themeCommands()}
@@ -1453,7 +1469,9 @@
 
   <!-- Popups, outside everything they make inert. -->
   {#if page === 'settings'}
-    <SettingsPanel onClose={() => (page = null)} onSignIn={signIn} project={activeProject()?.path ?? ''} />
+    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} project={activeProject()?.path ?? ''} />
+  {:else if page === 'setup'}
+    <SetupPanel onClose={() => (page = null)} onSettings={() => (page = 'settings')} />
   {:else if page === 'shortcuts'}
     <ShortcutsPanel onClose={() => (page = null)} />
   {/if}

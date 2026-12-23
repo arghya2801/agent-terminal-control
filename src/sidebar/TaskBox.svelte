@@ -3,7 +3,7 @@
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import Icon from '../lib/Icon.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
-  import { providerName } from '../lib/agents';
+  import { enabledAgents, providerName } from '../lib/agents';
   import { appState } from '../lib/stores.svelte';
   import { getTab } from '../terminal/manager';
   import type { AgentProvider, Project, TabKey } from '../types';
@@ -19,7 +19,9 @@
   // The settings say what the box starts with; a pick made in it holds until restart.
   let pickedAgent = $state<AgentProvider | null>(null);
   let pickedProject = $state<string | null>(null);
-  const agent = $derived(pickedAgent ?? appState.settings?.ui.taskAgent ?? 'claude');
+  const on = $derived(enabledAgents(appState.settings));
+  const wanted = $derived(pickedAgent ?? appState.settings?.ui.taskAgent ?? 'claude');
+  const agent = $derived(on.includes(wanted) ? wanted : on[0]);
   /** A project key; empty follows the focused tab's project. */
   const pinned = $derived(pickedProject ?? appState.settings?.ui.taskProject ?? '');
   let focused = $state(false);
@@ -64,9 +66,10 @@
     <button
       type="button"
       class="agent"
+      disabled={on.length < 2}
       onclick={() => (pickedAgent = other)}
-      title="Agent: {providerName(agent)}. Click for {providerName(other)}"
-      aria-label="Agent: {providerName(agent)}. Click for {providerName(other)}"
+      title="Agent: {providerName(agent)}{on.length > 1 ? `. Click for ${providerName(other)}` : ''}"
+      aria-label="Agent: {providerName(agent)}{on.length > 1 ? `. Click for ${providerName(other)}` : ''}"
     ><ProviderIcon provider={agent} /></button>
     <input
       bind:this={input}

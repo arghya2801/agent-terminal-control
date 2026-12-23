@@ -2,11 +2,13 @@
   import { onMount, untrack } from 'svelte';
   import { codexUsageStop } from '../lib/ipc';
   import { loadClaudeLimits, loadCodexLimits, loadLimitsHistory, planState } from '../lib/limits.svelte';
-  import { refreshMs } from '../lib/stores.svelte';
+  import { appState, refreshMs } from '../lib/stores.svelte';
+  import { enabledAgents } from '../lib/agents';
   import { codexLimits, forecast, limitSeries, planLimits, resetsIn, weeklyBreakdown, windowMinutes, type PlanLimit, type Reading } from '../lib/plan';
   import { relativeTime } from '../lib/format';
 
   /** Claude's and Codex's plan limits, from the app-wide store the header's chip shares. */
+  const on = $derived(enabledAgents(appState.settings));
   const codexPlan = $derived(planState.codex);
   const codexError = $derived(planState.codexError);
   const codexLoading = $derived(planState.codexLoading);
@@ -14,7 +16,7 @@
   const lastCodexRows = readRows(CODEX_ROWS_KEY, 2);
   let codexRows = $state(lastCodexRows);
   /** Not installed last time either: reserving a card that then vanishes is worse than none. */
-  const codexMissing = $derived(planState.codexAt ? planState.codexMissing : lastCodexRows === 0);
+  const codexMissing = $derived(!on.includes('codex') || (planState.codexAt ? planState.codexMissing : lastCodexRows === 0));
   const codexWindows = $derived(codexPlan ? codexLimits(codexPlan) : []);
   $effect(() => {
     if (!planState.codexAt || planState.codexError) return;
@@ -138,6 +140,7 @@
 {/snippet}
 
 <div class="plan-grid">
+  {#if on.includes('claude')}
   <section class="plan-card" aria-label="Claude plan limits">
     <h2>
       Claude plan limits
@@ -185,6 +188,7 @@
       {/if}
     </div>
   </section>
+  {/if}
   {#if !codexMissing}
     <section class="plan-card" aria-label="Codex plan limits">
       <h2>Codex plan limits</h2>
