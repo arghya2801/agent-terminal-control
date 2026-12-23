@@ -1,0 +1,63 @@
+<script lang="ts">
+  import Icon from '../lib/Icon.svelte';
+  import { CLI_DOCS, CLI_NAMES, cliNotices, dismissCli } from '../lib/clis.svelte';
+  import { openUrl } from '../lib/ipc';
+</script>
+
+{#each cliNotices() as c (c.provider)}
+  <div class="notice" role="status">
+    <div class="text">
+      {#if c.missing}
+        <strong>{CLI_NAMES[c.provider]}</strong> is not installed.
+        <button class="link" onclick={() => void openUrl(CLI_DOCS[c.provider])}>How to install</button>
+      {:else}
+        <strong>{CLI_NAMES[c.provider]}</strong> {c.installed} is out of date. The latest is {c.latest}. Run <code>{c.provider} update</code>.
+      {/if}
+    </div>
+    <button class="dismiss" onclick={() => dismissCli(c)} title="Dismiss" aria-label="Dismiss"><Icon name="close" size={12} /></button>
+  </div>
+{/each}
+
+<style>
+  .notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 8px 6px 8px 10px;
+    border-top: 1px solid var(--border);
+    color: var(--fg-dim);
+    font-size: calc(12px * var(--ui-scale, 1));
+    line-height: 1.4;
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+  }
+  strong {
+    color: var(--fg-bright);
+    font-weight: 600;
+  }
+  .link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+  .dismiss {
+    display: grid;
+    padding: 2px;
+    border: none;
+    border-radius: calc(4px * var(--radius-scale, 1));
+    background: transparent;
+    color: var(--fg-faint);
+    cursor: pointer;
+  }
+  .dismiss:hover {
+    background: var(--bg-hover);
+  }
+</style>

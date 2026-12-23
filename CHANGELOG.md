@@ -6,6 +6,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+### Added
+- On launch, the sidebar says when Claude Code or the Codex CLI is missing or behind its latest release. Settings > Agents shows both versions, and Settings > Advanced > Check the agent CLIs turns the check off.
+
 ### Changed
 - The sidebar's update note says "New version", and clicking it shows the version you have and the latest one.
 

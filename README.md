@@ -364,6 +364,7 @@ Every field is optional; missing ones take their default.
     "toastCorner": "bottom-right",      // or "bottom-left", "top-right", "top-left"
     "blockedDetection": true,           // read terminal agents' screens for a question
     "checkUpdates": true,               // ask GitHub for a newer release on launch
+    "checkClis": true,                  // compare the Claude and Codex CLIs with npm's latest on launch
     "rowProject": true,                 // Open view rows: the project,
     "rowState": true,                   // the state and how long,
     "rowContext": true,                 // and how full the context window is

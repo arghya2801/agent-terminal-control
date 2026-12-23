@@ -67,6 +67,7 @@ failed spawn. The other events are `index://updated`, `settings://updated` and
 | `sessions.go` | Session preview, transcript search and Rename with Haiku or Luna |
 | `accounts.go` | Claude accounts: DPAPI storage and the env each launch gets |
 | `updates.go` | The release check and Install: download, run the installer, quit |
+| `clis.go` | The Claude and Codex CLIs' versions against npm's latest |
 | `internal/pty/pty_windows.go` | Shell choice, ConPTY, UTF-8 streaming, backpressure, process cleanup |
 | `internal/pty/conpty.go` | Loads the bundled `conpty.dll` beside the exe, else the one in Windows |
 | `internal/core/settings.go` | Defaults, paths, atomic saves, agent command lines and quoting |
@@ -255,6 +256,11 @@ repository's `releases/download/`, then starts `msiexec /i` or the setup.exe and
 A portable exe downloads beside itself as `atc.exe.new`, swaps names with the running
 exe, which Windows allows, and starts the new one. The old file stays as `atc.exe.old`
 until the next update replaces it.
+
+`clis.go` checks the agent CLIs once per launch (`ui.checkClis`), after the tabs open: it runs
+`--version` on each and reads the latest from npm, whose version numbers the native installs
+share. Claude's `autoUpdatesChannel` picks its `stable` or `latest` tag. A dismissed notice
+stays away until the next release (`src/lib/clis.svelte.ts`).
 
 ## Frontend
 

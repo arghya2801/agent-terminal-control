@@ -4,6 +4,7 @@
   import { cubicOut } from 'svelte/easing';
   import ProviderPicker from './lib/ProviderPicker.svelte';
   import { providerName, sessionKey } from './lib/agents';
+  import { checkClis } from './lib/clis.svelte';
   import InlineRename from './lib/InlineRename.svelte';
   import TabBar from './tabs/TabBar.svelte';
   import ProviderIcon from './lib/ProviderIcon.svelte';
@@ -1093,6 +1094,7 @@
       if (open) await newShellIn(folderProject(open));
       else if (!restored) await newTab();
       sync();
+      if (appState.settings?.ui.checkClis !== false) void checkClis();
     })();
 
     // Covers focus being anywhere outside the terminal -- the sidebar, a button.

@@ -193,6 +193,8 @@ export interface Settings {
     /** Read terminal agents' screens for a permission prompt or question. */
     blockedDetection: boolean;
     checkUpdates: boolean;
+    /** Compare the Claude and Codex CLIs with their latest releases on launch (#362). */
+    checkClis: boolean;
     /** What an Open view row shows besides its name. */
     rowProject: boolean;
     rowState: boolean;
@@ -252,6 +254,9 @@ export interface Settings {
   claude: { command: string; args: string[]; chatArgs: string[]; resumeArgs: string[]; scratchDir: string | null; atcLabel: boolean; account: string; defaultEffort: string };
   cost: CostSettings;
 }
+
+/** An agent CLI on this machine; `installed` or `latest` is '' when it could not be read. */
+export interface Cli { provider: AgentProvider; path: string; installed: string; latest: string; missing: boolean; outdated: boolean }
 
 export interface CostSettings {
   /** Say what changing model or effort costs in the model menu (#290). */
