@@ -1,8 +1,8 @@
-import { cliVersions } from './ipc';
+import { cliUpdate, cliVersions } from './ipc';
 import type { AgentProvider, Cli } from '../types';
 
 /** The agent CLIs' versions, for the sidebar's notice and Settings > Agents. */
-export const cliState = $state({ list: [] as Cli[], checking: false, error: '' });
+export const cliState = $state({ list: [] as Cli[], checking: false, updating: null as AgentProvider | null, error: '' });
 
 const DISMISSED_KEY = 'atc.cliDismissed';
 let dismissed = $state<Partial<Record<AgentProvider, string>>>({});
@@ -22,6 +22,23 @@ export async function checkClis() {
     cliState.error = String(e);
   } finally {
     cliState.checking = false;
+  }
+}
+
+/** Runs the CLI's own update, then checks it took. Some installs only print what to run instead. */
+export async function updateCli(provider: AgentProvider) {
+  if (cliState.updating) return;
+  cliState.updating = provider;
+  cliState.error = '';
+  try {
+    const said = await cliUpdate(provider);
+    await checkClis();
+    const now = cliState.list.find((c) => c.provider === provider);
+    if (!cliState.error && now?.outdated) cliState.error = `${CLI_NAMES[provider]} is still ${now.installed}. ${said}`;
+  } catch (e) {
+    cliState.error = String(e);
+  } finally {
+    cliState.updating = null;
   }
 }
 

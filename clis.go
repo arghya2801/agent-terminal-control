@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,7 +19,10 @@ import (
 // A variable so tests can serve versions locally.
 var npmRegistry = "https://registry.npmjs.org/"
 
-var versionText = regexp.MustCompile(`\d+\.\d+\.\d+[-.\w]*`)
+var (
+	versionText = regexp.MustCompile(`\d+\.\d+\.\d+[-.\w]*`)
+	ansi        = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+)
 
 // Cli is an agent CLI as found on this machine. Installed or Latest is "" when it could
 // not be read; then the CLI is not called outdated.
@@ -61,6 +65,34 @@ func (c *Cli) check(command string) {
 	c.Installed = versionText.FindString(string(out))
 	c.Latest, _ = latestCli(c.Provider)
 	c.Outdated = c.Installed != "" && c.Latest != "" && newer(c.Latest, c.Installed)
+}
+
+// CliUpdate runs the CLI's own `update`, which knows how it was installed, and returns the
+// end of what it said.
+func (a *App) CliUpdate(provider string) (string, error) {
+	if provider != "claude" && provider != "codex" {
+		return "", fmt.Errorf("unknown agent %q", provider)
+	}
+	s := a.getSettings()
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Minute)
+	defer cancel()
+	cmd, e := agentCmd(ctx, core.Str(core.Obj(s[provider])["command"]), "update")
+	if e != nil {
+		return "", e
+	}
+	if provider == "codex" {
+		_, home := core.Roots(s)
+		cmd.Env = append(os.Environ(), "CODEX_HOME="+home)
+	}
+	// An installer left running in the background must not hold the output open.
+	cmd.WaitDelay = 5 * time.Second
+	out, e := cmd.CombinedOutput()
+	said := []rune(strings.TrimSpace(ansi.ReplaceAllString(string(out), "")))
+	said = said[max(0, len(said)-400):]
+	if e != nil {
+		return "", fmt.Errorf("`%s update` failed (%w): %s", provider, e, string(said))
+	}
+	return string(said), nil
 }
 
 // latestCli is the newest release on the channel the CLI updates from.

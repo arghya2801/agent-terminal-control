@@ -107,6 +107,14 @@ export function ClaudeUsage(): $CancellablePromise<any> {
 }
 
 /**
+ * CliUpdate runs the CLI's own `update`, which knows how it was installed, and returns the
+ * end of what it said.
+ */
+export function CliUpdate(provider: string): $CancellablePromise<string> {
+    return $Call.ByID(1426677888, provider);
+}
+
+/**
  * CliVersions compares the Claude and Codex CLIs with their latest releases on npm, which
  * native installs share version numbers with.
  */
