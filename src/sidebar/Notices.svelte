@@ -2,15 +2,36 @@
   import CliUpdate from '../lib/CliUpdate.svelte';
   import Icon from '../lib/Icon.svelte';
   import { CLI_DOCS, CLI_NAMES, cliNotices, cliState, dismissCli } from '../lib/clis.svelte';
+  import { setAgent } from '../lib/agents';
   import { openUrl } from '../lib/ipc';
+  import { appState, saveSettings } from '../lib/stores.svelte';
+  import type { AgentProvider, Settings } from '../types';
+
+  let { onSetup }: { onSetup: () => void } = $props();
+
+  function change(edit: (s: Settings) => void) {
+    const next = structuredClone($state.snapshot(appState.settings)) as Settings;
+    edit(next);
+    void saveSettings(next);
+  }
+  const turnOff = (p: AgentProvider) => change((s) => setAgent(s, p, false));
 </script>
 
+{#if appState.settings?.ui.setupSeen === false}
+  <div class="notice" role="status">
+    <div class="text">
+      Go through the main settings in a short <button class="link" onclick={onSetup}>setup</button>? It stays in Settings &gt; General.
+    </div>
+    <button class="dismiss" onclick={() => change((s) => (s.ui.setupSeen = true))} title="Dismiss" aria-label="Dismiss"><Icon name="close" size={12} /></button>
+  </div>
+{/if}
 {#each cliNotices() as c (c.provider)}
   <div class="notice" role="status">
     <div class="text">
       {#if c.missing}
         <strong>{CLI_NAMES[c.provider]}</strong> is not installed.
-        <button class="link" onclick={() => void openUrl(CLI_DOCS[c.provider])}>How to install</button>
+        <button class="link" onclick={() => void openUrl(CLI_DOCS[c.provider])}>How to install</button> or
+        <button class="link" onclick={() => turnOff(c.provider)}>turn it off</button>
       {:else}
         <strong>{CLI_NAMES[c.provider]}</strong> {c.installed} is out of date. The latest is {c.latest}.
         <CliUpdate cli={c} />

@@ -28,6 +28,7 @@ import (
 
 type App struct {
 	pageID       string
+	firstRun     bool // no settings.json when ATC started
 	diskMu       sync.Mutex
 	watchMu      sync.Mutex
 	claudeRoot   string // claudeRoot and codexRoot are set by arm, under watchMu
@@ -171,6 +172,8 @@ func (a *App) load() {
 			}
 		}
 	}
+	_, e := os.Stat(path)
+	a.firstRun = os.IsNotExist(e)
 	a.settings, _ = core.LoadSettings(path)
 	a.lastSettings = jsonText(a.settings)
 	// Tasks were retired for notes.md (#132). Copy them over once; tasks.json stays on disk.
@@ -468,6 +471,9 @@ func (a *App) ModelInputPrices(models []string) core.Object {
 }
 
 func (a *App) Version() string { return appVersion }
+
+// FirstRun reports whether ATC started without a settings.json, as on a new install.
+func (a *App) FirstRun() bool { return a.firstRun }
 
 func (a *App) NewerRelease() any { return newerRelease(appVersion) }
 

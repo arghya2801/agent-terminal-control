@@ -48,7 +48,7 @@ func Defaults() Object {
 			"notifyFinished": true, "notifyAsking": true, "toastCorner": "bottom-right", "stopAtWeeklyReset": false,
 			"hideToolCalls":    false,
 			"warmAtReset":      false,
-			"blockedDetection": true, "checkUpdates": true, "checkClis": true, "rowProject": true, "rowState": true, "rowContext": true, "keys": Object{},
+			"blockedDetection": true, "checkUpdates": true, "checkClis": true, "setupSeen": false, "rowProject": true, "rowState": true, "rowContext": true, "keys": Object{},
 			"idleWarn": true, "idleWarnMinutes": 50, "idleWarnColor": "",
 			"slashFocus": true, "showModeKeyHint": true, "slashRecentFirst": true, "defaultSidebarView": "open", "showScratchGroup": true, "autoName": true, "sidebarDensity": "comfortable",
 			"fontFamily": "", "fontSize": 13, "corners": "default", "hide": []any{}, "tabClose": "hover", "sidebarSide": "left", "tabBarPosition": "top",
@@ -63,8 +63,8 @@ func Defaults() Object {
 		// rather than `--tools ""`, which Windows PowerShell drops. Codex has no switch for
 		// its tools or MCP servers, so it gets a read-only sandbox for commands.
 		"config": Object{"extraFiles": []any{}},
-		"claude": Object{"command": "claude", "args": []any{}, "chatArgs": []any{"--tools=", "--strict-mcp-config"}, "resumeArgs": []any{"--resume", "{session}"}, "scratchDir": nil, "atcLabel": true, "account": "", "defaultEffort": "medium"},
-		"codex":  Object{"command": "codex", "args": []any{}, "chatArgs": []any{"--sandbox", "read-only"}, "resumeArgs": []any{"resume", "{session}"}, "homeDir": nil, "defaultEffort": "medium"},
+		"claude": Object{"enabled": true, "command": "claude", "args": []any{}, "chatArgs": []any{"--tools=", "--strict-mcp-config"}, "resumeArgs": []any{"--resume", "{session}"}, "scratchDir": nil, "atcLabel": true, "account": "", "defaultEffort": "medium"},
+		"codex":  Object{"enabled": true, "command": "codex", "args": []any{}, "chatArgs": []any{"--sandbox", "read-only"}, "resumeArgs": []any{"resume", "{session}"}, "homeDir": nil, "defaultEffort": "medium"},
 	}
 }
 func Merge(dst, src Object) {

@@ -90,6 +90,8 @@ export function cliVersions(): Promise<Cli[]> { return App.CliVersions() as Prom
 export function cliUpdate(provider: AgentProvider): Promise<string> { return App.CliUpdate(provider); }
 
 /** Open an http(s) link in the default browser. */
+/** No settings.json when ATC started: a new install. */
+export function firstRun(): Promise<boolean> { return App.FirstRun(); }
 export function appVersion(): Promise<string> { return App.Version(); }
 export function openUrl(url: string): Promise<void> { return App.OpenURL(url); }
 export function openPath(path: string): Promise<void> { return App.OpenPath(path); }

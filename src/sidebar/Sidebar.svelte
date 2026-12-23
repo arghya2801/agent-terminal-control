@@ -2,12 +2,13 @@
   import SessionList from './SessionList.svelte';
   import OpenList from './OpenList.svelte';
   import TaskBox from './TaskBox.svelte';
-  import CliNotices from './CliNotices.svelte';
+  import Notices from './Notices.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from '../lib/Icon.svelte';
   import { tick } from 'svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import { installUpdate, newerRelease, openUrl, type GitChanges, type Release } from '../lib/ipc';
+  import { enabledAgents, providerName } from '../lib/agents';
   import { pageZoom } from '../lib/desktop';
   import { activate, focusActiveTerminal, markDone, splitWith } from '../terminal/manager';
   import { isWaiting } from '../lib/triage';
@@ -50,7 +51,9 @@
     onNameTabs,
     namingTabs,
     onDispatch,
+    onSetup,
   }: {
+    onSetup: () => void;
     activeKey: TabKey | null;
     activeSessionId: string | null;
     /** How full each agent tab's context window is, 0..1. */
@@ -253,11 +256,10 @@
         onclick={onPickAgent}
         oncontextmenu={(e) => {
           e.preventDefault();
+          const on = enabledAgents(appState.settings);
           menu = { x: e.clientX, y: e.clientY, items: [
-            { label: 'Ask Claude', icon: 'agent', run: () => onAsk('claude') },
-            { label: 'Ask Codex', icon: 'agent', run: () => onAsk('codex') },
-            { label: 'Chat with Claude, no tools', icon: 'agent', sep: true, run: () => onNewChat('claude') },
-            { label: 'Chat with Codex, read-only sandbox', icon: 'agent', run: () => onNewChat('codex') },
+            ...on.map((p) => ({ label: `Ask ${providerName(p)}`, icon: 'agent' as const, run: () => onAsk(p) })),
+            ...on.map((p, i) => ({ label: p === 'claude' ? 'Chat with Claude, no tools' : 'Chat with Codex, read-only sandbox', icon: 'agent' as const, sep: i === 0, run: () => onNewChat(p) })),
           ] };
         }}
         title="New chat in the scratch directory; right-click for more{chord('askAgent') ? ` (${chord('askAgent')})` : ''}"
@@ -429,7 +431,7 @@
     />
   </div>
 
-  <CliNotices />
+  <Notices {onSetup} />
   <footer>
     {#if view === 'open'}
       {[`${tabs.length} open`, asking && `${asking} asking`, working && `${working} working`, waiting && `${waiting} waiting on you`].filter(Boolean).join(', ')}

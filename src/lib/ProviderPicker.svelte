@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { AgentProvider } from '../types';
-  import { providerName } from './agents';
+  import { enabledAgents, providerName } from './agents';
+  import { appState } from './stores.svelte';
 
   let {
     title,
@@ -17,7 +18,7 @@
     onCancel: () => void;
   } = $props();
 
-  const PROVIDERS: AgentProvider[] = ['claude', 'codex'];
+  const PROVIDERS = enabledAgents(appState.settings);
   let dialog: HTMLDialogElement;
   onMount(() => {
     dialog.showModal();

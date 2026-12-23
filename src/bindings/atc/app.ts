@@ -143,6 +143,13 @@ export function CreateConfigFile(path: string): $CancellablePromise<void> {
 }
 
 /**
+ * FirstRun reports whether ATC started without a settings.json, as on a new install.
+ */
+export function FirstRun(): $CancellablePromise<boolean> {
+    return $Call.ByID(1197698006);
+}
+
+/**
  * FolderDialog returns the chosen folder, or null when cancelled.
  */
 export function FolderDialog(): $CancellablePromise<any> {

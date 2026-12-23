@@ -1,3 +1,5 @@
+import { enabledAgents } from './agents';
+import { appState } from './stores.svelte';
 import { cliUpdate, cliVersions } from './ipc';
 import type { AgentProvider, Cli } from '../types';
 
@@ -45,7 +47,7 @@ export async function updateCli(provider: AgentProvider) {
 /** What a dismissal covers: this gap only, so the next release shows again. */
 const gap = (c: Cli) => (c.missing ? 'missing' : c.latest);
 
-export const cliNotices = () => cliState.list.filter((c) => (c.missing || c.outdated) && dismissed[c.provider] !== gap(c));
+export const cliNotices = () => cliState.list.filter((c) => enabledAgents(appState.settings).includes(c.provider) && (c.missing || c.outdated) && dismissed[c.provider] !== gap(c));
 
 export function dismissCli(c: Cli) {
   dismissed = { ...dismissed, [c.provider]: gap(c) };

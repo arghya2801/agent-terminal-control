@@ -12,7 +12,7 @@
   import { activity, blocks, isComment, STANDALONE, summarize, thoughtLine, type Block } from './work';
   import { families, keptEffort, versionOf } from './models';
   import { getActiveKey, queuePrompt } from '../terminal/manager';
-  import { providerName } from '../lib/agents';
+  import { enabledAgents, providerName } from '../lib/agents';
   import { clockTime, fullTime } from '../lib/format';
   import { cacheTtl, formatTokens, switchNote } from '../lib/costs';
   import { modelInputPrices } from '../lib/ipc';
@@ -65,9 +65,10 @@
   // provider's moves the tab to it. After that the conversation belongs to one CLI.
   const other = $derived<AgentProvider>(provider === 'claude' ? 'codex' : 'claude');
   let others = $state<Model[]>([]);
+  const agentsOn = $derived(enabledAgents(appState.settings));
   $effect(() => {
     const p = other;
-    if (!s?.fresh || !s.ready) return;
+    if (!s?.fresh || !s.ready || !agentsOn.includes(p)) return void (others = []);
     catalog(p).then((m) => (others = m), () => (others = []));
   });
   const costs = $derived(appState.settings?.cost);
