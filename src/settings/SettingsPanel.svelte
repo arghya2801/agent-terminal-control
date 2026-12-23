@@ -15,11 +15,12 @@
   import ProfilesRow from './ProfilesRow.svelte';
   import ThemeEditor from './ThemeEditor.svelte';
   import { findTheme } from '../lib/themes';
+  import { checkClis, cliState } from '../lib/clis.svelte';
   import { HIDEABLE } from '../lib/hide';
   import { agentRuntimeInUse, appVersion, openSettingsFile, openUrl, shells } from '../lib/ipc';
   import { accountState, appState, refresh, saveSettings, themeState } from '../lib/stores.svelte';
   import { cssVariables } from '../lib/theme';
-  import type { Account, Settings } from '../types';
+  import type { Account, AgentProvider, Settings } from '../types';
 
   let { onClose, onSignIn, project = '' }: { onClose: () => void; onSignIn: (a: Account) => void; project?: string } = $props();
 
@@ -253,6 +254,13 @@
     return shortId;
   }
 </script>
+
+{#snippet cliVersion(provider: AgentProvider)}
+  {@const c = cliState.list.find((x) => x.provider === provider)}
+  <div class="muted" title={c?.path}>
+    {#if !c}Not checked{:else if c.missing}Not installed{:else}{c.installed || 'Unknown'}{c.outdated ? `, latest ${c.latest}` : c.latest && c.installed ? ', up to date' : ''}{/if}
+  </div>
+{/snippet}
 
 <Page title="Settings" modal {onClose}>
   {#snippet actions()}
@@ -600,6 +608,9 @@
         <label for="cc">Command</label>
         <input id="cc" bind:value={draft.claude.command} />
         <input aria-label="Codex command" bind:value={draft.codex.command} />
+        <span class="check">Version <button class="btn" disabled={cliState.checking} onclick={() => void checkClis()}>{cliState.checking ? 'Checking…' : 'Check now'}</button> {cliState.error}</span>
+        {@render cliVersion('claude')}
+        {@render cliVersion('codex')}
         <label for="ra">Resume arguments<span class="muted hint">One per line; <code>{'{session}'}</code> is the session id</span></label>
         <textarea id="ra" bind:value={resumeArgs}></textarea>
         <textarea aria-label="Codex resume arguments" bind:value={codexResumeArgs}></textarea>
@@ -781,6 +792,11 @@
         <label class="check">
           <input id="cu" type="checkbox" bind:checked={draft.ui.checkUpdates} />
           <span class="muted">Ask GitHub for a newer release on launch. Check for updates in the ⋯ menu still works when off</span>
+        </label>
+        <label for="ccl">Check the agent CLIs</label>
+        <label class="check">
+          <input id="ccl" type="checkbox" bind:checked={draft.ui.checkClis} />
+          <span class="muted">On launch, say when Claude Code or the Codex CLI is missing or behind its latest release on npm</span>
         </label>
         <label for="pl">Automatic prices</label>
         <label class="check">

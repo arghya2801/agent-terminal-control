@@ -8,7 +8,7 @@ import { Account as AccountModel } from '../bindings/atc/internal/core/models';
 import { Options } from '../bindings/atc/internal/pty/models';
 import { Channel } from './desktop';
 import { localPath } from './links';
-import type { Account, AgentProvider, ConfigFile, CostRow, IndexSnapshot, PtyEvent, Settings, SpawnOpts, StatsSnapshot } from '../types';
+import type { Account, AgentProvider, Cli, ConfigFile, CostRow, IndexSnapshot, PtyEvent, Settings, SpawnOpts, StatsSnapshot } from '../types';
 import type { AgentEvent } from '../../sidecar/protocol';
 
 export { Channel };
@@ -82,6 +82,9 @@ export function newerRelease(): Promise<Release | null> { return App.NewerReleas
 
 /** Download the latest release for this kind of install, start it, and quit. */
 export function installUpdate(): Promise<void> { return App.InstallUpdate(); }
+
+/** The Claude and Codex CLIs' versions against their latest releases. */
+export function cliVersions(): Promise<Cli[]> { return App.CliVersions() as Promise<Cli[]>; }
 
 /** Open an http(s) link in the default browser. */
 export function appVersion(): Promise<string> { return App.Version(); }

@@ -48,7 +48,7 @@ func Defaults() Object {
 			"notifyFinished": true, "notifyAsking": true, "toastCorner": "bottom-right", "stopAtWeeklyReset": false,
 			"hideToolCalls":    false,
 			"warmAtReset":      false,
-			"blockedDetection": true, "checkUpdates": true, "rowProject": true, "rowState": true, "rowContext": true, "keys": Object{},
+			"blockedDetection": true, "checkUpdates": true, "checkClis": true, "rowProject": true, "rowState": true, "rowContext": true, "keys": Object{},
 			"idleWarn": true, "idleWarnMinutes": 50, "idleWarnColor": "",
 			"slashFocus": true, "showModeKeyHint": true, "slashRecentFirst": true, "defaultSidebarView": "open", "showScratchGroup": true, "autoName": true, "sidebarDensity": "comfortable",
 			"fontFamily": "", "fontSize": 13, "corners": "default", "hide": []any{}, "tabClose": "hover", "sidebarSide": "left", "tabBarPosition": "top",

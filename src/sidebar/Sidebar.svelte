@@ -2,6 +2,7 @@
   import SessionList from './SessionList.svelte';
   import OpenList from './OpenList.svelte';
   import TaskBox from './TaskBox.svelte';
+  import CliNotices from './CliNotices.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from '../lib/Icon.svelte';
   import { tick } from 'svelte';
@@ -428,6 +429,7 @@
     />
   </div>
 
+  <CliNotices />
   <footer>
     {#if view === 'open'}
       {[`${tabs.length} open`, asking && `${asking} asking`, working && `${working} working`, waiting && `${waiting} waiting on you`].filter(Boolean).join(', ')}
