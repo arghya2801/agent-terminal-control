@@ -15,6 +15,7 @@
   import ProfilesRow from './ProfilesRow.svelte';
   import ThemeEditor from './ThemeEditor.svelte';
   import { findTheme } from '../lib/themes';
+  import CliUpdate from '../lib/CliUpdate.svelte';
   import { checkClis, cliState } from '../lib/clis.svelte';
   import { HIDEABLE } from '../lib/hide';
   import { agentRuntimeInUse, appVersion, openSettingsFile, openUrl, shells } from '../lib/ipc';
@@ -258,7 +259,7 @@
 {#snippet cliVersion(provider: AgentProvider)}
   {@const c = cliState.list.find((x) => x.provider === provider)}
   <div class="muted" title={c?.path}>
-    {#if !c}Not checked{:else if c.missing}Not installed{:else}{c.installed || 'Unknown'}{c.outdated ? `, latest ${c.latest}` : c.latest && c.installed ? ', up to date' : ''}{/if}
+    {#if !c}Not checked{:else if c.missing}Not installed{:else}{c.installed || 'Unknown'}{c.outdated ? `, latest ${c.latest}` : c.latest && c.installed ? ', up to date' : ''}{#if c.outdated}{' '}<CliUpdate cli={c} />{/if}{/if}
   </div>
 {/snippet}
 
@@ -608,7 +609,7 @@
         <label for="cc">Command</label>
         <input id="cc" bind:value={draft.claude.command} />
         <input aria-label="Codex command" bind:value={draft.codex.command} />
-        <span class="check">Version <button class="btn" disabled={cliState.checking} onclick={() => void checkClis()}>{cliState.checking ? 'Checking…' : 'Check now'}</button> {cliState.error}</span>
+        <div><span class="check">Version <button class="btn" disabled={cliState.checking} onclick={() => void checkClis()}>{cliState.checking ? 'Checking…' : 'Check now'}</button></span>{#if cliState.error}<span class="hint cli-error" role="alert">{cliState.error}</span>{/if}</div>
         {@render cliVersion('claude')}
         {@render cliVersion('codex')}
         <label for="ra">Resume arguments<span class="muted hint">One per line; <code>{'{session}'}</code> is the session id</span></label>
@@ -854,6 +855,10 @@
 </Page>
 
 <style>
+  .cli-error {
+    color: var(--danger);
+    overflow-wrap: anywhere;
+  }
   .agents {
     display: grid;
     grid-template-columns: 190px minmax(0, 220px) minmax(0, 220px);

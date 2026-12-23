@@ -260,7 +260,9 @@ until the next update replaces it.
 `clis.go` checks the agent CLIs once per launch (`ui.checkClis`), after the tabs open: it runs
 `--version` on each and reads the latest from npm, whose version numbers the native installs
 share. Claude's `autoUpdatesChannel` picks its `stable` or `latest` tag. A dismissed notice
-stays away until the next release (`src/lib/clis.svelte.ts`).
+stays away until the next release (`src/lib/clis.svelte.ts`). `CliUpdate` runs `claude update` or
+`codex update`, which pick the method for how the CLI was installed; the page then checks the
+version again and shows the CLI's own words if it did not change.
 
 ## Frontend
 

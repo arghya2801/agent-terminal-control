@@ -1,6 +1,7 @@
 <script lang="ts">
+  import CliUpdate from '../lib/CliUpdate.svelte';
   import Icon from '../lib/Icon.svelte';
-  import { CLI_DOCS, CLI_NAMES, cliNotices, dismissCli } from '../lib/clis.svelte';
+  import { CLI_DOCS, CLI_NAMES, cliNotices, cliState, dismissCli } from '../lib/clis.svelte';
   import { openUrl } from '../lib/ipc';
 </script>
 
@@ -11,12 +12,19 @@
         <strong>{CLI_NAMES[c.provider]}</strong> is not installed.
         <button class="link" onclick={() => void openUrl(CLI_DOCS[c.provider])}>How to install</button>
       {:else}
-        <strong>{CLI_NAMES[c.provider]}</strong> {c.installed} is out of date. The latest is {c.latest}. Run <code>{c.provider} update</code>.
+        <strong>{CLI_NAMES[c.provider]}</strong> {c.installed} is out of date. The latest is {c.latest}.
+        <CliUpdate cli={c} />
       {/if}
     </div>
     <button class="dismiss" onclick={() => dismissCli(c)} title="Dismiss" aria-label="Dismiss"><Icon name="close" size={12} /></button>
   </div>
 {/each}
+{#if cliState.error}
+  <div class="notice" role="alert">
+    <div class="text error">{cliState.error}</div>
+    <button class="dismiss" onclick={() => (cliState.error = '')} title="Dismiss" aria-label="Dismiss"><Icon name="close" size={12} /></button>
+  </div>
+{/if}
 
 <style>
   .notice {
@@ -32,6 +40,13 @@
   .text {
     flex: 1;
     min-width: 0;
+  }
+  .error {
+    max-height: 9em;
+    overflow-y: auto;
+    color: var(--danger);
+    overflow-wrap: anywhere;
+    user-select: text;
   }
   strong {
     color: var(--fg-bright);

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"atc/internal/core"
@@ -16,6 +17,23 @@ func fakeCli(t *testing.T, name, says string) string {
 		t.Fatal(e)
 	}
 	return path
+}
+
+func TestCliUpdate(t *testing.T) {
+	a := NewApp(t.TempDir())
+	a.ctx = t.Context()
+	a.settings = core.Defaults()
+	core.Obj(a.settings["claude"])["command"] = fakeCli(t, "claude", "ran %1")
+	if said, e := a.CliUpdate("claude"); e != nil || said != "ran update" {
+		t.Fatal(said, e)
+	}
+	core.Obj(a.settings["codex"])["command"] = fakeCli(t, "codex", "file is locked& exit /b 3")
+	if _, e := a.CliUpdate("codex"); e == nil || !strings.Contains(e.Error(), "file is locked") {
+		t.Fatal(e)
+	}
+	if _, e := a.CliUpdate("calc"); e == nil {
+		t.Fatal("ran something that is not an agent")
+	}
 }
 
 func TestCliVersions(t *testing.T) {

@@ -86,6 +86,9 @@ export function installUpdate(): Promise<void> { return App.InstallUpdate(); }
 /** The Claude and Codex CLIs' versions against their latest releases. */
 export function cliVersions(): Promise<Cli[]> { return App.CliVersions() as Promise<Cli[]>; }
 
+/** Runs `claude update` or `codex update`; resolves to the end of its output. */
+export function cliUpdate(provider: AgentProvider): Promise<string> { return App.CliUpdate(provider); }
+
 /** Open an http(s) link in the default browser. */
 export function appVersion(): Promise<string> { return App.Version(); }
 export function openUrl(url: string): Promise<void> { return App.OpenURL(url); }
