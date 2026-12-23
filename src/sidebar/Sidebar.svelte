@@ -6,7 +6,7 @@
   import Icon from '../lib/Icon.svelte';
   import { tick } from 'svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
-  import { installUpdate, newerRelease, openUrl, type GitChanges } from '../lib/ipc';
+  import { installUpdate, newerRelease, openUrl, type GitChanges, type Release } from '../lib/ipc';
   import { pageZoom } from '../lib/desktop';
   import { activate, focusActiveTerminal, markDone, splitWith } from '../terminal/manager';
   import { isWaiting } from '../lib/triage';
@@ -89,7 +89,7 @@
   let refreshing = $state(false);
   let openRows = $state<OpenList>();
   /** A newer release on GitHub, checked once per launch (#172). */
-  let update = $state<{ version: string; url: string; installable: boolean } | null>(null);
+  let update = $state<Release | null>(null);
   /** The install prompt: closed, asking, or the step it is on. */
   let installing = $state<'ask' | 'busy' | string | null>(null);
   /** A check by hand that found nothing, said in the footer for a moment. */
@@ -435,7 +435,7 @@
       {appState.index.projects.filter((p) => !p.kind).length} projects, {appState.index.sessionCount - scratchSessions} sessions
     {/if}
     {#if update}
-      <button class="update" onclick={() => (installing = 'ask')} title="Install it">{update.version} is out</button>
+      <button class="update" onclick={() => (installing = 'ask')} title="ATC {update.version}, you have {update.current}">New version</button>
     {:else if upToDate}
       <span>ATC is up to date</span>
     {/if}
@@ -449,9 +449,9 @@
     {:else if installing !== 'ask'}
       Could not install: {installing}
     {:else if update.installable}
-      Install <strong>ATC {update.version}</strong>? ATC downloads it, closes and runs the installer. Open terminals and agents end.
+      Install <strong>ATC {update.version}</strong>? You have {update.current}. ATC downloads it, closes and runs the installer. Open terminals and agents end.
     {:else}
-      <strong>ATC {update.version}</strong> is out. This build cannot update itself.
+      The latest version is <strong>ATC {update.version}</strong>. You have {update.current}. This build cannot update itself.
     {/if}
     <button class="update" onclick={() => void openUrl(update!.url)}>Release notes</button>
   </ConfirmDialog>

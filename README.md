@@ -64,7 +64,7 @@ ConPTY built into Windows unless those two files sit beside it.
 
 ### Updating
 
-**Check for updates** in the ⋯ menu or the command palette, or the "is out" note at the
+**Check for updates** in the ⋯ menu or the command palette, or the "New version" note at the
 bottom of the sidebar, downloads the same kind of file you installed, closes ATC and runs
 it. Open terminals and agents end. To update by hand, download the new release and run
 the same kind of file you installed:

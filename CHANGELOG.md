@@ -6,6 +6,12 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+### Changed
+- The sidebar's update note says "New version", and clicking it shows the version you have and the latest one.
+
+### Fixed
+- An up-to-date ATC no longer shows an update note, and Check for updates says so instead of offering a blank version.
+
 ## [0.8.2] - 2026-12-22
 
 ### Added

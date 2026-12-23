@@ -76,8 +76,9 @@ export function readTextFile(path: string): Promise<string> { return App.ReadTex
 
 export function writeTextFile(path: string, contents: string): Promise<void> { return App.WriteTextFile(path, contents); }
 
-/** The latest release when it is newer than this build, or null. */
-export function newerRelease(): Promise<{ version: string; url: string; installable: boolean } | null> { return App.NewerRelease(); }
+export interface Release { version: string; current: string; url: string; installable: boolean }
+/** The latest release when it is newer than this build, or null. Wails sends Go's nil as `{}`. */
+export function newerRelease(): Promise<Release | null> { return App.NewerRelease().then((r) => (r?.version ? r : null)); }
 
 /** Download the latest release for this kind of install, start it, and quit. */
 export function installUpdate(): Promise<void> { return App.InstallUpdate(); }
