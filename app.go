@@ -903,7 +903,7 @@ func newerRelease(current string) any {
 		return nil
 	}
 	exe, _ := os.Executable()
-	return core.Object{"version": strings.TrimPrefix(r.Tag, "v"), "url": r.URL, "installable": installKind(exe) != ""}
+	return core.Object{"version": strings.TrimPrefix(r.Tag, "v"), "current": current, "url": r.URL, "installable": installKind(exe) != ""}
 }
 
 // newer compares dotted versions number by number; a missing part counts as 0. A
