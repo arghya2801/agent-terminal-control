@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"atc/internal/core"
+	"atc/internal/pty"
 )
 
 // A variable so tests can serve versions locally.
@@ -68,7 +69,7 @@ func (c *Cli) check(command string) {
 }
 
 // CliUpdate runs the CLI's own `update`, which knows how it was installed, and returns the
-// end of what it said.
+// end of what it said. A standalone Codex gets its installer run directly instead (#398).
 func (a *App) CliUpdate(provider string) (string, error) {
 	if provider != "claude" && provider != "codex" {
 		return "", fmt.Errorf("unknown agent %q", provider)
@@ -76,13 +77,20 @@ func (a *App) CliUpdate(provider string) (string, error) {
 	s := a.getSettings()
 	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Minute)
 	defer cancel()
-	cmd, e := agentCmd(ctx, core.Str(core.Obj(s[provider])["command"]), "update")
+	command, args := core.Str(core.Obj(s[provider])["command"]), []string{"update"}
+	_, home := core.Roots(s)
+	if path, e := exec.LookPath(command); e == nil && provider == "codex" {
+		if installed := standaloneHome(path); installed != "" {
+			home = installed
+			command, args = codexInstaller()
+		}
+	}
+	cmd, e := agentCmd(ctx, command, args...)
 	if e != nil {
 		return "", e
 	}
 	if provider == "codex" {
-		_, home := core.Roots(s)
-		cmd.Env = append(os.Environ(), "CODEX_HOME="+home)
+		cmd.Env = append(os.Environ(), "CODEX_HOME="+home, "CODEX_NON_INTERACTIVE=1")
 	}
 	// An installer left running in the background must not hold the output open.
 	cmd.WaitDelay = 5 * time.Second
@@ -90,9 +98,35 @@ func (a *App) CliUpdate(provider string) (string, error) {
 	said := []rune(strings.TrimSpace(ansi.ReplaceAllString(string(out), "")))
 	said = said[max(0, len(said)-400):]
 	if e != nil {
-		return "", fmt.Errorf("`%s update` failed (%w): %s", provider, e, string(said))
+		return "", fmt.Errorf("%s update failed (%w): %s", provider, e, string(said))
 	}
 	return string(said), nil
+}
+
+// codexInstaller is what `codex update` runs for a standalone install, but in PowerShell 7
+// when there is one, and without the profile. `codex update` always starts Windows
+// PowerShell, which breaks when it inherits PowerShell 7's PSModulePath.
+func codexInstaller() (string, []string) {
+	shell := "powershell.exe"
+	if all := pty.Shells(); len(all) > 0 {
+		shell = all[len(all)-1]
+	}
+	return shell, []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+		"$ErrorActionPreference = 'Stop'; irm https://chatgpt.com/codex/install.ps1 | iex"}
+}
+
+// standaloneHome is the CODEX_HOME that a standalone codex.exe is installed in, or "" for
+// one from npm or bun. The folder on PATH is a junction into it.
+func standaloneHome(path string) string {
+	dir := filepath.Dir(path)
+	if to, e := os.Readlink(dir); e == nil {
+		dir = to
+	}
+	home, _, ok := strings.Cut(dir, `\packages\standalone\`)
+	if !ok {
+		return ""
+	}
+	return home
 }
 
 // latestCli is the newest release on the channel the CLI updates from.

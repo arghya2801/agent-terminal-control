@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,6 +34,27 @@ func TestCliUpdate(t *testing.T) {
 	}
 	if _, e := a.CliUpdate("calc"); e == nil {
 		t.Fatal("ran something that is not an agent")
+	}
+}
+
+func TestStandaloneHome(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, "packages", "standalone", "current", "bin")
+	if e := os.MkdirAll(bin, 0700); e != nil {
+		t.Fatal(e)
+	}
+	link := filepath.Join(t.TempDir(), "bin")
+	if out, e := exec.Command("cmd", "/c", "mklink", "/J", link, bin).CombinedOutput(); e != nil {
+		t.Fatal(e, string(out))
+	}
+	for path, want := range map[string]string{
+		filepath.Join(link, "codex.exe"):               home,
+		filepath.Join(bin, "codex.exe"):                home,
+		filepath.Join(t.TempDir(), "npm", "codex.cmd"): "",
+	} {
+		if got := standaloneHome(path); got != want {
+			t.Errorf("%s: got %q, want %q", path, got, want)
+		}
 	}
 }
 

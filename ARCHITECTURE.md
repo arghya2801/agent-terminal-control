@@ -262,7 +262,9 @@ until the next update replaces it.
 share. Claude's `autoUpdatesChannel` picks its `stable` or `latest` tag. A dismissed notice
 stays away until the next release (`src/lib/clis.svelte.ts`). `CliUpdate` runs `claude update` or
 `codex update`, which pick the method for how the CLI was installed; the page then checks the
-version again and shows the CLI's own words if it did not change.
+version again and shows the CLI's own words if it did not change. A standalone Codex gets
+OpenAI's installer run directly, in PowerShell 7 when there is one: `codex update` always starts
+Windows PowerShell, which breaks when it inherits PowerShell 7's `PSModulePath` (#398).
 
 ## Frontend
 
