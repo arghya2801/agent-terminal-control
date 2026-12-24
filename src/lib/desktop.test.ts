@@ -5,10 +5,11 @@ let receive: (ev: { name: string; data: unknown }) => void = () => {};
 const off = vi.fn();
 vi.mock('@wailsio/runtime', () => ({ Events: { On: (_: string, cb: typeof receive) => ((receive = cb), off) } }));
 const IndexScan = vi.fn();
-vi.mock('../bindings/atc/app', () => ({ IndexScan: (...a: unknown[]) => IndexScan(...a) }));
+const PtyBusy = vi.fn();
+vi.mock('../bindings/atc/app', () => ({ IndexScan: (...a: unknown[]) => IndexScan(...a), PtyBusy: () => PtyBusy(), UsageContext: async () => ({}) }));
 
 const { Channel, listen } = await import('./desktop');
-const { indexRefresh } = await import('./ipc');
+const { indexRefresh, ptyBusy, usageContext } = await import('./ipc');
 
 afterEach(() => { off.mockClear(); IndexScan.mockReset(); });
 describe('Wails desktop transport', () => {
@@ -20,6 +21,12 @@ describe('Wails desktop transport', () => {
   it('rejects with the Go error message, as Wails v2 did', async () => {
     IndexScan.mockRejectedValue(new Error('no such folder'));
     await expect(indexRefresh()).rejects.toBe('no such folder');
+  });
+  it('reads the {} Wails sends for nil as null, except where it is an empty map', async () => {
+    PtyBusy.mockResolvedValueOnce({}).mockResolvedValueOnce('vim');
+    expect(await ptyBusy('a')).toBeNull();
+    expect(await ptyBusy('a')).toBe('vim');
+    expect(await usageContext()).toEqual({});
   });
   it('delivers event payloads and unsubscribes', async () => {
     const callback = vi.fn(); const dispose = await listen('index://updated', callback);

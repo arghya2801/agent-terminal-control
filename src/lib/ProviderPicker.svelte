@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { AgentProvider } from '../types';
+  import Icon from './Icon.svelte';
   import { enabledAgents, providerName } from './agents';
   import { appState } from './stores.svelte';
 
@@ -57,7 +58,7 @@
     </header>
     {#each PROVIDERS as provider, i (provider)}
       <button class="choice" onclick={() => choose(provider)}>
-        <span class="glyph" aria-hidden="true">{provider === 'claude' ? '✳' : '⬡'}</span>
+        <span class="glyph" aria-hidden="true"><Icon name={provider} size={18} /></span>
         <span class="name">{providerName(provider)}</span>
         <kbd>{i + 1}</kbd>
       </button>
@@ -157,9 +158,6 @@
   .glyph {
     width: 20px;
     color: var(--fg-dim);
-    font-size: calc(18px * var(--ui-scale, 1));
-    line-height: 1;
-    text-align: center;
   }
   .choice:focus .glyph {
     color: var(--accent);

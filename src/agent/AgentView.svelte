@@ -2,6 +2,8 @@
   import { onMount, setContext } from 'svelte';
   import Composer from './Composer.svelte';
   import Markdown from './Markdown.svelte';
+  import Said from './Said.svelte';
+  import PromptRail from './PromptRail.svelte';
   import RequestCard from './RequestCard.svelte';
   import ToolLine, { toolIcon, toolStatus } from './ToolLine.svelte';
   import ChipMenu, { type MenuSection } from './ChipMenu.svelte';
@@ -232,6 +234,16 @@
     stuck = true;
     list?.scrollTo({ top: list.scrollHeight });
   }
+  /** A turn's prompt to the top of the list. Turns offscreen have a guessed height until they
+   *  are laid out, so it settles over a few frames. */
+  function jumpTurn(i: number, tries = 4) {
+    const el = list?.querySelectorAll('.turn')[i];
+    if (!list || !el) return;
+    stuck = false;
+    const y = el.getBoundingClientRect().top - list.getBoundingClientRect().top - 8;
+    if (Math.abs(y) > 1) list.scrollBy({ top: y });
+    if (tries) requestAnimationFrame(() => jumpTurn(i, tries - 1));
+  }
   /** Alt+Up and Alt+Down: the previous or next prompt to the top of the list (#251). */
   function jumpPrompt(e: KeyboardEvent) {
     if (!e.altKey || e.ctrlKey || e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || !list) return;
@@ -336,6 +348,21 @@
 
 {#snippet claudeIcon()}<ProviderIcon provider="claude" />{/snippet}
 {#snippet codexIcon()}<ProviderIcon provider="codex" />{/snippet}
+{#snippet contextPanel()}
+  {#if ctx}
+    {@const fill = ctx.used / ctx.window}
+    <div class="context">
+      <span class="meter" class:high={fill >= 0.8} role="img" aria-label="{Math.round(fill * 100)}% full"><span style:width="{Math.min(100, fill * 100)}%"></span></span>
+      <dl>
+        <dt>Used</dt><dd>{formatTokens(ctx.used)}</dd>
+        <dt>Left</dt><dd>{formatTokens(Math.max(0, ctx.window - ctx.used))}</dd>
+        <dt>Window</dt><dd>{formatTokens(ctx.window)}</dd>
+        {#if ctx.first}<dt title="System prompt, CLAUDE.md or AGENTS.md, skills, MCP tools and your first message">First request</dt><dd>{formatTokens(ctx.first)}</dd>{/if}
+      </dl>
+      <p class="locked">Tokens as of the latest request.</p>
+    </div>
+  {/if}
+{/snippet}
 {#snippet modelFooter()}
   {#if s && current?.efforts?.length}
     <div class="effort" role="group" aria-label="Reasoning effort">
@@ -368,7 +395,7 @@
     <div class="column">
       {#if (s?.ready || s?.dormant) && !turns.length}
         <div class="empty">
-          <span class="mark"><ProviderIcon {provider} /></span>
+          <span class="mark"><ProviderIcon {provider} size={20} /></span>
           <p class="lead">Ask {name} anything</p>
           <p>Type <kbd>/</kbd> for {provider === 'codex' ? 'commands, ' : 'commands and skills, '}{#if provider === 'codex'}<kbd>$</kbd> for skills, {/if}<kbd>@</kbd> for files. <kbd>Enter</kbd> sends, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line. <kbd>Alt</kbd>+<kbd>↑</kbd> and <kbd>↓</kbd> jump between your messages.{#if (s?.modes.length ?? 0) > 1} <kbd>Shift</kbd>+<kbd>Tab</kbd> changes the permission mode.{/if}</p>
         </div>
@@ -401,7 +428,7 @@
                 {#if p.images?.length}
                   <div class="pics">{#each p.images as src, k (k)}<img {src} alt="Sent with the message" />{/each}</div>
                 {/if}
-                {#if p.text}<div class="said">{p.text}</div>{/if}
+                {#if p.text}<Said text={p.text} />{/if}
               </div>
             </div>
           {/if}
@@ -483,6 +510,10 @@
       {/each}
     </div>
   </div>
+
+  {#if list && history.length > 1}
+    <PromptRail {list} prompts={turns.map((t) => (t.prompt ? (t.prompt.text ?? '') : null))} onJump={jumpTurn} />
+  {/if}
 
   <div class="dock" bind:this={dock}>
     <p class="sr" role="status">{announce}</p>
@@ -622,6 +653,11 @@
             {#snippet label()}<span>{accountLabel(s?.account ?? '')}</span>{/snippet}
           </ChipMenu>
         {/if}
+        {#if ctx}
+          <ChipMenu title="Context usage" sections={[]} value="" onPick={() => {}} footer={contextPanel} width={220}>
+            {#snippet label()}<span class="ctx" class:high={ctx.used / ctx.window >= 0.8}>{Math.round((ctx.used / ctx.window) * 100)}%</span>{/snippet}
+          </ChipMenu>
+        {/if}
         {#if costs?.showBaseline && ctx?.first}<span class="base" class:high={baselineHigh} title="Tokens sent on this session's first request: system prompt, CLAUDE.md, skills and MCP tools{baselineHigh ? '. Above ' + formatTokens(costs.baselineAbove) + ': trim skills, MCP servers or CLAUDE.md to cut the costs of every turn' : ''}">Base {formatTokens(ctx.first)}</span>{/if}
         {#if status}<span class="status" class:waiting={!!request}>{status}</span>{/if}
         <button class="tbtn txt" onclick={() => send(tabKey, '/compact')} disabled={!s || s.exited || s.working} title="Summarize the conversation so far to free up context (/compact)">Compact</button>
@@ -726,10 +762,6 @@
     color: var(--fg-bright);
     line-height: calc(var(--chat-line, 1.6) - 0.05);
     overflow-wrap: anywhere;
-  }
-  /* On the text alone: on the box, the template's own whitespace shows as a blank line. */
-  .said {
-    white-space: pre-wrap;
   }
   .pics {
     display: flex;
@@ -1354,6 +1386,44 @@
   }
   .status {
     margin-left: 4px;
+  }
+  .context {
+    display: grid;
+    gap: 8px;
+    font-size: calc(12px * var(--chat-scale, 1));
+  }
+  .context dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 3px 8px;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .context dt {
+    color: var(--fg-dim);
+  }
+  .context dd {
+    margin: 0;
+  }
+  .meter {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--border);
+  }
+  .meter span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  .meter.high span {
+    background: var(--warn);
+  }
+  .ctx {
+    font-variant-numeric: tabular-nums;
+  }
+  .ctx.high {
+    color: var(--warn);
   }
   .base {
     margin-left: 4px;

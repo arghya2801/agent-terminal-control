@@ -6,6 +6,21 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-25
+
+### Added
+- Claude and Codex are shown with their own logos. (#343)
+- Copy an open tab's session id from its header, or by right-clicking it in the Open view or the tab bar. (#374)
+- Sent messages longer than 10 lines are cut short, with Show more. (#390)
+- A strip of ticks down the left of a chat, one per message you sent: hover to read it, click to go to it. (#360)
+- The chat box shows how full the context window is; click it for the tokens used, left, and sent on the first request. (#358)
+- Pin a session from its right-click menu to keep it in a Pinned section at the top of the Sessions view. (#352)
+- Snooze or archive a thread by right-clicking it in the Open view. Snoozed ones wait in their own section, without notifications, for 30 minutes up to any time you pick; archived ones fold away under Archived. Either comes back when its agent works again. (#407)
+
+### Fixed
+- Updating a standalone Codex CLI from ATC runs OpenAI's installer in PowerShell 7 when it is installed. `codex update` always uses Windows PowerShell, where it could fail with `Get-FileHash is not recognized`. (#398)
+- Closing an idle shell no longer asks first, cancelling a folder or save dialog does nothing instead of failing, and Codex limits stay hidden when Codex isn't installed. (#397)
+
 ## [0.8.3] - 2026-12-23
 
 ### Added

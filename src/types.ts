@@ -108,6 +108,10 @@ export interface TabSummary {
   projectKey: string | null;
   /** When the tab entered its current state. */
   since: number;
+  /** The session it shows, by `provider:id`, and whether that is snoozed or archived (#407). */
+  session?: string;
+  shelf?: 'snoozed' | 'archived';
+  snoozedUntil?: number;
 }
 
 export interface IndexSnapshot {
@@ -128,6 +132,10 @@ export interface Settings {
     sessionAccounts: Record<string, string>;
     /** Sessions hidden from the sidebar, by `provider:id`; still on disk (#163). */
     archived: string[];
+    /** Sessions kept at the top of the sidebar, by `provider:id`, in the order pinned (#352). */
+    pinnedSessions: string[];
+    /** When each snoozed session comes back, in ms, by `provider:id` (#407). */
+    snoozed: Record<string, number>;
   };
   ui: {
     sidebarWidth: number;

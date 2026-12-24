@@ -18,6 +18,7 @@
     showBranch = true,
     renaming = false,
     archived = false,
+    project = '',
     onRename,
     onRenameCancel,
     onOpen,
@@ -35,6 +36,8 @@
     renaming?: boolean;
     /** Hidden from the sidebar unless archived sessions are shown (#163). */
     archived?: boolean;
+    /** Named on the row when it is listed outside its project (#352). */
+    project?: string;
     onRename: (name: string) => void;
     onRenameCancel: () => void;
     onOpen: (session: SessionMeta) => void;
@@ -79,6 +82,7 @@
   <ProviderIcon provider={session.provider} />
   <span class="label"><Highlight text={session.label} {query} /></span>
   <span class="meta">
+    {#if project}<span class="sub">{project}</span>{/if}
     {#if subfolder}<span class="sub" title="Started in {subfolder}">{subfolder}</span>{/if}
     {#if showBranch && session.gitBranch}
       <span class="branch" class:default={session.gitBranch === 'main'}>
@@ -117,6 +121,10 @@
     cursor: pointer;
   }
   .sub {
+    max-width: 70px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     padding: 0 4px;
     border-radius: calc(4px * var(--radius-scale, 1));
     background: var(--bg-surface);

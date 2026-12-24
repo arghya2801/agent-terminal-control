@@ -51,6 +51,8 @@
     setThemeProject,
     sidebarView,
     themeState,
+    setArchived,
+    snooze,
   } from './lib/stores.svelte';
   import { cssVariables, isLight } from './lib/theme';
   import {
@@ -119,6 +121,39 @@
 
   /** Which sidebar session each tab is showing. See `resolveSessions` for how. */
   const tabToSession = $derived(resolveSessions(tabSessions, appState.index.projects));
+  /** The tabs with their session, and whether it is snoozed or archived (#407). */
+  const threads = $derived.by((): TabSummary[] => {
+    const archived = new Set(appState.settings?.projects.archived ?? []);
+    const snoozed = appState.settings?.projects.snoozed ?? {};
+    return tabs.map((t) => {
+      const session = tabToSession.get(t.key);
+      if (!session) return t;
+      const snoozedUntil = snoozed[session];
+      return { ...t, session, snoozedUntil, shelf: snoozedUntil ? 'snoozed' : archived.has(session) ? 'archived' : undefined };
+    });
+  });
+  // An agent put aside comes back once it works again, as one marked done does.
+  let worked = new Map<TabKey, boolean>();
+  $effect(() => {
+    const was = worked;
+    worked = new Map(threads.map((t) => [t.key, t.activity === 'working']));
+    for (const t of threads) {
+      if (t.shelf && was.get(t.key) === false && t.activity === 'working') void setArchived([t.session!], false);
+    }
+  });
+  /** Ends the snoozes that are up. */
+  async function wakeSnoozed() {
+    for (const [session, until] of Object.entries(appState.settings?.projects.snoozed ?? {})) {
+      if (until > Date.now()) continue;
+      const t = threads.find((x) => x.session === session);
+      await snooze(session, null);
+      if (t) void notifyAttention(t.key, t.title, t.provider, 'woke');
+    }
+  }
+  onMount(() => {
+    const timer = setInterval(() => void wakeSnoozed(), 10_000);
+    return () => clearInterval(timer);
+  });
   const allSessions = $derived(appState.index.projects.flatMap((p) => p.sessions));
   const sessionLabels = $derived(new Map(allSessions.filter((s) => s.labelSource !== 'uuid').map((s) => [sessionKey(s), s.label] as const)));
   // A chat tab takes its session's name once the index has one: Claude's title, a rename.
@@ -647,6 +682,15 @@
   /** What the pane header says about the focused tab: where it is, its state and for how long. */
   let now = $state(Date.now());
   const shown = $derived(tabs.find((t) => t.key === activeKey) ?? null);
+  /** Copies a tab's session id, to hand its conversation to another agent (#374). */
+  let copiedId = $state<TabKey | null>(null);
+  async function copySessionId(key: TabKey) {
+    const id = tabToSession.get(key)?.replace(/^\w+:/, '');
+    if (!id) return;
+    if (!(await navigator.clipboard.writeText(id).then(() => true, () => false))) return void (appState.error = 'Could not copy to the clipboard');
+    copiedId = key;
+    setTimeout(() => copiedId === key && (copiedId = null), 1500);
+  }
   const shownSession = $derived(shown ? (tabToSession.get(shown.key) ?? null) : null);
   const shownWhere = $derived.by(() => {
     if (!shown) return [];
@@ -754,7 +798,7 @@
     const where = p && !p.kind ? ` in ${p.name}` : '';
     const agent = (provider: AgentProvider): MenuItem => ({
       label: `${providerName(provider)}${where}`,
-      icon: 'agent',
+      icon: provider,
       run: () => (p ? void newAgentIn(p, provider) : askAgent(provider)),
     });
     menuAt(e, [
@@ -786,7 +830,7 @@
       if (p) void open(p);
     };
     const agents: Record<AgentProvider, CommandAction> = {
-      claude: { label: 'Claude', glyph: '✳', colour: 'var(--claude)', run: go((p) => newAgentIn(p, 'claude')) },
+      claude: { label: 'Claude', icon: 'claude', colour: 'var(--claude)', run: go((p) => newAgentIn(p, 'claude')) },
       codex: { label: 'Codex', icon: 'codex', colour: 'var(--codex)', run: go((p) => newAgentIn(p, 'codex')) },
     };
     return [
@@ -844,10 +888,10 @@
     const on = enabledAgents(appState.settings);
     const extras: Command[] = [
       { id: 'x:folder', label: 'Open a folder…', detail: 'Pick a folder, then an agent', icon: 'folder', run: () => void openFolder() },
-      { id: 'x:claude', label: 'Ask Claude', detail: 'In the scratch directory', icon: 'agent', run: () => askAgent('claude') },
-      { id: 'x:codex', label: 'Ask Codex', detail: 'In the scratch directory', icon: 'agent', run: () => askAgent('codex') },
-      { id: 'x:chat-claude', label: 'Chat with Claude', detail: 'No tools or MCP servers: it cannot run commands or touch files', icon: 'agent', run: () => inScratch('claude', true) },
-      { id: 'x:chat-codex', label: 'Chat with Codex', detail: 'Read-only sandbox: its commands cannot change files', icon: 'agent', run: () => inScratch('codex', true) },
+      { id: 'x:claude', label: 'Ask Claude', detail: 'In the scratch directory', icon: 'claude', run: () => askAgent('claude') },
+      { id: 'x:codex', label: 'Ask Codex', detail: 'In the scratch directory', icon: 'codex', run: () => askAgent('codex') },
+      { id: 'x:chat-claude', label: 'Chat with Claude', detail: 'No tools or MCP servers: it cannot run commands or touch files', icon: 'claude', run: () => inScratch('claude', true) },
+      { id: 'x:chat-codex', label: 'Chat with Codex', detail: 'Read-only sandbox: its commands cannot change files', icon: 'codex', run: () => inScratch('codex', true) },
       { id: 'x:update', label: 'Check for updates', detail: 'Download and install a newer ATC', icon: 'chevron', run: () => void sidebar?.checkForUpdates() },
     ].filter((c) => !/claude|codex/.test(c.id) || on.some((p) => c.id.endsWith(p))) as Command[];
     const pages: Command[] = [
@@ -872,7 +916,7 @@
       id: `s:${sessionKey(s)}`,
       label: s.label,
       detail: `Resume, ${providerName(s.provider)} in ${p.name}, ${relativeTime(s.mtimeMs)}`,
-      icon: 'agent',
+      icon: s.provider,
       run: () => void openSession(p, s),
     });
     return {
@@ -933,14 +977,15 @@
     toasts = toasts.filter((t) => t.id !== id);
   }
 
-  function attentionBody(provider: AgentProvider | null, reason: AttentionReason) {
+  function attentionBody(provider: AgentProvider | null, reason: AttentionReason | 'woke') {
+    if (reason === 'woke') return 'The snooze is over.';
     const name = provider ? providerName(provider) : 'Agent';
     return reason === 'finished' ? `${name} finished and is waiting for you.` : reason === 'blocked' ? `${name} is asking for permission or an answer.` : 'Needs your attention.';
   }
 
-  async function notifyAttention(key: TabKey, title: string, provider: AgentProvider | null, reason: AttentionReason) {
+  async function notifyAttention(key: TabKey, title: string, provider: AgentProvider | null, reason: AttentionReason | 'woke') {
     const ui = appState.settings?.ui;
-    if (reason === 'finished' ? ui?.notifyFinished === false : ui?.notifyAsking === false) return;
+    if (reason !== 'woke' && (threads.find((t) => t.key === key)?.shelf || (reason === 'finished' ? ui?.notifyFinished === false : ui?.notifyAsking === false))) return;
     if (document.hasFocus()) {
       if (appState.settings?.ui.toasts === false) return;
       const id = ++toastId;
@@ -971,7 +1016,7 @@
   /** With the tab bar hidden (the default), Ctrl+Tab walks the Open view's order (#204). */
   function visibleOrder(): TabKey[] | undefined {
     if (appState.settings?.ui.showTabBar) return undefined;
-    return triageOrder(tabs.map((t) => ({ ...t, mark: tabMark(t) }))).map((t) => t.key);
+    return triageOrder(threads.map((t) => ({ ...t, mark: tabMark(t) }))).map((t) => t.key);
   }
 
   function runAction(action: Action) {
@@ -1064,7 +1109,7 @@
         focusOtherPane();
         break;
       case 'jumpWaiting': {
-        const next = nextWaiting(tabs.map((t) => ({ ...t, mark: tabMark(t) })), activeKey);
+        const next = nextWaiting(threads.map((t) => ({ ...t, mark: tabMark(t) })), activeKey);
         if (next) activate(next.key);
         break;
       }
@@ -1297,10 +1342,12 @@
         onAsk={askAgent}
         onPickAgent={() => pickAgent(null)}
         onSetup={() => (page = 'setup')}
-        {tabs}
+        tabs={threads}
         onNewTab={newTab}
         onCloseTab={requestClose}
         onRenameTab={startRename}
+        sessions={tabToSession}
+        onCopySession={copySessionId}
         onNameSessions={nameSessionsAndTabs}
         onFreshFrom={freshFrom}
         onNameTabs={nameTabs}
@@ -1318,6 +1365,8 @@
         {tabs}
         activeKey={page === 'usage' ? null : activeKey}
         onClose={requestClose}
+        sessions={tabToSession}
+        onCopySession={copySessionId}
         bind:renaming={renamingTab}
         usage={page === 'usage' ? 'active' : 'hidden'}
         onUsage={openUsage}
@@ -1344,6 +1393,7 @@
             <!-- svelte-ignore a11y_no_static_element_interactions (Ctrl+Shift+R is the keyboard way) -->
             <b class:exited={shown.exited} ondblclick={() => startRename(shown.key)}>{shown.title}</b>
           {/if}
+          {#if shownSession}<button class="bar-btn" onclick={() => copySessionId(shown.key)} title={copiedId === shown.key ? 'Copied' : 'Copy session id'} aria-label="Copy session id"><Icon name={copiedId === shown.key ? 'check' : 'copy'} size={12} /></button>{/if}
           {#if shownState}<span class="facts" class:waiting={shownState.startsWith('waiting')}>{shownState}</span>{/if}
           {#if shown.provider === 'claude' && accountState.list.length}<span class="facts" title="The Claude account this tab runs as">{accountLabel(shown.account)}</span>{/if}
         </span>

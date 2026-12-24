@@ -262,7 +262,9 @@ until the next update replaces it.
 share. Claude's `autoUpdatesChannel` picks its `stable` or `latest` tag. A dismissed notice
 stays away until the next release (`src/lib/clis.svelte.ts`). `CliUpdate` runs `claude update` or
 `codex update`, which pick the method for how the CLI was installed; the page then checks the
-version again and shows the CLI's own words if it did not change.
+version again and shows the CLI's own words if it did not change. A standalone Codex gets
+OpenAI's installer run directly, in PowerShell 7 when there is one: `codex update` always starts
+Windows PowerShell, which breaks when it inherits PowerShell 7's `PSModulePath` (#398).
 
 ## Frontend
 
@@ -301,7 +303,9 @@ prompt.
 The Open view sorts with `triageOrder`. Asking (blocked) comes first, then Waiting on
 you (attention, interrupted and idle), whichever started waiting most recently first. Working,
 open and exited follow, each longest in its state first, and tabs marked done sit
-between shells and exited.
+between shells and exited. Snoozed and archived threads (`shelf`) come last in sections that fold.
+Both are kept by session in settings, `projects.snoozed` and `projects.archived`; `App.svelte`
+ends snoozes that are up every 10 s, and brings a thread back when its agent works again.
 
 The UI zooms with CSS `zoom` on the page. Wails v2 could not change WebView2's zoom after
 startup; v3 can, but the terminal measurements below assume CSS zoom. The terminal area undoes that zoom and scales its font, or xterm measures

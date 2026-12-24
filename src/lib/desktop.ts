@@ -1,6 +1,6 @@
 /** Desktop transport: Wails events, window chrome, and the dialogs and notifications. */
 import { Events } from '@wailsio/runtime';
-import { App } from './bound';
+import { App, orNull } from './bound';
 import type { PtyEvent } from '../types';
 
 export class Channel<T> {
@@ -37,7 +37,7 @@ export function pageZoom(): number {
 }
 /** Asks where to save `contents` and writes them; Go picks the path, never the page. */
 export function saveText(options: { defaultPath: string; filters: { name: string; extensions: string[] }[] }, contents: string): Promise<string | null> {
-  return App.SaveTextFile(options.defaultPath, options.filters, contents);
+  return orNull(App.SaveTextFile(options.defaultPath, options.filters, contents));
 }
 export function isPermissionGranted(): Promise<boolean> { return App.NotificationPermission(); }
 export function requestPermission(): Promise<boolean> { return App.NotificationRequest(); }
