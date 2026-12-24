@@ -258,8 +258,8 @@
           e.preventDefault();
           const on = enabledAgents(appState.settings);
           menu = { x: e.clientX, y: e.clientY, items: [
-            ...on.map((p) => ({ label: `Ask ${providerName(p)}`, icon: 'agent' as const, run: () => onAsk(p) })),
-            ...on.map((p, i) => ({ label: p === 'claude' ? 'Chat with Claude, no tools' : 'Chat with Codex, read-only sandbox', icon: 'agent' as const, sep: i === 0, run: () => onNewChat(p) })),
+            ...on.map((p) => ({ label: `Ask ${providerName(p)}`, icon: p, run: () => onAsk(p) })),
+            ...on.map((p, i) => ({ label: p === 'claude' ? 'Chat with Claude, no tools' : 'Chat with Codex, read-only sandbox', icon: p, sep: i === 0, run: () => onNewChat(p) })),
           ] };
         }}
         title="New chat in the scratch directory; right-click for more{chord('askAgent') ? ` (${chord('askAgent')})` : ''}"

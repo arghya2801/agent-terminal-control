@@ -6,6 +6,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+### Added
+- Claude and Codex are shown with their own logos. (#343)
+
 ### Fixed
 - Updating a standalone Codex CLI from ATC runs OpenAI's installer in PowerShell 7 when it is installed. `codex update` always uses Windows PowerShell, where it could fail with `Get-FileHash is not recognized`. (#398)
 - Closing an idle shell no longer asks first, cancelling a folder or save dialog does nothing instead of failing, and Codex limits stay hidden when Codex isn't installed. (#397)

@@ -201,10 +201,10 @@
       x: e.clientX,
       y: e.clientY,
       items: [
-        ...(claudeOn ? [{ label: 'Open in Claude', icon: 'agent' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude') }] : []),
-        ...(claudeOn && accountState.list.length ? [{ label: 'Open in Claude as Claude login', icon: 'agent' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude', false, '') }] : []),
-        ...(claudeOn ? accountState.list : []).map((a) => ({ label: `Open in Claude as ${a.label}`, icon: 'agent' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude', false, a.id) })),
-        ...(codexOn ? [{ label: 'Open in Codex', icon: 'agent' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'codex') }] : []),
+        ...(claudeOn ? [{ label: 'Open in Claude', icon: 'claude' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude') }] : []),
+        ...(claudeOn && accountState.list.length ? [{ label: 'Open in Claude as Claude login', icon: 'claude' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude', false, '') }] : []),
+        ...(claudeOn ? accountState.list : []).map((a) => ({ label: `Open in Claude as ${a.label}`, icon: 'claude' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude', false, a.id) })),
+        ...(codexOn ? [{ label: 'Open in Codex', icon: 'codex' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'codex') }] : []),
         { label: 'Open terminal here', icon: 'terminal', disabled: !path || !p.exists, run: () => onNewShell(p) },
         { label: 'Rename…', icon: 'pencil', sep: true, disabled: !path, run: () => (renaming = `p:${p.key}`) },
         {
@@ -355,8 +355,8 @@
     <div class="starts">
       {#if onOpenFolder}<button class="start primary" onclick={onOpenFolder}><Icon name="folder" size={14} />Open a folder</button>{/if}
       {#if onAsk}
-        {#if claudeOn}<button class="start" onclick={() => onAsk('claude')}><Icon name="agent" size={14} />Ask Claude</button>{/if}
-        {#if codexOn}<button class="start" onclick={() => onAsk('codex')}><Icon name="agent" size={14} />Ask Codex</button>{/if}
+        {#if claudeOn}<button class="start" onclick={() => onAsk('claude')}><Icon name="claude" size={14} />Ask Claude</button>{/if}
+        {#if codexOn}<button class="start" onclick={() => onAsk('codex')}><Icon name="codex" size={14} />Ask Codex</button>{/if}
       {/if}
     </div>
     <dl>

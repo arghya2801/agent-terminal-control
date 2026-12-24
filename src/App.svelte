@@ -754,7 +754,7 @@
     const where = p && !p.kind ? ` in ${p.name}` : '';
     const agent = (provider: AgentProvider): MenuItem => ({
       label: `${providerName(provider)}${where}`,
-      icon: 'agent',
+      icon: provider,
       run: () => (p ? void newAgentIn(p, provider) : askAgent(provider)),
     });
     menuAt(e, [
@@ -786,7 +786,7 @@
       if (p) void open(p);
     };
     const agents: Record<AgentProvider, CommandAction> = {
-      claude: { label: 'Claude', glyph: '✳', colour: 'var(--claude)', run: go((p) => newAgentIn(p, 'claude')) },
+      claude: { label: 'Claude', icon: 'claude', colour: 'var(--claude)', run: go((p) => newAgentIn(p, 'claude')) },
       codex: { label: 'Codex', icon: 'codex', colour: 'var(--codex)', run: go((p) => newAgentIn(p, 'codex')) },
     };
     return [
@@ -844,10 +844,10 @@
     const on = enabledAgents(appState.settings);
     const extras: Command[] = [
       { id: 'x:folder', label: 'Open a folder…', detail: 'Pick a folder, then an agent', icon: 'folder', run: () => void openFolder() },
-      { id: 'x:claude', label: 'Ask Claude', detail: 'In the scratch directory', icon: 'agent', run: () => askAgent('claude') },
-      { id: 'x:codex', label: 'Ask Codex', detail: 'In the scratch directory', icon: 'agent', run: () => askAgent('codex') },
-      { id: 'x:chat-claude', label: 'Chat with Claude', detail: 'No tools or MCP servers: it cannot run commands or touch files', icon: 'agent', run: () => inScratch('claude', true) },
-      { id: 'x:chat-codex', label: 'Chat with Codex', detail: 'Read-only sandbox: its commands cannot change files', icon: 'agent', run: () => inScratch('codex', true) },
+      { id: 'x:claude', label: 'Ask Claude', detail: 'In the scratch directory', icon: 'claude', run: () => askAgent('claude') },
+      { id: 'x:codex', label: 'Ask Codex', detail: 'In the scratch directory', icon: 'codex', run: () => askAgent('codex') },
+      { id: 'x:chat-claude', label: 'Chat with Claude', detail: 'No tools or MCP servers: it cannot run commands or touch files', icon: 'claude', run: () => inScratch('claude', true) },
+      { id: 'x:chat-codex', label: 'Chat with Codex', detail: 'Read-only sandbox: its commands cannot change files', icon: 'codex', run: () => inScratch('codex', true) },
       { id: 'x:update', label: 'Check for updates', detail: 'Download and install a newer ATC', icon: 'chevron', run: () => void sidebar?.checkForUpdates() },
     ].filter((c) => !/claude|codex/.test(c.id) || on.some((p) => c.id.endsWith(p))) as Command[];
     const pages: Command[] = [
@@ -872,7 +872,7 @@
       id: `s:${sessionKey(s)}`,
       label: s.label,
       detail: `Resume, ${providerName(s.provider)} in ${p.name}, ${relativeTime(s.mtimeMs)}`,
-      icon: 'agent',
+      icon: s.provider,
       run: () => void openSession(p, s),
     });
     return {

@@ -19,9 +19,7 @@
 
   export interface CommandAction {
     label: string;
-    /** A character, or an icon when there is none. */
-    glyph?: string;
-    icon?: IconName;
+    icon: IconName;
     colour: string;
     run: () => void;
   }
@@ -186,7 +184,7 @@
             title={a.label}
             aria-label="{a.label} in {c.label}"
             onclick={(e) => { e.stopPropagation(); run(c, a); }}
-          >{#if a.glyph}{a.glyph}{:else if a.icon}<Icon name={a.icon} size={13} />{/if}</button>
+          ><Icon name={a.icon} size={13} /></button>
         {/each}
       </div>
     {:else}
