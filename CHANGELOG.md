@@ -12,6 +12,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Sent messages longer than 10 lines are cut short, with Show more. (#390)
 - A strip of ticks down the left of a chat, one per message you sent: hover to read it, click to go to it. (#360)
 - The chat box shows how full the context window is; click it for the tokens used, left, and sent on the first request. (#358)
+- Pin a session from its right-click menu to keep it in a Pinned section at the top of the Sessions view. (#352)
 
 ### Fixed
 - Updating a standalone Codex CLI from ATC runs OpenAI's installer in PowerShell 7 when it is installed. `codex update` always uses Windows PowerShell, where it could fail with `Get-FileHash is not recognized`. (#398)

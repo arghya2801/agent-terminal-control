@@ -404,6 +404,20 @@
     onfocusin={(e) => (lastRow = (e.target as HTMLElement).closest('[data-row]'))}
     onkeydown={(e) => sessionList && listKeys(e, sessionList, leave)}
   >
+    <SessionList
+      pins
+      {query}
+      {activeKey}
+      {activeSessionId}
+      {openProjectKeys}
+      {sessionMarks}
+      {onOpenProject}
+      {onOpenSession}
+      {onNewShell}
+      {onNewAgent}
+      {onNameSessions}
+      {onFreshFrom}
+    />
     {#if appState.settings?.ui.showScratchGroup !== false && !appState.loading && !appState.error}
       <SessionList
         scratch
