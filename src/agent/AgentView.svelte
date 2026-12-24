@@ -368,7 +368,7 @@
     <div class="column">
       {#if (s?.ready || s?.dormant) && !turns.length}
         <div class="empty">
-          <span class="mark"><ProviderIcon {provider} /></span>
+          <span class="mark"><ProviderIcon {provider} size={20} /></span>
           <p class="lead">Ask {name} anything</p>
           <p>Type <kbd>/</kbd> for {provider === 'codex' ? 'commands, ' : 'commands and skills, '}{#if provider === 'codex'}<kbd>$</kbd> for skills, {/if}<kbd>@</kbd> for files. <kbd>Enter</kbd> sends, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line. <kbd>Alt</kbd>+<kbd>↑</kbd> and <kbd>↓</kbd> jump between your messages.{#if (s?.modes.length ?? 0) > 1} <kbd>Shift</kbd>+<kbd>Tab</kbd> changes the permission mode.{/if}</p>
         </div>

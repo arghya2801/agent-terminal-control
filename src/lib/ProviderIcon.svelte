@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { AgentProvider } from '../types';
+  import Icon from './Icon.svelte';
   import { providerName } from './agents';
-  let { provider }: { provider: AgentProvider } = $props();
+  let { provider, size = 12 }: { provider: AgentProvider; size?: number } = $props();
 </script>
 
-<span class="provider" role="img" aria-label={providerName(provider)} title={providerName(provider)}>{provider === 'claude' ? '✳' : '⬡'}</span>
+<span class="provider" role="img" aria-label={providerName(provider)} title={providerName(provider)}><Icon name={provider} {size} /></span>
 
 <style>
-  .provider { flex-shrink: 0; width: 14px; text-align: center; color: var(--fg-dim); }
+  .provider { display: inline-grid; flex-shrink: 0; min-width: 14px; place-items: center; color: var(--fg-dim); }
 </style>
