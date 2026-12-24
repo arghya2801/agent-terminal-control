@@ -3,6 +3,7 @@
   import Composer from './Composer.svelte';
   import Markdown from './Markdown.svelte';
   import Said from './Said.svelte';
+  import PromptRail from './PromptRail.svelte';
   import RequestCard from './RequestCard.svelte';
   import ToolLine, { toolIcon, toolStatus } from './ToolLine.svelte';
   import ChipMenu, { type MenuSection } from './ChipMenu.svelte';
@@ -232,6 +233,16 @@
   function follow() {
     stuck = true;
     list?.scrollTo({ top: list.scrollHeight });
+  }
+  /** A turn's prompt to the top of the list. Turns offscreen have a guessed height until they
+   *  are laid out, so it settles over a few frames. */
+  function jumpTurn(i: number, tries = 4) {
+    const el = list?.querySelectorAll('.turn')[i];
+    if (!list || !el) return;
+    stuck = false;
+    const y = el.getBoundingClientRect().top - list.getBoundingClientRect().top - 8;
+    if (Math.abs(y) > 1) list.scrollBy({ top: y });
+    if (tries) requestAnimationFrame(() => jumpTurn(i, tries - 1));
   }
   /** Alt+Up and Alt+Down: the previous or next prompt to the top of the list (#251). */
   function jumpPrompt(e: KeyboardEvent) {
@@ -484,6 +495,10 @@
       {/each}
     </div>
   </div>
+
+  {#if list && history.length > 1}
+    <PromptRail {list} prompts={turns.map((t) => (t.prompt ? (t.prompt.text ?? '') : null))} onJump={jumpTurn} />
+  {/if}
 
   <div class="dock" bind:this={dock}>
     <p class="sr" role="status">{announce}</p>

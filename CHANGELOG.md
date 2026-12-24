@@ -10,6 +10,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Claude and Codex are shown with their own logos. (#343)
 - Copy an open tab's session id from its header, or by right-clicking it in the Open view or the tab bar. (#374)
 - Sent messages longer than 10 lines are cut short, with Show more. (#390)
+- A strip of ticks down the left of a chat, one per message you sent: hover to read it, click to go to it. (#360)
 
 ### Fixed
 - Updating a standalone Codex CLI from ATC runs OpenAI's installer in PowerShell 7 when it is installed. `codex update` always uses Windows PowerShell, where it could fail with `Get-FileHash is not recognized`. (#398)
