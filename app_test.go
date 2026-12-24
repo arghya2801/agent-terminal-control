@@ -38,6 +38,14 @@ func TestTasksMoveIntoNotesOnceAndStayOnDisk(t *testing.T) {
 		t.Fatalf("tasks migrated twice: %q", a.notes)
 	}
 }
+func TestACancelledDialogIsNotAnError(t *testing.T) {
+	if path, e := orCancelled("", fmt.Errorf("cancelled by user")); path != "" || e != nil {
+		t.Fatal(path, e)
+	}
+	if _, e := orCancelled("", fmt.Errorf("access denied")); e == nil {
+		t.Fatal("a real failure was hidden")
+	}
+}
 func TestInvalidSettingsAreNeverRewrittenOnLoad(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ATC_CONFIG_DIR", dir)

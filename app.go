@@ -798,16 +798,25 @@ func (a *App) SaveTextFile(defaultPath string, filters []FileFilter, contents st
 		}
 		wf = append(wf, application.FileFilter{DisplayName: f.Name, Pattern: strings.Join(patterns, ";")})
 	}
-	path, e := a.wapp.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{Filename: defaultPath, Filters: wf}).PromptForSingleSelection()
+	path, e := orCancelled(a.wapp.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{Filename: defaultPath, Filters: wf}).PromptForSingleSelection())
 	if e != nil || path == "" {
 		return nil, e
 	}
 	return path, os.WriteFile(path, []byte(contents), 0600)
 }
 
+// orCancelled turns a cancelled dialog into an empty path. Wails reports it as an error from
+// an internal package, so only the text can be matched.
+func orCancelled(path string, e error) (string, error) {
+	if e != nil && strings.Contains(e.Error(), "cancelled by user") {
+		return "", nil
+	}
+	return path, e
+}
+
 // FolderDialog returns the chosen folder, or null when cancelled.
 func (a *App) FolderDialog() (any, error) {
-	path, e := a.wapp.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{Title: "Open a folder", CanChooseDirectories: true}).PromptForSingleSelection()
+	path, e := orCancelled(a.wapp.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{Title: "Open a folder", CanChooseDirectories: true}).PromptForSingleSelection())
 	return core.Nullable(path), e
 }
 
