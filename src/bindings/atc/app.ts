@@ -108,7 +108,7 @@ export function ClaudeUsage(): $CancellablePromise<any> {
 
 /**
  * CliUpdate runs the CLI's own `update`, which knows how it was installed, and returns the
- * end of what it said.
+ * end of what it said. A standalone Codex gets its installer run directly instead (#398).
  */
 export function CliUpdate(provider: string): $CancellablePromise<string> {
     return $Call.ByID(1426677888, provider);
