@@ -46,6 +46,8 @@
     onNewTab,
     onCloseTab,
     onRenameTab,
+    sessions,
+    onCopySession,
     onNameSessions,
     onFreshFrom,
     onNameTabs,
@@ -53,6 +55,9 @@
     onDispatch,
     onSetup,
   }: {
+    /** The session each tab shows, by `provider:id`. */
+    sessions: Map<TabKey, string>;
+    onCopySession: (key: TabKey) => void;
     onSetup: () => void;
     activeKey: TabKey | null;
     activeSessionId: string | null;
@@ -341,6 +346,7 @@
             { label: 'Rename…', icon: 'pencil', run: () => onRenameTab(key) },
             { label: `Rename with ${renameModelName()}`, icon: 'agent', disabled: namingTabs.has(key), run: () => onNameTabs([key]) },
             { label: `Rename every open session with ${renameModelName()}`, icon: 'agent', run: () => onNameTabs(tabs.map((t) => t.key)) },
+            { label: 'Copy session id', icon: 'copy', sep: true, disabled: !sessions.has(key), run: () => onCopySession(key) },
             { label: 'Split beside the current tab', icon: 'split', disabled: key === activeKey, run: () => splitWith(key) },
             { label: 'Close tab', icon: 'close', sep: true, run: () => onCloseTab(key) },
           ] };
