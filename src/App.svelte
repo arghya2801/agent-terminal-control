@@ -647,6 +647,15 @@
   /** What the pane header says about the focused tab: where it is, its state and for how long. */
   let now = $state(Date.now());
   const shown = $derived(tabs.find((t) => t.key === activeKey) ?? null);
+  /** Copies a tab's session id, to hand its conversation to another agent (#374). */
+  let copiedId = $state<TabKey | null>(null);
+  async function copySessionId(key: TabKey) {
+    const id = tabToSession.get(key)?.replace(/^\w+:/, '');
+    if (!id) return;
+    if (!(await navigator.clipboard.writeText(id).then(() => true, () => false))) return void (appState.error = 'Could not copy to the clipboard');
+    copiedId = key;
+    setTimeout(() => copiedId === key && (copiedId = null), 1500);
+  }
   const shownSession = $derived(shown ? (tabToSession.get(shown.key) ?? null) : null);
   const shownWhere = $derived.by(() => {
     if (!shown) return [];
@@ -1301,6 +1310,8 @@
         onNewTab={newTab}
         onCloseTab={requestClose}
         onRenameTab={startRename}
+        sessions={tabToSession}
+        onCopySession={copySessionId}
         onNameSessions={nameSessionsAndTabs}
         onFreshFrom={freshFrom}
         onNameTabs={nameTabs}
@@ -1318,6 +1329,8 @@
         {tabs}
         activeKey={page === 'usage' ? null : activeKey}
         onClose={requestClose}
+        sessions={tabToSession}
+        onCopySession={copySessionId}
         bind:renaming={renamingTab}
         usage={page === 'usage' ? 'active' : 'hidden'}
         onUsage={openUsage}
@@ -1344,6 +1357,7 @@
             <!-- svelte-ignore a11y_no_static_element_interactions (Ctrl+Shift+R is the keyboard way) -->
             <b class:exited={shown.exited} ondblclick={() => startRename(shown.key)}>{shown.title}</b>
           {/if}
+          {#if shownSession}<button class="bar-btn" onclick={() => copySessionId(shown.key)} title={copiedId === shown.key ? 'Copied' : 'Copy session id'} aria-label="Copy session id"><Icon name={copiedId === shown.key ? 'check' : 'copy'} size={12} /></button>{/if}
           {#if shownState}<span class="facts" class:waiting={shownState.startsWith('waiting')}>{shownState}</span>{/if}
           {#if shown.provider === 'claude' && accountState.list.length}<span class="facts" title="The Claude account this tab runs as">{accountLabel(shown.account)}</span>{/if}
         </span>

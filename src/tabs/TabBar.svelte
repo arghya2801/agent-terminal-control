@@ -13,9 +13,12 @@
   import { revealPosition, tabWheelDelta } from './scroll';
   import type { TabKey, TabSummary } from '../types';
 
-  let { tabs, activeKey, onClose, renaming = $bindable(null), usage = 'hidden', onUsage, onCloseUsage, start, afterTabs, end }: {
+  let { tabs, activeKey, sessions, onCopySession, onClose, renaming = $bindable(null), usage = 'hidden', onUsage, onCloseUsage, start, afterTabs, end }: {
     tabs: TabSummary[];
     activeKey: TabKey | null;
+    /** The session each tab shows, by `provider:id`. */
+    sessions: Map<TabKey, string>;
+    onCopySession: (key: TabKey) => void;
     /** The usage page, shown as a tab after the terminals while it is open. */
     usage?: 'hidden' | 'open' | 'active';
     onUsage?: () => void;
@@ -101,6 +104,7 @@
       y: e.clientY,
       items: [
         { label: 'Rename…', icon: 'pencil', hint: active ? chordFor('renameTab') : undefined, run: () => (renaming = key) },
+        { label: 'Copy session id', icon: 'copy', disabled: !sessions.has(key), run: () => onCopySession(key) },
         { label: 'Split beside the current tab', icon: 'split', disabled: active, run: () => splitWith(key) },
         { label: 'Close tab', icon: 'close', sep: true, hint: active ? chordFor('closeTab') : undefined, run: () => onClose(key) },
       ],
