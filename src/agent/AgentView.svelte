@@ -2,6 +2,7 @@
   import { onMount, setContext } from 'svelte';
   import Composer from './Composer.svelte';
   import Markdown from './Markdown.svelte';
+  import Said from './Said.svelte';
   import RequestCard from './RequestCard.svelte';
   import ToolLine, { toolIcon, toolStatus } from './ToolLine.svelte';
   import ChipMenu, { type MenuSection } from './ChipMenu.svelte';
@@ -401,7 +402,7 @@
                 {#if p.images?.length}
                   <div class="pics">{#each p.images as src, k (k)}<img {src} alt="Sent with the message" />{/each}</div>
                 {/if}
-                {#if p.text}<div class="said">{p.text}</div>{/if}
+                {#if p.text}<Said text={p.text} />{/if}
               </div>
             </div>
           {/if}
@@ -726,10 +727,6 @@
     color: var(--fg-bright);
     line-height: calc(var(--chat-line, 1.6) - 0.05);
     overflow-wrap: anywhere;
-  }
-  /* On the text alone: on the box, the template's own whitespace shows as a blank line. */
-  .said {
-    white-space: pre-wrap;
   }
   .pics {
     display: flex;
