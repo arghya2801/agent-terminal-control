@@ -269,6 +269,7 @@ func TestAPartialFileKeepsDefaultsForEverythingElse(t *testing.T) {
 func TestSettingsRoundTripThroughJSONInCamelCase(t *testing.T) {
 	s := Defaults()
 	Obj(s["projects"])["pinned"] = []any{Object{"path": `D:\Coding\atc`, "displayName": "atc", "order": 0.0}}
+	Obj(s["projects"])["snoozed"] = Object{"claude:a": 1798223849703.0}
 	Obj(s["ui"])["zoom"] = 1.25
 	b, _ := json.Marshal(s)
 	text := string(b)
