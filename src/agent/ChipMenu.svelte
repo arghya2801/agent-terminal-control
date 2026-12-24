@@ -318,8 +318,10 @@
     visibility: visible;
   }
   .footer {
-    margin-top: 4px;
     padding: 7px 8px 3px;
+  }
+  .footer:not(:first-child) {
+    margin-top: 4px;
     border-top: 1px solid var(--border);
   }
 </style>

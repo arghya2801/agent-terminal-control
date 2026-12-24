@@ -348,6 +348,21 @@
 
 {#snippet claudeIcon()}<ProviderIcon provider="claude" />{/snippet}
 {#snippet codexIcon()}<ProviderIcon provider="codex" />{/snippet}
+{#snippet contextPanel()}
+  {#if ctx}
+    {@const fill = ctx.used / ctx.window}
+    <div class="context">
+      <span class="meter" class:high={fill >= 0.8} role="img" aria-label="{Math.round(fill * 100)}% full"><span style:width="{Math.min(100, fill * 100)}%"></span></span>
+      <dl>
+        <dt>Used</dt><dd>{formatTokens(ctx.used)}</dd>
+        <dt>Left</dt><dd>{formatTokens(Math.max(0, ctx.window - ctx.used))}</dd>
+        <dt>Window</dt><dd>{formatTokens(ctx.window)}</dd>
+        {#if ctx.first}<dt title="System prompt, CLAUDE.md or AGENTS.md, skills, MCP tools and your first message">First request</dt><dd>{formatTokens(ctx.first)}</dd>{/if}
+      </dl>
+      <p class="locked">Tokens as of the latest request.</p>
+    </div>
+  {/if}
+{/snippet}
 {#snippet modelFooter()}
   {#if s && current?.efforts?.length}
     <div class="effort" role="group" aria-label="Reasoning effort">
@@ -636,6 +651,11 @@
             width={280}
           >
             {#snippet label()}<span>{accountLabel(s?.account ?? '')}</span>{/snippet}
+          </ChipMenu>
+        {/if}
+        {#if ctx}
+          <ChipMenu title="Context usage" sections={[]} value="" onPick={() => {}} footer={contextPanel} width={220}>
+            {#snippet label()}<span class="ctx" class:high={ctx.used / ctx.window >= 0.8}>{Math.round((ctx.used / ctx.window) * 100)}%</span>{/snippet}
           </ChipMenu>
         {/if}
         {#if costs?.showBaseline && ctx?.first}<span class="base" class:high={baselineHigh} title="Tokens sent on this session's first request: system prompt, CLAUDE.md, skills and MCP tools{baselineHigh ? '. Above ' + formatTokens(costs.baselineAbove) + ': trim skills, MCP servers or CLAUDE.md to cut the costs of every turn' : ''}">Base {formatTokens(ctx.first)}</span>{/if}
@@ -1366,6 +1386,44 @@
   }
   .status {
     margin-left: 4px;
+  }
+  .context {
+    display: grid;
+    gap: 8px;
+    font-size: calc(12px * var(--chat-scale, 1));
+  }
+  .context dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 3px 8px;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .context dt {
+    color: var(--fg-dim);
+  }
+  .context dd {
+    margin: 0;
+  }
+  .meter {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--border);
+  }
+  .meter span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  .meter.high span {
+    background: var(--warn);
+  }
+  .ctx {
+    font-variant-numeric: tabular-nums;
+  }
+  .ctx.high {
+    color: var(--warn);
   }
   .base {
     margin-left: 4px;
