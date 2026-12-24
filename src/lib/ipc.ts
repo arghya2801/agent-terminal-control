@@ -3,7 +3,7 @@
  * from App's methods (`bun run bindings`), so a renamed command or argument fails the check.
  */
 
-import { App } from './bound';
+import { App, orNull } from './bound';
 import { Account as AccountModel } from '../bindings/atc/internal/core/models';
 import { Options } from '../bindings/atc/internal/pty/models';
 import { Channel } from './desktop';
@@ -48,7 +48,7 @@ export function ptyResize(id: string, cols: number, rows: number): Promise<void>
 export function ptyAck(id: string, bytes: number): Promise<void> { return App.PtyAck(id, bytes); }
 
 /** A program running under the tab's shell, or null at a bare prompt. */
-export function ptyBusy(id: string): Promise<string | null> { return App.PtyBusy(id); }
+export function ptyBusy(id: string): Promise<string | null> { return orNull(App.PtyBusy(id)); }
 
 export function ptyKill(id: string): Promise<void> { return App.PtyKill(id); }
 
@@ -77,8 +77,8 @@ export function readTextFile(path: string): Promise<string> { return App.ReadTex
 export function writeTextFile(path: string, contents: string): Promise<void> { return App.WriteTextFile(path, contents); }
 
 export interface Release { version: string; current: string; url: string; installable: boolean }
-/** The latest release when it is newer than this build, or null. Wails sends Go's nil as `{}`. */
-export function newerRelease(): Promise<Release | null> { return App.NewerRelease().then((r) => (r?.version ? r : null)); }
+/** The latest release when it is newer than this build, or null. */
+export function newerRelease(): Promise<Release | null> { return orNull(App.NewerRelease()); }
 
 /** Download the latest release for this kind of install, start it, and quit. */
 export function installUpdate(): Promise<void> { return App.InstallUpdate(); }
@@ -105,7 +105,7 @@ export function openLink(url: string, cwd?: string | null): Promise<void> {
 export function takeOpen(): Promise<string> { return App.TakeOpen(); }
 
 /** The native folder picker; null when cancelled. */
-export function pickFolder(): Promise<string | null> { return App.FolderDialog(); }
+export function pickFolder(): Promise<string | null> { return orNull(App.FolderDialog()); }
 
 /** The directory "Ask Claude" and chats run in; created if missing. */
 export function scratchDir(): Promise<string> { return App.ScratchDir(); }
@@ -147,7 +147,7 @@ export function agentCommand(provider: AgentProvider, sessionId: string | null =
 export interface GitChanges { files: number; insertions: number; deletions: number; untracked: number }
 
 /** What changed in a working tree since HEAD; null outside git. */
-export function gitChanges(dir: string): Promise<GitChanges | null> { return App.GitChanges(dir); }
+export function gitChanges(dir: string): Promise<GitChanges | null> { return orNull(App.GitChanges(dir)); }
 
 /** The last turns of a session's transcript, read without starting it. */
 export function sessionPreview(file: string): Promise<{ role: 'user' | 'assistant' | 'tool'; text: string }[]> { return App.SessionPreview(file) as never; }
@@ -168,5 +168,5 @@ export function warmClaude(): Promise<void> { return App.WarmClaude(); }
 export function limitsHistory(): Promise<{ t: number; provider: 'claude' | 'codex'; body: Record<string, unknown> }[]> { return App.LimitsHistory() as never; }
 
 /** Null when the Codex CLI is not installed. */
-export function codexUsage(): Promise<Record<string, unknown> | null> { return App.CodexUsage(); }
+export function codexUsage(): Promise<Record<string, unknown> | null> { return orNull(App.CodexUsage()); }
 export function codexUsageStop(): Promise<void> { return App.CodexUsageStop(); }

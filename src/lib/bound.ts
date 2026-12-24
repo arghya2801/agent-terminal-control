@@ -14,3 +14,8 @@ export const App = new Proxy(Bound, {
       : f;
   },
 }) as typeof Bound;
+
+/** Wails sends Go's nil as `{}`: for the methods whose empty reply means nothing, never a map. */
+export function orNull<T>(reply: Promise<T>): Promise<T | null> {
+  return reply.then((v) => (v && typeof v === 'object' && !Object.keys(v).length ? null : v));
+}
