@@ -22,6 +22,18 @@ describe('triageOrder', () => {
   });
 });
 
+describe('shelved threads', () => {
+  it('come last, snoozed before archived, and wait on nobody', () => {
+    const tabs = [{ ...tab('a', 'blocked', 0), shelf: 'archived' as const }, { ...tab('z', 'idle', 0), shelf: 'snoozed' as const }, tab('x', 'exited', 0)];
+    expect(triageOrder(tabs).map((t) => t.key)).toEqual(['x', 'z', 'a']);
+    const [late, soon] = [9, 5].map((snoozedUntil) => ({ ...tab(`u${snoozedUntil}`, 'idle', -snoozedUntil), shelf: 'snoozed' as const, snoozedUntil }));
+    expect(triageOrder([late, soon]).map((t) => t.key)).toEqual(['u5', 'u9']);
+    expect(nextWaiting(tabs, null)).toBeNull();
+    expect(idleTooLong(tabs[1], 60 * 60_000, 60)).toBe(false);
+    expect(triageGroup('blocked', false, 'snoozed')).toBe('Snoozed');
+  });
+});
+
 describe('nextWaiting', () => {
   it('skips the tab on screen and agents that are still working', () => {
     const tabs = [tab('a', 'attention', 1), tab('w', 'working', 0), tab('i', 'idle', 2)];

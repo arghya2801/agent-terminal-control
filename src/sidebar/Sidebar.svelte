@@ -12,6 +12,7 @@
   import { pageZoom } from '../lib/desktop';
   import { activate, focusActiveTerminal, markDone, splitWith } from '../terminal/manager';
   import { isWaiting } from '../lib/triage';
+  import { snoozeTimes } from '../lib/snooze';
   import { enterList, listKeys, rows } from '../lib/roving';
   import {
     anyProjectExpanded,
@@ -19,7 +20,9 @@
     chord,
     refresh,
     renameModelName,
+    setArchived,
     setSidebarView,
+    snooze,
     sidebarView,
     toggleAllProjects,
   } from '../lib/stores.svelte';
@@ -130,10 +133,32 @@
   }
   let menu = $state<{ x: number; y: number; items: MenuItem[]; dropdown?: boolean } | null>(null);
 
+  /** Snooze for a time of your own: the session, and how long. */
+  let snoozing = $state<{ session: string; title: string; n: number; unit: number } | null>(null);
+  function snoozeMenu(at: { x: number; y: number }, session: string, title: string) {
+    menu = { ...at, items: [
+      { label: 'Snooze' },
+      ...snoozeTimes(new Date()).map((t) => ({ label: t.label, icon: 'clock' as const, run: () => void snooze(session, t.at) })),
+      { label: 'Other…', icon: 'pencil', sep: true, run: () => (snoozing = { session, title, n: 2, unit: 3_600_000 }) },
+    ] };
+  }
+  function shelfItems(at: { x: number; y: number }, t: TabSummary | undefined): MenuItem[] {
+    const session = t?.session;
+    return [
+      t?.shelf === 'snoozed'
+        ? { label: 'Wake now', icon: 'clock', run: () => void snooze(session!, null) }
+        // After this menu has closed itself, which would close the next one too.
+        : { label: 'Snooze…', icon: 'clock', disabled: !session, run: () => setTimeout(() => snoozeMenu(at, session!, t!.title)) },
+      t?.shelf === 'archived'
+        ? { label: 'Unarchive', icon: 'expand', run: () => void setArchived([session!], false) }
+        : { label: 'Archive', icon: 'collapse', disabled: !session, run: () => void setArchived([session!], true) },
+    ];
+  }
+
   const view = $derived(sidebarView());
   const working = $derived(tabs.filter((t) => tabMark(t) === 'working').length);
-  const asking = $derived(tabs.filter((t) => tabMark(t) === 'blocked').length);
-  const waiting = $derived(tabs.filter((t) => tabMark(t) === 'attention').length);
+  const asking = $derived(tabs.filter((t) => tabMark(t) === 'blocked' && !t.shelf).length);
+  const waiting = $derived(tabs.filter((t) => tabMark(t) === 'attention' && !t.shelf).length);
   const scratchSessions = $derived(
     appState.index.projects.filter((p) => p.kind).reduce((n, p) => n + p.sessions.length, 0),
   );
@@ -342,7 +367,8 @@
           menu = { x: e.clientX, y: e.clientY, items: [
             { label: 'Go to tab', icon: 'terminal', disabled: key === activeKey, run: () => activate(key) },
             { label: 'Queue a message…', icon: 'pencil', disabled: !tabs.some((t) => t.key === key && tabMark(t) === 'working'), run: () => openRows?.startQueue(key) },
-            { label: 'Mark done', icon: 'check', disabled: !tabs.some((t) => t.key === key && isWaiting(tabMark(t)) && !t.done), run: () => markDone(key) },
+            { label: 'Mark done', icon: 'check', disabled: !tabs.some((t) => t.key === key && isWaiting(tabMark(t)) && !t.done && !t.shelf), run: () => markDone(key) },
+            ...shelfItems({ x: e.clientX, y: e.clientY }, tabs.find((t) => t.key === key)),
             { label: 'Rename…', icon: 'pencil', run: () => onRenameTab(key) },
             { label: `Rename with ${renameModelName()}`, icon: 'agent', disabled: namingTabs.has(key), run: () => onNameTabs([key]) },
             { label: `Rename every open session with ${renameModelName()}`, icon: 'agent', run: () => onNameTabs(tabs.map((t) => t.key)) },
@@ -466,6 +492,30 @@
   </footer>
 </div>
 
+{#if snoozing}
+  <ConfirmDialog
+    danger={false}
+    confirmLabel="Snooze"
+    onConfirm={() => {
+      const { session, n, unit } = snoozing!;
+      if (!(n > 0)) return;
+      snoozing = null;
+      void snooze(session, Date.now() + n * unit);
+    }}
+    onCancel={() => (snoozing = null)}
+  >
+    Snooze {snoozing.title} for
+    <span class="snooze">
+      <input type="number" min="1" aria-label="How many" bind:value={snoozing.n} />
+      <select aria-label="Minutes, hours or days" bind:value={snoozing.unit}>
+        <option value={60_000}>minutes</option>
+        <option value={3_600_000}>hours</option>
+        <option value={86_400_000}>days</option>
+      </select>
+    </span>
+  </ConfirmDialog>
+{/if}
+
 {#if update && installing}
   <ConfirmDialog danger={false} confirmLabel={update.installable ? 'Install' : 'Open release page'} onConfirm={() => void install()} onCancel={() => (installing = null)}>
     {#if installing === 'busy'}
@@ -482,6 +532,23 @@
 {/if}
 
 <style>
+  .snooze {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .snooze input,
+  .snooze select {
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: calc(6px * var(--radius-scale, 1));
+    background: var(--bg);
+    color: var(--fg-bright);
+    font: inherit;
+  }
+  .snooze input {
+    width: 5em;
+  }
   .panel {
     display: flex;
     height: 100%;

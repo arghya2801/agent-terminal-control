@@ -51,6 +51,8 @@
     setThemeProject,
     sidebarView,
     themeState,
+    setArchived,
+    snooze,
   } from './lib/stores.svelte';
   import { cssVariables, isLight } from './lib/theme';
   import {
@@ -119,6 +121,39 @@
 
   /** Which sidebar session each tab is showing. See `resolveSessions` for how. */
   const tabToSession = $derived(resolveSessions(tabSessions, appState.index.projects));
+  /** The tabs with their session, and whether it is snoozed or archived (#407). */
+  const threads = $derived.by((): TabSummary[] => {
+    const archived = new Set(appState.settings?.projects.archived ?? []);
+    const snoozed = appState.settings?.projects.snoozed ?? {};
+    return tabs.map((t) => {
+      const session = tabToSession.get(t.key);
+      if (!session) return t;
+      const snoozedUntil = snoozed[session];
+      return { ...t, session, snoozedUntil, shelf: snoozedUntil ? 'snoozed' : archived.has(session) ? 'archived' : undefined };
+    });
+  });
+  // An agent put aside comes back once it works again, as one marked done does.
+  let worked = new Map<TabKey, boolean>();
+  $effect(() => {
+    const was = worked;
+    worked = new Map(threads.map((t) => [t.key, t.activity === 'working']));
+    for (const t of threads) {
+      if (t.shelf && was.get(t.key) === false && t.activity === 'working') void setArchived([t.session!], false);
+    }
+  });
+  /** Ends the snoozes that are up. */
+  async function wakeSnoozed() {
+    for (const [session, until] of Object.entries(appState.settings?.projects.snoozed ?? {})) {
+      if (until > Date.now()) continue;
+      const t = threads.find((x) => x.session === session);
+      await snooze(session, null);
+      if (t) void notifyAttention(t.key, t.title, t.provider, 'woke');
+    }
+  }
+  onMount(() => {
+    const timer = setInterval(() => void wakeSnoozed(), 10_000);
+    return () => clearInterval(timer);
+  });
   const allSessions = $derived(appState.index.projects.flatMap((p) => p.sessions));
   const sessionLabels = $derived(new Map(allSessions.filter((s) => s.labelSource !== 'uuid').map((s) => [sessionKey(s), s.label] as const)));
   // A chat tab takes its session's name once the index has one: Claude's title, a rename.
@@ -942,14 +977,15 @@
     toasts = toasts.filter((t) => t.id !== id);
   }
 
-  function attentionBody(provider: AgentProvider | null, reason: AttentionReason) {
+  function attentionBody(provider: AgentProvider | null, reason: AttentionReason | 'woke') {
+    if (reason === 'woke') return 'The snooze is over.';
     const name = provider ? providerName(provider) : 'Agent';
     return reason === 'finished' ? `${name} finished and is waiting for you.` : reason === 'blocked' ? `${name} is asking for permission or an answer.` : 'Needs your attention.';
   }
 
-  async function notifyAttention(key: TabKey, title: string, provider: AgentProvider | null, reason: AttentionReason) {
+  async function notifyAttention(key: TabKey, title: string, provider: AgentProvider | null, reason: AttentionReason | 'woke') {
     const ui = appState.settings?.ui;
-    if (reason === 'finished' ? ui?.notifyFinished === false : ui?.notifyAsking === false) return;
+    if (reason !== 'woke' && (threads.find((t) => t.key === key)?.shelf || (reason === 'finished' ? ui?.notifyFinished === false : ui?.notifyAsking === false))) return;
     if (document.hasFocus()) {
       if (appState.settings?.ui.toasts === false) return;
       const id = ++toastId;
@@ -980,7 +1016,7 @@
   /** With the tab bar hidden (the default), Ctrl+Tab walks the Open view's order (#204). */
   function visibleOrder(): TabKey[] | undefined {
     if (appState.settings?.ui.showTabBar) return undefined;
-    return triageOrder(tabs.map((t) => ({ ...t, mark: tabMark(t) }))).map((t) => t.key);
+    return triageOrder(threads.map((t) => ({ ...t, mark: tabMark(t) }))).map((t) => t.key);
   }
 
   function runAction(action: Action) {
@@ -1073,7 +1109,7 @@
         focusOtherPane();
         break;
       case 'jumpWaiting': {
-        const next = nextWaiting(tabs.map((t) => ({ ...t, mark: tabMark(t) })), activeKey);
+        const next = nextWaiting(threads.map((t) => ({ ...t, mark: tabMark(t) })), activeKey);
         if (next) activate(next.key);
         break;
       }
@@ -1306,7 +1342,7 @@
         onAsk={askAgent}
         onPickAgent={() => pickAgent(null)}
         onSetup={() => (page = 'setup')}
-        {tabs}
+        tabs={threads}
         onNewTab={newTab}
         onCloseTab={requestClose}
         onRenameTab={startRename}

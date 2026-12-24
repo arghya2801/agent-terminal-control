@@ -14,7 +14,7 @@
   import { filterProjects } from '../lib/filter';
   import { groupSubfolders } from '../lib/group';
   import { isPinned, togglePinned } from '../lib/pinned';
-  import { accountState, appState, chord, naming, refresh, renameModelName, saveSettings } from '../lib/stores.svelte';
+  import { accountState, appState, chord, naming, refresh, renameModelName, saveSettings, setArchived } from '../lib/stores.svelte';
   import type { AgentProvider, Project, SessionMeta, TabKey } from '../types';
   import type { SessionMark } from '../lib/format';
 
@@ -66,15 +66,6 @@
   // --- archive (#163): hidden from the list, kept on disk.
   const archived = $derived(new Set(appState.settings?.projects.archived ?? []));
   let showArchived = $state(false);
-  async function setArchived(keys: string[], archive: boolean) {
-    if (!appState.settings) return;
-    const next = new Set(appState.settings.projects.archived ?? []);
-    for (const k of keys) {
-      if (archive) next.add(k);
-      else next.delete(k);
-    }
-    await saveSettings({ ...appState.settings, projects: { ...appState.settings.projects, archived: [...next] } });
-  }
   // --- pinned sessions (#352): listed at the top instead of under their project.
   const pinned = $derived(new Set(appState.settings?.projects.pinnedSessions ?? []));
   const pinnedRows = $derived.by(() => {

@@ -331,6 +331,31 @@ export async function rememberAccount(session: string, id: string) {
   await saveSettings({ ...s, projects: { ...s.projects, sessionAccounts: { ...s.projects.sessionAccounts, [session]: id } } });
 }
 
+/** Archives sessions or brings them back; a session is snoozed or archived, not both. */
+export async function setArchived(keys: string[], archive: boolean) {
+  const s = appState.settings;
+  if (!s) return;
+  const archived = new Set(s.projects.archived ?? []);
+  const snoozed = { ...s.projects.snoozed };
+  for (const k of keys) {
+    delete snoozed[k];
+    if (archive) archived.add(k);
+    else archived.delete(k);
+  }
+  await saveSettings({ ...s, projects: { ...s.projects, archived: [...archived], snoozed } });
+}
+
+/** Snoozes a session until a time, or wakes it with null (#407). */
+export async function snooze(key: string, until: number | null) {
+  const s = appState.settings;
+  if (!s) return;
+  const snoozed = { ...s.projects.snoozed };
+  if (until === null) delete snoozed[key];
+  else snoozed[key] = until;
+  const archived = (s.projects.archived ?? []).filter((k) => k !== key);
+  await saveSettings({ ...s, projects: { ...s.projects, archived, snoozed } });
+}
+
 export async function saveSettings(next: Settings) {
   const prev = appState.settings;
   appState.settings = next;

@@ -7,7 +7,8 @@
   import type { GitChanges } from '../lib/ipc';
   import { providerName } from '../lib/agents';
   import StatusDot from '../lib/StatusDot.svelte';
-  import { appState } from '../lib/stores.svelte';
+  import { appState, setArchived, snooze } from '../lib/stores.svelte';
+  import { untilText } from '../lib/snooze';
   import { idleTooLong, isWaiting, stateWord, triageGroup, triageOrder } from '../lib/triage';
   import { activate, focusActiveTerminal, markDone, outputHistory, queuePrompt, sendText } from '../terminal/manager';
   import type { TabKey, TabSummary } from '../types';
@@ -45,8 +46,10 @@
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const hits = q ? tabs.filter((t) => `${t.title} ${projectName(t.projectKey)}`.toLowerCase().includes(q)) : tabs;
-    return triageOrder(hits.map((t) => ({ ...t, mark: tabMark(t), group: triageGroup(tabMark(t), t.done) })));
+    return triageOrder(hits.map((t) => ({ ...t, mark: tabMark(t), group: triageGroup(tabMark(t), t.done, t.shelf) })));
   });
+  /** The Snoozed and Archived sections fold; a filter shows what is in them. */
+  let folded = $state<Record<string, boolean>>({ Archived: true });
 
   // --- queue: a message for a working agent, typed in when it stops (#158).
   let queuing = $state<TabKey | null>(null);
@@ -94,11 +97,17 @@
 {/if}
 {#each shown as tab, i (tab.key)}
   {@const s = markTitle(tab.mark, providerName(tab.provider ?? 'claude'))}
-  {@const wait = isWaiting(tab.mark) && !tab.done}
+  {@const wait = isWaiting(tab.mark) && !tab.done && !tab.shelf}
   {@const fill = contextFill.get(tab.key)}
   {#if i === 0 || shown[i - 1].group !== tab.group}
-    <div class="section">{tab.group} <span class="n">{shown.filter((t) => t.group === tab.group).length}</span></div>
+    {@const n = shown.filter((t) => t.group === tab.group).length}
+    {#if tab.shelf}
+      <button class="section fold" data-row tabindex="-1" aria-expanded={!folded[tab.group]} onclick={() => (folded[tab.group] = !folded[tab.group])}>{tab.group} <span class="n">{n}</span><span class="chev" class:open={!folded[tab.group]}><Icon name="chevron" size={10} /></span></button>
+    {:else}
+      <div class="section">{tab.group} <span class="n">{n}</span></div>
+    {/if}
   {/if}
+  {#if !tab.shelf || !folded[tab.group] || query.trim()}
   <div class="item">
   <button
     class="row {tab.mark}"
@@ -119,12 +128,15 @@
     <span class="title"><Highlight text={tab.title} {query} /></span>
     <span class="meta">
       {#if show.project && projectName(tab.projectKey)}<span class="project"><Highlight text={projectName(tab.projectKey)} {query} /></span>{/if}
-      {#if show.state || naming.has(tab.key)}<time style:color={idleColor(tab)}>{naming.has(tab.key) ? 'Naming…' : `${stateWord(tab.mark)} ${relativeTime(tab.since, now)}`}</time>{/if}
+      {#if tab.snoozedUntil && !naming.has(tab.key)}<time>until {untilText(tab.snoozedUntil, now)}</time>{:else if show.state || naming.has(tab.key)}<time style:color={idleColor(tab)}>{naming.has(tab.key) ? 'Naming…' : `${stateWord(tab.mark)} ${relativeTime(tab.since, now)}`}</time>{/if}
       {#if show.context && fill !== undefined}<span class="ctx" class:full={fill >= 0.8} title="Context window {Math.round(fill * 100)}% full">{Math.round(fill * 100)}%</span>{/if}
     </span>
     {#if !wait && graph}<svg class="spark" viewBox="0 0 60 10" preserveAspectRatio="none" aria-hidden="true"><path d={sparkPath((void now, outputHistory(tab.key)))} /></svg>{/if}
   </button>
-  {#if wait && !tab.exited}
+  {#if tab.shelf}
+    {@const back = tab.shelf === 'snoozed' ? 'Wake now' : 'Unarchive'}
+    <button class="hover-btn" onclick={() => (tab.shelf === 'snoozed' ? snooze(tab.session!, null) : setArchived([tab.session!], false))} aria-label="{back}: {tab.title}">{back}</button>
+  {:else if wait && !tab.exited}
     <button class="hover-btn" onclick={() => markDone(tab.key)} aria-label="Mark {tab.title} done" title="Done: move it out of Waiting on you until you send it something"><Icon name="check" size={12} /></button>
   {:else if tab.mark === 'working' && queuing !== tab.key}
     <button class="hover-btn" onclick={() => startQueue(tab.key)} aria-label="Queue a message for {tab.title}" title="Type the next message; it is sent when the agent stops">Queue</button>
@@ -150,6 +162,7 @@
       <button onclick={() => queuePrompt(tab.key, null)} aria-label="Cancel the queued message" title="Cancel"><Icon name="close" size={11} /></button>
     </div>
   {/if}
+  {/if}
 {/each}
 
 {#if live.length > 0}
@@ -174,6 +187,26 @@
   .section .n {
     margin-left: 2px;
     font-variant-numeric: tabular-nums;
+  }
+  .fold {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 4px;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .fold:hover {
+    color: var(--fg);
+  }
+  .chev {
+    transition: transform var(--fast) var(--ease-out);
+  }
+  .chev.open {
+    transform: rotate(90deg);
   }
   .row {
     display: grid;
