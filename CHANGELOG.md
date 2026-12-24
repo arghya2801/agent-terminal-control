@@ -6,6 +6,8 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-25
+
 ### Added
 - Claude and Codex are shown with their own logos. (#343)
 - Copy an open tab's session id from its header, or by right-clicking it in the Open view or the tab bar. (#374)
