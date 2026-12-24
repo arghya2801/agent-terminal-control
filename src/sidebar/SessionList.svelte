@@ -7,6 +7,7 @@
   import { loadCosts, planState } from '../lib/limits.svelte';
   import { relativeTime } from '../lib/format';
   import ProjectNode from './ProjectNode.svelte';
+  import SessionNode from './SessionNode.svelte';
   import ProjectTheme from './ProjectTheme.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from '../lib/Icon.svelte';
@@ -21,6 +22,7 @@
   let {
     query,
     scratch = false,
+    pins = false,
     activeKey,
     activeSessionId,
     openProjectKeys,
@@ -40,6 +42,8 @@
     onAsk?: (provider: AgentProvider) => void;
     /** Only the scratch and chats directories, as fixed sections pinned atop Sessions (#135). */
     scratch?: boolean;
+    /** Only the pinned sessions, from every project (#352). */
+    pins?: boolean;
     activeKey: TabKey | null;
     activeSessionId: string | null;
     openProjectKeys: Set<string>;
@@ -71,6 +75,19 @@
     }
     await saveSettings({ ...appState.settings, projects: { ...appState.settings.projects, archived: [...next] } });
   }
+  // --- pinned sessions (#352): listed at the top instead of under their project.
+  const pinned = $derived(new Set(appState.settings?.projects.pinnedSessions ?? []));
+  const pinnedRows = $derived.by(() => {
+    if (!pins) return [];
+    const byKey = new Map(appState.index.projects.flatMap((p) => p.sessions.map((s) => [sessionKey(s), { project: p, session: s }] as const)));
+    return [...pinned].flatMap((k) => (archived.has(k) ? [] : (byKey.get(k) ?? [])));
+  });
+  async function togglePin(key: string) {
+    if (!appState.settings) return;
+    const next = new Set(pinned);
+    if (!next.delete(key)) next.add(key);
+    await saveSettings({ ...appState.settings, projects: { ...appState.settings.projects, pinnedSessions: [...next] } });
+  }
   /** "Archive old sessions…": older than `days`, and with a cost cap, cheaper than it. */
   let bulk = $state<{ project: Project; days: number; maxCost: number | null } | null>(null);
   /** Until costs load, a cost cap matches nothing rather than counting every session as $0. */
@@ -89,7 +106,7 @@
     const before = Date.now() - bulk.days * 86_400_000;
     const cap = bulk.maxCost;
     return bulk.project.sessions
-      .filter((s) => s.mtimeMs < before && !archived.has(sessionKey(s)))
+      .filter((s) => s.mtimeMs < before && !archived.has(sessionKey(s)) && !pinned.has(sessionKey(s)))
       .filter((s) => cap === null || (costsReady && (costByKey.get(sessionKey(s)) ?? 0) <= cap))
       .map(sessionKey);
   });
@@ -108,7 +125,7 @@
   $effect(() => {
     const q = query.trim();
     const seq = ++searchSeq;
-    if (scratch || q.length < 3) {
+    if (scratch || pins || q.length < 3) {
       hits = [];
       searchingText = false;
       return;
@@ -255,6 +272,7 @@
           disabled: naming.has(key),
           run: () => onNameSessions([s]),
         },
+        { label: pinned.has(key) ? 'Unpin' : 'Pin to the top', icon: 'pin', disabled: archived.has(key), run: () => void togglePin(key) },
         archived.has(key)
           ? { label: 'Unarchive', icon: 'expand', run: () => void setArchived([key], false) }
           : { label: 'Archive', icon: 'collapse', run: () => void setArchived([key], true) },
@@ -279,9 +297,9 @@
   // has adopted.
   const all = $derived(appState.index.projects.filter((p) => !!p.kind === scratch));
   const archivedCount = $derived(all.reduce((n, p) => n + p.sessions.filter((s) => archived.has(sessionKey(s))).length, 0));
-  const mine = $derived(
-    showArchived ? all : all.map((p) => ({ ...p, sessions: p.sessions.filter((s) => !archived.has(sessionKey(s))) })),
-  );
+  // Pinned sessions are in their own section, except in a search, which lists by project.
+  const listed = (key: string) => (archived.has(key) ? showArchived : searching || !pinned.has(key));
+  const mine = $derived(all.map((p) => ({ ...p, sessions: p.sessions.filter((s) => listed(sessionKey(s))) })));
   const grouped = $derived(
     !scratch && appState.settings?.ui.groupSubfolders ? groupSubfolders(mine) : mine,
   );
@@ -318,6 +336,30 @@
   />
 {/snippet}
 
+{#if pins}
+  {#if pinnedRows.length && !searching}
+    <div class="pinned" role="group" aria-label="Pinned">
+      <div class="found-head">Pinned</div>
+      {#each pinnedRows as { project, session } (sessionKey(session))}
+        {@const key = sessionKey(session)}
+        <SessionNode
+          {session}
+          project={project.name}
+          projectPath={project.path}
+          active={key === activeSessionId}
+          mark={sessionMarks.get(key) ?? null}
+          showBranch={false}
+          renaming={renaming === `s:${key}`}
+          onPreview={(s, row) => showPreview(project, s, row)}
+          onRename={(name) => void renameSessionTo(session, name)}
+          onRenameCancel={() => (renaming = null)}
+          onOpen={(s) => onOpenSession(project, s)}
+          onMenu={(e, s) => sessionMenu(e, project, s)}
+        />
+      {/each}
+    </div>
+  {/if}
+{:else}
 {#if notice}
   <button class="hint err notice" onclick={() => (notice = null)} title="Dismiss">{notice}</button>
 {/if}
@@ -389,6 +431,8 @@
   <button class="toggle-archived" onclick={() => (showArchived = !showArchived)}>
     {showArchived ? 'Hide archived sessions' : `Show ${archivedCount} archived session${archivedCount === 1 ? '' : 's'}`}
   </button>
+{/if}
+
 {/if}
 
 {#if preview}
@@ -534,6 +578,11 @@
     font-size: calc(11px * var(--ui-scale, 1));
     text-align: left;
     cursor: pointer;
+  }
+  .pinned {
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
   }
   .found {
     margin-top: 6px;

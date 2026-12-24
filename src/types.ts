@@ -128,6 +128,8 @@ export interface Settings {
     sessionAccounts: Record<string, string>;
     /** Sessions hidden from the sidebar, by `provider:id`; still on disk (#163). */
     archived: string[];
+    /** Sessions kept at the top of the sidebar, by `provider:id`, in the order pinned (#352). */
+    pinnedSessions: string[];
   };
   ui: {
     sidebarWidth: number;
