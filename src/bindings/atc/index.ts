@@ -10,6 +10,7 @@ export {
     Cli,
     ConfigFile,
     FileFilter,
+    FileView,
     Hit,
     Turn
 } from "./models.js";

@@ -19,6 +19,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Hover a thread to read what it has been about. The model that suggests names writes this for open threads every 3 hours, if they did anything. Settings > Agents turns it off. (#353)
 - Settings > Claude has fields for the common options of Claude Code's own settings file: model and context window, effort, permission mode, auto-compact, memory and more. (#359)
 - Right-click a project, or a tab in the Open view, and pick Instructions and memory to edit its CLAUDE.md, AGENTS.md, rules, Claude's memory of it and its settings. (#388)
+- HTML pages, images and CSV files open in a pane beside the chat, from a link, a Write or Edit line, or an html, csv or svg code block. A page takes its styles, scripts and images from its own folder, and the pane follows the file as it changes. (#331, #336)
 
 ### Changed
 - The theme editor starts from any theme with eight named colours and a preview. The full lists are folded below. It always saves a copy and never over another theme. (#354)
@@ -27,6 +28,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ### Fixed
 - A Codex subagent's permission request shows as a card in the chat. ATC used to refuse it without asking. (#423)
+- A script in a previewed HTML file could reach ATC's own functions by loading ATC's address in its frame. Previews can no longer load any address. (#331)
 
 ## [0.8.4] - 2026-12-25
 

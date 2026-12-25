@@ -8,6 +8,7 @@ import { Account as AccountModel } from '../bindings/atc/internal/core/models';
 import { Options } from '../bindings/atc/internal/pty/models';
 import { Channel } from './desktop';
 import { localPath } from './links';
+import { viewable, viewer } from './viewed.svelte';
 import type { Account, AgentProvider, Cli, ConfigFile, CostRow, IndexSnapshot, PtyEvent, Settings, SpawnOpts, StatsSnapshot } from '../types';
 import type { AgentEvent } from '../../sidecar/protocol';
 
@@ -80,6 +81,9 @@ export function createConfigFile(path: string, project = ''): Promise<void> { re
 
 export function readTextFile(path: string): Promise<string> { return App.ReadTextFile(path); }
 
+/** A page, image or table for the viewer. `have`: the version shown, which is not sent again. */
+export function viewFile(path: string, have: number): Promise<{ kind: string; text: string; modified: number }> { return App.ViewFile(path, have); }
+
 export function writeTextFile(path: string, contents: string): Promise<void> { return App.WriteTextFile(path, contents); }
 
 export interface Release { version: string; current: string; url: string; installable: boolean }
@@ -101,9 +105,11 @@ export function firstRun(): Promise<boolean> { return App.FirstRun(); }
 export function appVersion(): Promise<string> { return App.Version(); }
 export function openUrl(url: string): Promise<void> { return App.OpenURL(url); }
 export function openPath(path: string): Promise<void> { return App.OpenPath(path); }
-/** A link from rendered text: a local path opens with its default app, anything else in the browser. */
-export function openLink(url: string, cwd?: string | null): Promise<void> {
+/** A link from rendered text: a page, image or table opens beside the chat, another local path
+ *  with its default app, anything else in the browser. */
+export async function openLink(url: string, cwd?: string | null): Promise<void> {
   const path = localPath(url, cwd);
+  if (path && viewable(path)) return void (viewer.shown = { path });
   return path ? openPath(path) : openUrl(url);
 }
 

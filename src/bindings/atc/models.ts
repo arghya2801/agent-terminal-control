@@ -121,6 +121,45 @@ export class FileFilter {
 }
 
 /**
+ * FileView is a file as the viewer beside the chat shows it (#331, #336).
+ */
+export class FileView {
+    /**
+     * html, csv, or image, whose text is a data URL.
+     */
+    "kind": string;
+    "text": string;
+
+    /**
+     * When the file last changed. Equal to the caller's: nothing new, and no text.
+     */
+    "modified": number;
+
+    /** Creates a new FileView instance. */
+    constructor($$source: Partial<FileView> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("text" in $$source)) {
+            this["text"] = "";
+        }
+        if (!("modified" in $$source)) {
+            this["modified"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FileView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FileView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FileView($$parsedSource as Partial<FileView>);
+    }
+}
+
+/**
  * Hit is a transcript line that matched a search.
  */
 export class Hit {
