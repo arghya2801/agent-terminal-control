@@ -184,6 +184,10 @@ class Server {
     return s;
   }
 
+  get pid() {
+    return this.proc.pid;
+  }
+
   write(v: Obj) {
     this.proc.stdin.write(JSON.stringify(v) + '\n');
   }
@@ -260,6 +264,8 @@ export class Codex {
   /** This tab's own app-server, once it has something to send. */
   private server?: Server;
   private waking?: Promise<Server>;
+  /** The app-server `sleep` stopped has let go of the thread. */
+  private freed?: Promise<void>;
   private listed: Obj[] = [];
   private requests = new Map<string, { rpc: number | string; method: string; params: Obj }>();
   private n = 0;
@@ -367,8 +373,10 @@ export class Codex {
   wake(): Promise<Server> {
     if (this.closing) return Promise.reject(new Error('The tab closed'));
     this.waking ??= (async () => {
+      await this.freed;
       const s = (this.server = new Server('', this.o, this.args));
       s.sessions.add(this);
+      if (s.pid) this.live({ t: 'process', pid: s.pid });
       const o = { cwd: this.o.cwd, ...this.options };
       const r = this.thread ? await s.call('thread/resume', { threadId: this.thread, ...o }) : await s.call('thread/start', o);
       if (!this.thread) this.live({ t: 'session', id: r.thread.id });
@@ -385,6 +393,21 @@ export class Codex {
       throw e;
     });
     return this.waking;
+  }
+
+  /** Stop this tab's own app-server; the next message starts another (#422). */
+  sleep() {
+    if (!this.server || !this.turns.length || this.turn || this.requests.size || this.closing) return;
+    this.freed = this.server.release(this);
+    this.server = this.waking = this.starting = undefined;
+    this.live({ t: 'dormant' });
+  }
+
+  /** The plan limit ran out: say when the fullest window resets (#410). */
+  private async limited() {
+    const r = await this.call('account/rateLimits/read').catch(() => null);
+    const full = [r?.rateLimits?.primary, r?.rateLimits?.secondary].filter((w: Obj | null) => w && w.usedPercent >= 100 && w.resetsAt) as Obj[];
+    this.live({ t: 'limited', resetsAt: full.length ? Math.max(...full.map((w) => w.resetsAt)) * 1000 : undefined });
   }
 
   notify(method: string, p: Obj) {
@@ -407,6 +430,7 @@ export class Codex {
         this.live({ t: 'working', on: false });
         if (p.turn.status === 'interrupted') this.live({ t: 'item', item: { id: `int:${p.turn.id}`, kind: 'notice', text: 'Interrupted' } });
         if (p.turn.status === 'failed') this.live({ t: 'item', item: { id: `err:${p.turn.id}`, kind: 'notice', text: p.turn.error?.message ?? 'The turn failed' } });
+        if (p.turn.error?.codexErrorInfo === 'usageLimitExceeded') void this.limited();
         this.live({ t: 'item', item: { id: `turn:${p.turn.id}`, kind: 'turn', durationMs: p.turn.durationMs ?? undefined, ...(this.used.input + this.used.output ? { tokens: this.used } : {}) } });
         return;
       case 'thread/tokenUsage/updated': {

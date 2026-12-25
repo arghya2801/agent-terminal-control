@@ -10,9 +10,10 @@
   import Icon from '../lib/Icon.svelte';
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
-  import { agents, answer, queuedImages, catalog, interrupt, askBtw, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, rewind, send, wake, setEffort, setMode, setModel, switchProvider } from './agent.svelte';
+  import { agents, answer, queuedImages, catalog, interrupt, askBtw, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, resumeAfterLimit, rewind, send, wake, setEffort, setMode, setModel, switchProvider } from './agent.svelte';
   import { activity, blocks, isComment, quoted, STANDALONE, summarize, thoughtLine, type Block } from './work';
   import { families, keptEffort, versionOf } from './models';
+  import { RESET_SLACK } from './idle';
   import { getActiveKey, queuePrompt } from '../terminal/manager';
   import { enabledAgents, providerName } from '../lib/agents';
   import { clockTime, fullTime } from '../lib/format';
@@ -618,6 +619,19 @@
       <p class="aside exited">
         <span>{name} stopped. The conversation is saved.</span>
         <button class="resume" onclick={() => resume(tabKey)}>Resume</button>
+      </p>
+    {/if}
+    {#if s?.resumeAt}
+      <p class="aside">
+        <span>Continues at {clockTime(s.resumeAt)}, when the plan limit has reset.</span>
+        <button class="link" onclick={() => resumeAfterLimit(tabKey, null)}>Cancel</button>
+      </p>
+    {:else if s?.limit?.at}
+      {@const at = s.limit.at + RESET_SLACK}
+      <p class="aside">
+        <span>The plan limit ran out.</span>
+        <button class="link" onclick={() => resumeAfterLimit(tabKey, at)}>Resume at {clockTime(at)}</button>
+        <button class="link" onclick={() => s && (s.limit = null)}>Dismiss</button>
       </p>
     {/if}
     {#if compactHint !== null && compactDismissed !== lastMs}

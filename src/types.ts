@@ -164,6 +164,8 @@ export interface Settings {
     hideToolCalls: boolean;
     /** Send Claude a greeting when the 5-hour limit resets, so the next window starts (#310). */
     warmAtReset: boolean;
+    /** Hold off Windows' sleep while an agent works (#412). */
+    keepAwake: boolean;
     /** Tabs across the top as well as in the sidebar's Open view. */
     showTabBar: boolean;
     outputGraph: boolean;
@@ -254,7 +256,7 @@ export interface Settings {
     profiles: Record<string, Partial<Settings['ui']>>;
   };
   /** `runtime`: what runs the agent sidecar: auto (Bun on PATH, else ATC's own Bun, else Node), bun, node, or a path. */
-  agent: { alwaysAllowProject: boolean; showSubagents: boolean; suggestions: boolean; runtime: string };
+  agent: { alwaysAllowProject: boolean; showSubagents: boolean; suggestions: boolean; resumeAtReset: boolean; idleStopMinutes: number; runtime: string };
   terminal: TerminalSettings;
   /** `extraFiles`: more files for Settings to edit, by absolute path. */
   config: { extraFiles: string[] };

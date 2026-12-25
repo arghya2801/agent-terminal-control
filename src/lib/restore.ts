@@ -6,8 +6,9 @@ import type { AgentProvider } from '../types';
  */
 
 export type SavedTab =
-  /** A Claude session, resumed with its id. `since`: when its agent last stopped. */
-  | { kind: 'session'; provider: AgentProvider; sessionId: string; cwd: string; projectKey: string | null; customTitle: string | null; chat?: true; terminal?: true; done?: true; account?: string; since?: number }
+  /** A Claude session, resumed with its id. `since`: when its agent last stopped.
+   *  `resumeAt`: when to go on after a plan limit. */
+  | { kind: 'session'; provider: AgentProvider; sessionId: string; cwd: string; projectKey: string | null; customTitle: string | null; chat?: true; terminal?: true; done?: true; account?: string; since?: number; resumeAt?: number }
   /** `chat` reopens it with the chat arguments, so it still cannot change anything. */
   | { kind: 'agent'; provider: AgentProvider; cwd: string; projectKey: string | null; customTitle: string | null; chat?: true; terminal?: true; done?: true; account?: string; since?: number }
   /** A shell. `project` marks the one tab a project row opens, so it is reused again. */
@@ -33,7 +34,7 @@ function parseTab(v: unknown): SavedTab | null {
     return { kind: 'agent', provider, cwd: t.cwd, ...common, ...chat };
   }
   if (t.kind === 'session' && str(t.sessionId) && str(t.cwd)) {
-    return { kind: 'session', provider, sessionId: t.sessionId, cwd: t.cwd, ...common, ...chat };
+    return { kind: 'session', provider, sessionId: t.sessionId, cwd: t.cwd, ...common, ...chat, ...(typeof t.resumeAt === 'number' && t.resumeAt > 0 ? { resumeAt: t.resumeAt } : {}) };
   }
   if (t.kind === 'shell') {
     return { kind: 'shell', cwd: strOrNull(t.cwd), project: t.project === true, ...common };

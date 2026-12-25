@@ -40,6 +40,12 @@ export function agentCatalog(provider: AgentProvider, events: Channel<AgentEvent
 
 export function agentSend(id: string, op: Record<string, unknown>): Promise<void> { return App.AgentSend(id, op); }
 
+/** Whether anything `pid` started listens on a port. */
+export function servesPort(pid: number): Promise<boolean> { return App.ServesPort(pid); }
+
+/** Hold off Windows' sleep, or stop holding it off. */
+export function keepAwake(on: boolean): Promise<void> { return App.KeepAwake(on); }
+
 export function agentClose(id: string): Promise<void> { return App.AgentClose(id); }
 
 export function ptyResize(id: string, cols: number, rows: number): Promise<void> { return App.PtyResize(id, cols, rows); }

@@ -66,6 +66,8 @@ function run(op: AgentOp) {
     case 'wake':
       // A Codex tab that can't load its thread says so on its next message.
       return void Promise.resolve(s.wake()).catch((e) => log(op.id, 'wake:', String(e?.message ?? e)));
+    case 'sleep':
+      return s.sleep();
     case 'files':
       return void listFiles(s.cwd).then(
         (files) => emit(op.id, { t: 'files', files }),

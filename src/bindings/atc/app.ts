@@ -188,6 +188,14 @@ export function InstallUpdate(): $CancellablePromise<void> {
 }
 
 /**
+ * KeepAwake stops Windows going to sleep by itself, until it is called with false or ATC
+ * exits. The screen may still turn off.
+ */
+export function KeepAwake(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4288663971, on);
+}
+
+/**
  * LimitsHistory is every plan-limit reading of the last 8 days, oldest first, for the
  * usage page's fill graph and forecast (#27, #161).
  */
@@ -331,6 +339,13 @@ export function SearchTranscripts(query: string): $CancellablePromise<$models.Hi
     return $Call.ByID(3911383572, query).then(($result: any) => {
         return $$createType11($result);
     });
+}
+
+/**
+ * ServesPort reports whether a program that process pid started listens on a port.
+ */
+export function ServesPort(pid: number): $CancellablePromise<boolean> {
+    return $Call.ByID(1726254430, pid);
 }
 
 /**

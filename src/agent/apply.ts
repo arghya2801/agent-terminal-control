@@ -23,6 +23,10 @@ export interface AgentState {
   background: BackgroundTask[];
   /** The last /btw side question, until dismissed. */
   btw: { question: string; answer?: string; error?: string } | null;
+  /** The last turn stopped at the plan limit, which resets at `at` when that is known. */
+  limit: { at: number | null } | null;
+  /** When to send "Continue", once the limit has reset (#410). */
+  resumeAt: number | null;
   /** What Claude expects you to say next, until a turn starts or you dismiss it. */
   suggestion: string | null;
   /** For the `@` menu, as the last `files` answer listed them. */
@@ -30,7 +34,7 @@ export interface AgentState {
 }
 
 export function emptyState(): AgentState {
-  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, suggestion: null, files: [] };
+  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, limit: null, resumeAt: null, suggestion: null, files: [] };
 }
 
 /** Working, or waiting for its own background subagents, which start the next turn (#351). */
@@ -125,7 +129,7 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
     }
     case 'working':
       if (ev.on && !s.working) s.since = now;
-      if (ev.on) s.suggestion = null;
+      if (ev.on) s.suggestion = s.limit = s.resumeAt = null;
       s.working = ev.on;
       return;
     case 'request':
@@ -151,6 +155,14 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       return;
     case 'btw':
       s.btw = { question: ev.question, answer: ev.answer, error: ev.error };
+      return;
+    case 'limited':
+      // A reset time already past would resume, and fail, in a loop.
+      s.limit = { at: ev.resetsAt && ev.resetsAt > now ? ev.resetsAt : null };
+      return;
+    case 'process':
+      // Codex sends no second `ready` when a message starts its CLI again.
+      if (s.ready) s.dormant = false;
       return;
     case 'suggestion':
       if (!s.working) s.suggestion = ev.text;

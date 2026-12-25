@@ -106,6 +106,7 @@
         chatLineHeight: Number.isFinite(draft.ui.chatLineHeight) ? Math.min(2.2, Math.max(1.2, draft.ui.chatLineHeight)) : 1.6,
         userBubbleWidth: clamp(draft.ui.userBubbleWidth, 30, 100, 85),
       },
+      agent: { ...draft.agent, idleStopMinutes: clamp(draft.agent.idleStopMinutes, 0, 1440, 10) },
       terminal: {
         ...draft.terminal,
         fontSize: clamp(draft.terminal.fontSize, 6, 48, 13),
@@ -328,6 +329,21 @@
           <input id="war" type="checkbox" bind:checked={draft.ui.warmAtReset} />
           <span class="muted">Send Claude a greeting just after the 5-hour limit resets, so the next window is already running</span>
         </label>
+        <label for="rar">Resume at limit reset</label>
+        <label class="check">
+          <input id="rar" type="checkbox" bind:checked={draft.agent.resumeAtReset} />
+          <span class="muted">When the plan limit stops a chat, tell the agent to continue once it resets. Off, the chat offers it instead</span>
+        </label>
+        <label for="kaw">Keep Windows awake</label>
+        <label class="check">
+          <input id="kaw" type="checkbox" bind:checked={draft.ui.keepAwake} />
+          <span class="muted">Windows does not go to sleep by itself while an agent works, on battery too. The screen still turns off</span>
+        </label>
+        <label for="ism">Stop idle agents after</label>
+        <div>
+          <input id="ism" type="number" min="0" max="1440" bind:value={draft.agent.idleStopMinutes} />
+          <span class="muted hint">minutes, to free memory. The chat stays open and its next message starts the agent again. 0 never stops them</span>
+        </div>
         <label for="slf">Slash focuses chat</label>
         <label class="check">
           <input id="slf" type="checkbox" bind:checked={draft.ui.slashFocus} />
