@@ -26,6 +26,15 @@ export function triageOrder<T extends Triaged>(tabs: T[]): T[] {
   return [...tabs].sort((a, b) => rank(a) - rank(b) || (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || (rank(a) <= 0 ? b.since - a.since : a.since - b.since));
 }
 
+/** Triage-ordered rows, sectioned by project instead: the project with the most urgent row
+ *  first. Snoozed and archived rows keep their own sections at the end. */
+export function groupByProject<T extends Triaged & { group: string }>(rows: T[], name: (row: T) => string): T[] {
+  const sections = new Map<string, T[]>();
+  const open = rows.filter((r) => !r.shelf).map((r) => ({ ...r, group: name(r) || 'No project' }));
+  for (const r of open) sections.set(r.group, [...(sections.get(r.group) ?? []), r]);
+  return [...[...sections.values()].flat(), ...rows.filter((r) => r.shelf)];
+}
+
 /** The agent that has waited longest for you, other than the one on screen. */
 export function nextWaiting<T extends Triaged>(tabs: T[], activeKey: string | null): T | null {
   const waiting = tabs.filter((t) => t.key !== activeKey && isWaiting(t.mark) && !t.done && !t.shelf);

@@ -312,6 +312,10 @@ between shells and exited. Snoozed and archived threads (`shelf`) come last in s
 Both are kept by session in settings, `projects.snoozed` and `projects.archived`; `App.svelte`
 ends snoozes that are up every 10 s, and brings a thread back when its agent works again.
 
+`BuildProjects` lists a session under its folder, or under the repo when the folder is in a git
+worktree (`internal/core/worktree.go`). It reads the worktree's `.git` file, and keeps each link in
+`worktrees.json` in the config folder for when the worktree is gone.
+
 The UI zooms with CSS `zoom` on the page. Wails v2 could not change WebView2's zoom after
 startup; v3 can, but the terminal measurements below assume CSS zoom. The terminal area undoes that zoom and scales its font, or xterm measures
 wrong. Pointer and `getBoundingClientRect` positions are on-screen pixels, while a fixed

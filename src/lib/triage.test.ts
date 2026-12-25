@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { idleTooLong, nextWaiting, stateWord, triageGroup, triageOrder } from './triage';
+import { groupByProject, idleTooLong, nextWaiting, stateWord, triageGroup, triageOrder } from './triage';
 
 const tab = (key: string, mark: Parameters<typeof triageOrder>[0][0]['mark'], since: number) => ({ key, mark, since });
 
@@ -31,6 +31,14 @@ describe('shelved threads', () => {
     expect(nextWaiting(tabs, null)).toBeNull();
     expect(idleTooLong(tabs[1], 60 * 60_000, 60)).toBe(false);
     expect(triageGroup('blocked', false, 'snoozed')).toBe('Snoozed');
+  });
+});
+
+describe('groupByProject', () => {
+  it('keeps the triage order inside each project, and the shelves last', () => {
+    const rows = triageOrder([tab('b2', 'working', 0), tab('a', 'idle', 9), tab('b1', 'blocked', 0), tab('s', 'open', 0), { ...tab('z', 'idle', 0), shelf: 'snoozed' as const }]).map((t) => ({ ...t, group: 'x' }));
+    const out = groupByProject(rows, (t) => (t.key === 's' ? '' : t.key[0]));
+    expect(out.map((t) => `${t.group}:${t.key}`)).toEqual(['b:b1', 'b:b2', 'a:a', 'No project:s', 'x:z']);
   });
 });
 

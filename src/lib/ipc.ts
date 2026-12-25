@@ -162,6 +162,7 @@ export function sessionPreview(file: string): Promise<{ role: 'user' | 'assistan
 export function searchTranscripts(query: string): Promise<{ session: string; role: string; snippet: string; time: string }[]> { return App.SearchTranscripts(query); }
 
 /** A short name for a session from the model chosen in settings. */
+export function describeSession(file: string): Promise<string> { return App.DescribeSession(file); }
 export function suggestSessionName(file: string): Promise<string> { return App.SuggestSessionName(file); }
 
 /** Titles a Claude session as /rename does, in its transcript (#295). */

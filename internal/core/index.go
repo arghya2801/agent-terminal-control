@@ -477,18 +477,25 @@ func newerFirst(a, b Object) bool {
 func BuildProjects(sessions []Object, settings Object) Object {
 	projects := map[string]Object{}
 	order := map[string]int64{}
-	resolved := map[string]string{}
+	type place struct{ path, branch string }
+	resolved := map[string]place{}
+	worktrees := Object{}
+	find := func(cwd string) place {
+		r, ok := resolved[cwd]
+		if !ok && cwd != "" {
+			r.path, r.branch = project(cwd, settings)
+			resolved[cwd] = r
+			if from := PathKey(Resolve(cwd)); from != PathKey(r.path) {
+				worktrees[from] = PathKey(r.path)
+			}
+		}
+		return r
+	}
 	add := func(path string) Object {
 		k := "\x00unknown"
 		name := "Unknown"
 		var p any
 		if path != "" {
-			r, ok := resolved[path]
-			if !ok {
-				r = Resolve(path)
-				resolved[path] = r
-			}
-			path = r
 			k = PathKey(path)
 			name = filepath.Base(path)
 			p = path
@@ -501,7 +508,11 @@ func BuildProjects(sessions []Object, settings Object) Object {
 	cfg := Obj(settings["projects"])
 	renames := Obj(cfg["sessionNames"])
 	for _, s := range sessions {
-		p := add(Str(s["cwd"]))
+		at := find(Str(s["cwd"]))
+		p := add(at.path)
+		if at.branch != "" {
+			s["worktree"] = at.branch
+		}
 		id := Str(s["id"])
 		n := Str(renames[Str(s["provider"])+":"+id])
 		if n == "" && s["provider"] == "claude" {
@@ -522,7 +533,7 @@ func BuildProjects(sessions []Object, settings Object) Object {
 		if strings.TrimSpace(path) == "" {
 			continue
 		}
-		p := add(path)
+		p := add(Resolve(path))
 		p["pinned"] = true
 		if n := strings.TrimSpace(Str(pin["displayName"])); n != "" {
 			p["name"] = n
@@ -565,5 +576,9 @@ func BuildProjects(sessions []Object, settings Object) Object {
 		}
 		return strings.ToLower(Str(a["name"])) < strings.ToLower(Str(b["name"]))
 	})
-	return Object{"projects": out, "sessionCount": len(sessions)}
+	snap := Object{"projects": out, "sessionCount": len(sessions)}
+	if len(worktrees) > 0 {
+		snap["worktrees"] = worktrees
+	}
+	return snap
 }

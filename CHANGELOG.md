@@ -14,6 +14,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Windows stays awake while an agent works. Settings > General turns it off. (#412)
 - A chat's agent stops after 10 idle minutes to free its memory, and starts again with your next message. It keeps running while it has background work or a server. Settings > General changes the time. (#422)
 - The Open view lists an agent that only waits for its own subagents under Waiting on agents, with how many are left. It says it finished once, after the last one. This covers Codex chats too, which also show their subagents above the message box. (#423)
+- Sessions run in a git worktree are listed under their repo, and stay there after the worktree is deleted. Pin a worktree to keep it a project of its own. The Open view shows the branch of a tab in a worktree, and Usage counts its spend under the repo. (#421)
+- Group the Open view by project instead of by state, in Settings > Sidebar. (#344)
+- Hover a thread to read what it has been about. The model that suggests names writes this for open threads every 3 hours, if they did anything. Settings > Agents turns it off. (#353)
 
 ### Changed
 - Send now moves Claude's running command or subagent to the background after two seconds, so it reads the message soon. (#411)

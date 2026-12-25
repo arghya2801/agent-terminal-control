@@ -143,6 +143,13 @@ export function CreateConfigFile(path: string): $CancellablePromise<void> {
 }
 
 /**
+ * DescribeSession asks the same model what a session has been about (#353).
+ */
+export function DescribeSession(file: string): $CancellablePromise<string> {
+    return $Call.ByID(3437285036, file);
+}
+
+/**
  * FirstRun reports whether ATC started without a settings.json, as on a new install.
  */
 export function FirstRun(): $CancellablePromise<boolean> {
@@ -382,9 +389,7 @@ export function Shells(): $CancellablePromise<string[]> {
 }
 
 /**
- * SuggestSessionName asks a small model for a short name for a session (#195): Claude
- * Haiku through `claude -p`, or Codex Luna through `codex exec`, with no tools and no
- * saved session of their own.
+ * SuggestSessionName asks a small model for a short name for a session (#195).
  */
 export function SuggestSessionName(file: string): $CancellablePromise<string> {
     return $Call.ByID(4012651404, file);
