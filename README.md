@@ -168,8 +168,9 @@ results from that move.
 - Drag the sidebar's edge to resize it; double-click to reset
 
 **Sidebar: open** (`Ctrl+Shift+K` switches views)
-- Every open tab, under Asking, Waiting on you, Working, Shells and Done. Asking holds the
-  agents with a question or permission request; then the one that stopped most recently. Each row has a
+- Every open tab, under Asking, Waiting on you, Waiting on agents, Working, Shells and Done. Asking holds the
+  agents with a question or permission request; then the one that stopped most recently. Waiting
+  on agents holds those whose turn is over while subagents they started still run. Each row has a
   dot for its state, the tab's name, the project, how long it has been in that state,
   how full its context window is, and 5 minutes of output unless it is waiting. The time
   is highlighted once an agent has been idle for 50 minutes; Settings > Sidebar > Idle warning

@@ -24,7 +24,7 @@ import { isCopy, isNativePaste, newlineInput, matchChord, type Action } from '..
 import { decodeOsc52 } from '../lib/osc52';
 import { clearChatFind, findInChat } from '../agent/find';
 import type { Palette } from '../lib/theme';
-import { blockedScreen, claudeTitle, tabMark, usableTitle, type Activity, type TabMark } from '../lib/format';
+import { blockedScreen, claudeTitle, codexAgentsRun, tabMark, usableTitle, waitingAgents, type Activity, type TabMark } from '../lib/format';
 import { isWaiting } from '../lib/triage';
 import { cycleIndex } from './cycle';
 import type { AgentProvider, SessionMeta, Dims, PtyEvent, SpawnOpts, TabKey, TerminalSettings } from '../types';
@@ -70,6 +70,8 @@ export interface Tab {
   customTitle: string | null;
   /** Claude Code's state, read from its title; null when Claude is not running. */
   activity: Activity | null;
+  /** While working: its own turn is over, and it waits for this many of its agents. */
+  agents: number;
   /** The session name Claude shows in its title, used to find the sidebar row. */
   claudeName: string | null;
   /** Something happened in this tab while it was in the background; cleared on focus. */
@@ -193,8 +195,11 @@ function visibleText(term: Terminal): string {
   return rows.join('\n');
 }
 
-/** Once a terminal agent's output settles, read its screen for a question or permission prompt. */
+/** Once a terminal agent's output settles, read its screen for a question or permission prompt.
+ *  Claude's spinner never settles, so while it works the screen is read once a second. */
 function watchBlocked(tab: Tab) {
+  const spinning = tab.provider !== 'codex' && tab.activity === 'working';
+  if (spinning && blockTimers.has(tab.key)) return;
   clearTimeout(blockTimers.get(tab.key));
   blockTimers.set(tab.key, setTimeout(() => {
     blockTimers.delete(tab.key);
@@ -203,12 +208,16 @@ function watchBlocked(tab: Tab) {
     // Claude's spinner outranks the screen; Codex's approval shows while its session works.
     const asking = detectBlocked && !!agent && !tab.exited && (agent === 'codex' || tab.activity !== 'working') && blockedScreen(visibleText(tab.term), agent, tab.autoTitle ?? '');
     const finished = finishing.delete(tab.key);
-    if (asking === tab.asking && (asking || !finished)) return;
+    // Codex's count comes from its session files.
+    const waits = agent === 'codex' ? tab.agents : detectBlocked && tab.activity === 'working' ? waitingAgents(visibleText(tab.term)) : 0;
+    if (waits === tab.agents && asking === tab.asking && (asking || !finished)) return;
+    tab.agents = waits;
+    const asked = tab.asking;
     tab.asking = asking;
-    if (asking) flagAttention(tab, 'blocked');
+    if (asking && !asked) flagAttention(tab, 'blocked');
     else if (finished) flagAttention(tab, 'finished');
     notify();
-  }, 250));
+  }, spinning ? 1000 : 250));
 }
 
 /** Svelte subscribes here; the manager never imports Svelte. */
@@ -227,7 +236,7 @@ function notify() {
       if (isWaiting(mark)) t.stoppedAt = t.markSince;
       else if (mark !== 'exited') t.stoppedAt = null;
       if (mark === 'exited') t.queued = null;
-      if ((mark === 'idle' || mark === 'attention') && t.queued) {
+      if ((mark === 'idle' || mark === 'attention' || mark === 'agents') && t.queued) {
         const text = t.queued;
         t.queued = null;
         // After this notify: sendText notifies again.
@@ -337,7 +346,7 @@ export function openAgentTab(key: TabKey, title: string, cwd: string | null, pro
   const now = Date.now();
   const tab: Tab = {
     provider, account, boundSession: key.startsWith('session:') ? key.slice(8) : null, existingSessions: [], codexSequence: null,
-    key, title, autoTitle: null, customTitle: null, activity: null, claudeName: null, attention: false, asking: false, done: false,
+    key, title, autoTitle: null, customTitle: null, activity: null, agents: 0, claudeName: null, attention: false, asking: false, done: false,
     queued: null, projectKey, startedAt: now, lastOutputAt: now, cwd, term: null, fit: null, search: null, container,
     ptyId: null, exited: false, exitCode: null, dims: null, unacked: 0, mark: 'open', markSince: now, stoppedAt: null,
     buckets: new Array(BUCKETS).fill(0), bucketAt: Math.floor(now / BUCKET_MS),
@@ -347,9 +356,9 @@ export function openAgentTab(key: TabKey, title: string, cwd: string | null, pro
   return tab;
 }
 
-/** What an agent tab's session reports: its state, its session id, that it exited. `quiet`:
- *  going idle is not a finished turn. */
-export function setAgentState(key: TabKey, s: { activity?: Activity | null; quiet?: boolean; session?: string; exited?: boolean; waiting?: boolean; provider?: AgentProvider; account?: string }) {
+/** What an agent tab's session reports: its state, its session id, that it exited. `agents`:
+ *  it works only through that many of its own. */
+export function setAgentState(key: TabKey, s: { activity?: Activity | null; agents?: number; session?: string; exited?: boolean; waiting?: boolean; provider?: AgentProvider; account?: string }) {
   const tab = tabs.get(key);
   if (!tab || tab.term) return;
   if (s.provider) tab.provider = s.provider;
@@ -357,13 +366,15 @@ export function setAgentState(key: TabKey, s: { activity?: Activity | null; quie
   // A question or a permission pauses the turn: the tab waits on the user, and says so once.
   if (s.waiting) {
     tab.activity = 'idle';
+    tab.agents = 0;
     tab.asking = true;
     flagAttention(tab, 'blocked');
   } else if (s.activity !== undefined) {
     tab.asking = false;
-    if (tab.activity === 'working' && s.activity === 'idle' && !s.quiet) flagAttention(tab, 'finished');
+    if (tab.activity === 'working' && s.activity === 'idle') flagAttention(tab, 'finished');
     if (s.activity === 'working') tab.attention = false;
     tab.activity = s.activity;
+    tab.agents = s.agents ?? 0;
   }
   if (s.session) tab.boundSession = s.session;
   if (s.waiting === false) tab.asking = false;
@@ -505,6 +516,7 @@ export async function openTab(
     autoTitle: null,
     customTitle: null,
     activity: null,
+    agents: 0,
     claudeName: null,
     attention: false,
     asking: false,
@@ -532,7 +544,8 @@ export async function openTab(
   tabs.set(key, tab);
 
   term.onBell(() => {
-    flagAttention(tab, 'bell');
+    // Codex rings at the end of its own turn, with its agents still at work (#423).
+    if (tab.provider !== 'codex' || !codexAgentsRun(visibleText(term))) flagAttention(tab, 'bell');
     watchBlocked(tab);
     notify();
   });
@@ -624,10 +637,13 @@ export function bindSessions(bindings: Map<TabKey, string>, sessions: SessionMet
     const session = sessions.find(s => `${s.provider}:${s.id}` === tab.boundSession);
     if (!session) continue;
     const sequence = session.activitySequence ?? 0;
-    if (tab.codexSequence === sequence) continue;
-    if (tab.codexSequence !== null && sequence > tab.codexSequence && session.activity === 'idle' && !tab.asking) flagAttention(tab, 'finished');
+    // Its turn is over, but agents it spawned are not done.
+    const agents = session.activity === 'idle' ? (session.agents ?? 0) : 0;
+    if (tab.codexSequence === sequence && tab.agents === agents) continue;
+    if (tab.codexSequence !== null && (sequence > tab.codexSequence || tab.agents) && session.activity === 'idle' && !agents && !tab.asking) flagAttention(tab, 'finished');
     tab.codexSequence = sequence;
-    tab.activity = session.activity === 'working' ? 'working' : session.activity === 'idle' ? 'idle' : session.activity === 'interrupted' ? 'interrupted' : null;
+    tab.agents = agents;
+    tab.activity = agents ? 'working' : (session.activity ?? null);
     changed = true;
   }
   if (changed) notify();

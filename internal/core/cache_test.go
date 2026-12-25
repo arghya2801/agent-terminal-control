@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -144,6 +145,33 @@ func TestACodexFileWithoutMetadataDoesNotDirtyTheCacheOnEveryScan(t *testing.T) 
 	idx.Scan(s, false)
 	if st, _ := os.Stat(cache); !st.ModTime().Equal(old) {
 		t.Fatal("an unchanged metadata-less file rewrote the cache")
+	}
+}
+func TestACodexSessionCountsItsWorkingAgents(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "sessions")
+	os.MkdirAll(dir, 0700)
+	line := func(kind string, payload Object) string {
+		b, _ := json.Marshal(codexEvent(kind, payload))
+		return string(b) + "\n"
+	}
+	start, end := line("event_msg", Object{"type": "task_started"}), line("event_msg", Object{"type": "task_complete"})
+	child := func(id string) string {
+		return line("session_meta", Object{"id": id, "parent_thread_id": "root", "timestamp": "2026-09-20T10:00:00Z"}) + start
+	}
+	write(t, filepath.Join(dir, "root.jsonl"), line("session_meta", Object{"id": "root", "timestamp": "2026-09-20T10:00:00Z"})+start+end)
+	write(t, filepath.Join(dir, "a.jsonl"), child("a"))
+	write(t, filepath.Join(dir, "b.jsonl"), child("b")+end)
+	write(t, filepath.Join(dir, "dead.jsonl"), child("dead"))
+	old := time.Now().Add(-2 * time.Hour)
+	os.Chtimes(filepath.Join(dir, "dead.jsonl"), old, old)
+	s := Defaults()
+	Obj(s["projects"])["claudeProjectsDir"] = filepath.Join(root, "absent")
+	Obj(s["codex"])["homeDir"] = root
+	var idx Index
+	all := sessionsOf(projectsOf(idx.Scan(s, false))[0])
+	if len(all) != 1 || all[0]["activity"] != "idle" || all[0]["agents"] != 1 {
+		t.Fatal(all)
 	}
 }
 func TestAGrowingTranscriptDoesNotRewriteTheCache(t *testing.T) {

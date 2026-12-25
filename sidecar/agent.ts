@@ -50,7 +50,7 @@ function run(op: AgentOp) {
     case 'btw':
       return s instanceof Claude ? s.btw(op.question) : emit(op.id, { t: 'btw', question: op.question, error: 'Codex has no /btw' });
     case 'stopTask':
-      return s instanceof Claude ? s.stopTask(op.task) : undefined;
+      return s.stopTask(op.task);
     case 'answer':
       return s.answer(op.request, op.answer);
     case 'mode':

@@ -6,7 +6,7 @@
 import { agentCatalog, agentClose, agentOpen, agentSend, Channel, servesPort, suggestSessionName } from '../lib/ipc';
 import { sessionKey } from '../lib/agents';
 import { countOutput, getTab, markDone, onClosed, queuePrompt, sendText, setAgentHooks, setAgentState } from '../terminal/manager';
-import { apply, busy, emptyState, withSentImages, type AgentState } from './apply';
+import { agentsOf, apply, emptyState, withSentImages, type AgentState } from './apply';
 import { idleCli, RESET_SLACK, resumeNow, RETRIES } from './idle';
 import type { AgentEvent, Answer, ChatItem, Command, Image, Model } from '../../sidecar/protocol';
 import type { AgentProvider, SessionMeta, TabKey } from '../types';
@@ -53,6 +53,10 @@ const store = (k: string, v: unknown) => {
     localStorage.setItem(k, JSON.stringify(v));
   } catch {}
 };
+/** How long after its last subagent an agent may take to start its closing turn, in ms. Codex
+ *  starts none. */
+const CLOSING = 3000;
+const doing = (s: AgentState) => (s.working ? { activity: 'working' as const } : agentsOf(s) ? { activity: 'working' as const, agents: agentsOf(s) } : { activity: 'idle' as const });
 const PREFS = 'atc.agentPrefs';
 const prefs = stored<Partial<Record<AgentProvider, { model?: string }>>>(PREFS, {});
 function remember(provider: AgentProvider | undefined, p: { model?: string }) {
@@ -133,7 +137,7 @@ function receive(key: TabKey, ev: AgentEvent) {
     case 'ready':
     case 'dormant':
       if (ev.t === 'ready') store(COMMANDS, Object.assign(commandCache, { [`${l.provider}:${l.cwd}`]: ev.commands, [l.provider]: ev.commands }));
-      setAgentState(key, { activity: s.working ? 'working' : 'idle' });
+      setAgentState(key, doing(s));
       for (const q of l.queued.splice(0)) send(key, q.text, q.images);
       break;
     case 'process':
@@ -152,13 +156,8 @@ function receive(key: TabKey, ev: AgentEvent) {
       setAgentState(key, { session: `${l.provider}:${ev.id}` });
       break;
     case 'working': {
-      setAgentState(key, { activity: busy(s) ? 'working' : 'idle' });
-      // Subagents keep the tab working, but the agent itself can take the queued message.
-      const queued = !ev.on && busy(s) && getTab(key)?.queued;
-      if (queued) {
-        queuePrompt(key, null);
-        sendText(key, queued);
-      }
+      // A subagent's question outlasts the turn.
+      if (!s.requests.length) setAgentState(key, doing(s));
       if (!ev.on && l.unnamed && s.sessionId) {
         l.unnamed = false;
         if (appState.settings?.ui.autoName !== false) void autoName(key, `${l.provider}:${s.sessionId}`);
@@ -166,17 +165,19 @@ function receive(key: TabKey, ev: AgentEvent) {
       break;
     }
     case 'background': {
-      const now = getTab(key)?.activity;
-      const next = busy(s) ? 'working' : 'idle';
-      // Quiet: the agent goes on with what its subagents found, and finishes then.
-      if (now && now !== next && !s.requests.length) setAgentState(key, { activity: next, quiet: true });
+      const was = getTab(key)?.agents ?? 0;
+      const waits = () => live.get(key) === l && !s.working && !s.exited && !s.requests.length;
+      if (!waits() || was === agentsOf(s)) break;
+      if (agentsOf(s)) setAgentState(key, doing(s));
+      // The agent goes on with what its last subagent found, and finishes then.
+      else setTimeout(() => waits() && getTab(key)?.agents && setAgentState(key, doing(s)), CLOSING);
       break;
     }
     case 'request':
       setAgentState(key, { waiting: true });
       break;
     case 'resolved':
-      if (!s.requests.length) setAgentState(key, busy(s) ? { activity: 'working' } : { waiting: false });
+      if (!s.requests.length) setAgentState(key, s.working || agentsOf(s) ? doing(s) : { waiting: false });
       break;
     case 'exit':
       setAgentState(key, { exited: true, activity: null });

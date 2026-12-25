@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apply, busy, emptyState, withSentImages } from './apply';
+import { agentsOf, apply, emptyState, withSentImages } from './apply';
 import type { AgentEvent } from '../../sidecar/protocol';
 
 // The events a real Haiku turn produced: a streamed tool call, its result, a streamed reply.
@@ -21,15 +21,13 @@ const turn: AgentEvent[] = [
 ];
 
 describe('apply', () => {
-  it('stays busy while a background subagent runs, but not for a background command', () => {
+  it('counts the background agents, but not a background command', () => {
     const s = emptyState();
     const task = (kind: string) => ({ id: kind, kind, description: '', since: 0 });
     apply(s, { t: 'background', tasks: [task('local_bash')] });
-    expect(busy(s)).toBe(false);
-    apply(s, { t: 'background', tasks: [task('local_bash'), task('local_agent')] });
-    expect(busy(s)).toBe(true);
-    apply(s, { t: 'background', tasks: [] });
-    expect(busy(s)).toBe(false);
+    expect(agentsOf(s)).toBe(0);
+    apply(s, { t: 'background', tasks: [task('local_bash'), task('local_agent'), task('local_workflow')] });
+    expect(agentsOf(s)).toBe(2);
   });
   it('keeps a suggestion until the next turn, and drops one that arrives late', () => {
     const s = emptyState();

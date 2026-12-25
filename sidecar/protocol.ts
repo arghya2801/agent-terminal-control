@@ -61,7 +61,7 @@ export interface Step {
   status: 'pending' | 'active' | 'done';
 }
 
-/** A shell command or subagent running in the background (#259). */
+/** A shell command or subagent running in the background (#259). Codex's subagents are `local_agent` too. */
 export interface BackgroundTask {
   id: string;
   /** As the CLI names it: `local_bash`, `local_agent`, `monitor`... */

@@ -1,7 +1,7 @@
 import type { TabMark } from './format';
 
 /** Most urgent first: the agents that are blocked on you, then the ones that will be. */
-const URGENCY: Record<TabMark, number> = { blocked: 0, attention: 0, interrupted: 1, idle: 2, working: 3, open: 4, exited: 5 };
+const URGENCY: Record<TabMark, number> = { blocked: 0, attention: 0, interrupted: 1, idle: 2, agents: 2.5, working: 3, open: 4, exited: 5 };
 
 export interface Triaged {
   key: string;
@@ -45,11 +45,11 @@ export function idleTooLong(t: Triaged, now: number, minutes: number): boolean {
 /** The Open view's section for a mark. Rows in triage order keep each section together. */
 export function triageGroup(mark: TabMark, done = false, shelf?: Triaged['shelf']): string {
   if (shelf) return shelf === 'snoozed' ? 'Snoozed' : 'Archived';
-  return isWaiting(mark) ? (done ? 'Done' : mark === 'blocked' ? 'Asking' : 'Waiting on you') : { working: 'Working', open: 'Shells', exited: 'Exited' }[mark as 'working' | 'open' | 'exited'];
+  return isWaiting(mark) ? (done ? 'Done' : mark === 'blocked' ? 'Asking' : 'Waiting on you') : { agents: 'Waiting on agents', working: 'Working', open: 'Shells', exited: 'Exited' }[mark as 'agents' | 'working' | 'open' | 'exited'];
 }
 
 /** What the row says about how long it has been in its state. */
-export function stateWord(mark: TabMark): string {
-  return { blocked: 'asking', attention: 'waiting', interrupted: 'stopped', idle: 'idle', working: 'working', open: '', exited: 'exited' }[mark];
+export function stateWord(mark: TabMark, agents = 0): string {
+  return { blocked: 'asking', attention: 'waiting', interrupted: 'stopped', idle: 'idle', agents: `${agents} agent${agents === 1 ? '' : 's'}`, working: 'working', open: '', exited: 'exited' }[mark];
 }
 
