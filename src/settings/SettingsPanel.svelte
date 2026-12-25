@@ -10,6 +10,7 @@
   import Page from '../lib/Page.svelte';
   import SectionNav from '../lib/SectionNav.svelte';
   import AccountsSection from './AccountsSection.svelte';
+  import ClaudeSection from './ClaudeSection.svelte';
   import ConfigSection from './ConfigSection.svelte';
   import KeysSection from './KeysSection.svelte';
   import ProfilesRow from './ProfilesRow.svelte';
@@ -34,6 +35,7 @@
     { id: 's-terminal', label: 'Terminal' },
     { id: 's-sidebar', label: 'Sidebar' },
     { id: 's-agents', label: 'Agents' },
+    { id: 's-claude', label: 'Claude' },
     { id: 's-cost', label: 'Cost' },
     { id: 's-config', label: 'Config' },
     { id: 's-names', label: 'Names' },
@@ -697,6 +699,9 @@
         />
       </div>
       <p class="muted hint">Empty fields use the default. A new projects directory is watched after a restart.</p>
+
+      <h2 id="s-claude">Claude</h2>
+      <ClaudeSection />
 
       <h2 id="s-cost">Cost</h2>
       <div class="grid">

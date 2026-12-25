@@ -210,7 +210,12 @@ results from that move.
   sandbox. Both start from the sidebar's New chat button, and are listed at the top of Sessions
 - Search across scrollback with match counts
 - 48 themes for the whole app, among them ATC Dark, One Dark, Dracula, GitHub, Tokyo Night,
-  Catppuccin, Rosé Pine, Gruvbox and Solarized in dark and light, plus your own
+  Catppuccin, Rosé Pine, Gruvbox and Solarized in dark and light, plus your own. The theme
+  editor in Settings > Appearance starts from any of them and saves a copy
+- Settings > Claude sets the common options of Claude Code's own `settings.json`: model and
+  context window, effort, permission mode, auto-compact, memory and more
+- Right-click a project and pick Instructions and memory to edit its `CLAUDE.md`, `AGENTS.md`,
+  rules, Claude's memory of it and its settings
 - Whole-application zoom, persisted
 - Sessions with no recorded working directory are shown but not launchable
 

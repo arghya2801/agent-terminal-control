@@ -730,8 +730,12 @@ type ConfigFile struct {
 	Label  string `json:"label"`
 	Path   string `json:"path"`
 	Exists bool   `json:"exists"`
-	Global bool   `json:"global"`
+	// Global: offered even when missing, with Create.
+	Global  bool `json:"global"`
+	Project bool `json:"project"`
 }
+
+var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 
 func (a *App) ConfigFiles(project string) []ConfigFile {
 	claude := os.Getenv("CLAUDE_CONFIG_DIR")
@@ -740,10 +744,17 @@ func (a *App) ConfigFiles(project string) []ConfigFile {
 	}
 	_, codex := core.Roots(a.getSettings())
 	var out []ConfigFile
+	inProject := false
 	add := func(label, path string, global bool) {
 		_, e := os.Stat(path)
 		if global || e == nil {
-			out = append(out, ConfigFile{label, path, e == nil, global})
+			out = append(out, ConfigFile{label, path, e == nil, global, inProject})
+		}
+	}
+	each := func(label, dir string) {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
+		for _, f := range files {
+			add(label+strings.TrimSuffix(filepath.Base(f), ".md"), f, false)
 		}
 	}
 	add("Claude settings", filepath.Join(claude, "settings.json"), true)
@@ -752,15 +763,22 @@ func (a *App) ConfigFiles(project string) []ConfigFile {
 	add("Codex instructions", filepath.Join(codex, "AGENTS.md"), true)
 	add("ATC styles", filepath.Join(a.config, "user.css"), true)
 	if filepath.IsAbs(project) {
+		inProject = true
+		add("Project instructions", filepath.Join(project, "CLAUDE.md"), true)
+		add("Instructions, only yours", filepath.Join(project, "CLAUDE.local.md"), true)
+		add("Codex instructions", filepath.Join(project, "AGENTS.md"), true)
+		each("Rule: ", filepath.Join(project, ".claude", "rules"))
+		// Claude names the folder after the project's path, with everything else a dash.
+		each("Memory: ", filepath.Join(claude, "projects", notAlnum.ReplaceAllString(filepath.Clean(project), "-"), "memory"))
 		add("Project settings", filepath.Join(project, ".claude", "settings.json"), false)
 		add("Project local settings", filepath.Join(project, ".claude", "settings.local.json"), false)
-		add("Project instructions", filepath.Join(project, "CLAUDE.md"), false)
 	}
 	return out
 }
 
-func (a *App) CreateConfigFile(path string) error {
-	for _, c := range a.ConfigFiles("") {
+// CreateConfigFile makes one of the files ConfigFiles lists for project.
+func (a *App) CreateConfigFile(project, path string) error {
+	for _, c := range a.ConfigFiles(project) {
 		if c.Path == path {
 			if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
 				return e

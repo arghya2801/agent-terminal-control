@@ -53,6 +53,7 @@
     sessions,
     onCopySession,
     onNameSessions,
+    onProjectFiles,
     onFreshFrom,
     onNameTabs,
     namingTabs,
@@ -92,6 +93,8 @@
     onRenameTab: (key: TabKey) => void;
     /** Rename with Haiku or Luna. */
     onNameSessions: (sessions: SessionMeta[]) => void;
+    /** Edit a project's instructions and memory. */
+    onProjectFiles: (path: string, name: string) => void;
     onFreshFrom: (p: Project, s: SessionMeta) => void;
     onNameTabs: (keys: TabKey[]) => void;
     /** Tabs whose session the rename model is naming now. */
@@ -102,6 +105,10 @@
 
   let refreshing = $state(false);
   let openRows = $state<OpenList>();
+  const projectOfTab = (key: TabKey) => {
+    const p = tabs.find((t) => t.key === key)?.projectKey;
+    return p ? appState.index.projects.find((x) => x.key === (appState.index.worktrees?.[p] ?? p)) : undefined;
+  };
   /** A newer release on GitHub, checked once per launch (#172). */
   let update = $state<Release | null>(null);
   /** The install prompt: closed, asking, or the step it is on. */
@@ -374,6 +381,7 @@
             { label: 'Rename…', icon: 'pencil', run: () => onRenameTab(key) },
             { label: `Rename with ${renameModelName()}`, icon: 'agent', disabled: namingTabs.has(key), run: () => onNameTabs([key]) },
             { label: `Rename every open session with ${renameModelName()}`, icon: 'agent', run: () => onNameTabs(tabs.map((t) => t.key)) },
+            { label: 'Instructions and memory…', icon: 'pencil', disabled: !projectOfTab(key)?.path, run: () => { const p = projectOfTab(key); if (p?.path) onProjectFiles(p.path, p.name); } },
             { label: 'Copy session id', icon: 'copy', sep: true, disabled: !sessions.has(key), run: () => onCopySession(key) },
             { label: 'Split beside the current tab', icon: 'split', disabled: key === activeKey, run: () => splitWith(key) },
             { label: 'Close tab', icon: 'close', sep: true, run: () => onCloseTab(key) },
@@ -444,6 +452,7 @@
       {onNewShell}
       {onNewAgent}
       {onNameSessions}
+      {onProjectFiles}
       {onFreshFrom}
     />
     {#if appState.settings?.ui.showScratchGroup !== false && !appState.loading && !appState.error}
@@ -459,6 +468,7 @@
         {onNewShell}
         {onNewAgent}
         {onNameSessions}
+        {onProjectFiles}
         {onFreshFrom}
       />
     {/if}
@@ -475,6 +485,7 @@
       {onNewShell}
       {onNewAgent}
       {onNameSessions}
+      {onProjectFiles}
       {onFreshFrom}
     />
   </div>

@@ -138,8 +138,11 @@ export function ConfigFiles(project: string): $CancellablePromise<$models.Config
     });
 }
 
-export function CreateConfigFile(path: string): $CancellablePromise<void> {
-    return $Call.ByID(1579287097, path);
+/**
+ * CreateConfigFile makes one of the files ConfigFiles lists for project.
+ */
+export function CreateConfigFile(project: string, path: string): $CancellablePromise<void> {
+    return $Call.ByID(1579287097, project, path);
 }
 
 /**
