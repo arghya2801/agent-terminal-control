@@ -134,6 +134,9 @@ results from that move.
   permission mode
 - The footer's Compact button runs `/compact`, and its wrench button hides tool calls so the
   chat shows only the agent's text (also under Settings > Appearance)
+- When the plan limit stops a turn, the chat offers to continue once it resets
+- An agent idle for 10 minutes is stopped to free memory, and starts again with your next
+  message. Windows does not go to sleep while an agent works. Both are in Settings > General
 - The account chip runs a Claude tab as another account; see [Claude accounts](#claude-accounts)
 - Ctrl+` or Ctrl+Shift+M (or the terminal button) closes the chat and resumes the session
   in `claude` or `codex`. In a terminal tab, the same keys or the chat button in the

@@ -3,10 +3,11 @@
  * and closes with the tab. Its state is everything the sidecar has said, run through
  * `apply`; the manager hears only what the tab list shows.
  */
-import { agentCatalog, agentClose, agentOpen, agentSend, Channel, suggestSessionName } from '../lib/ipc';
+import { agentCatalog, agentClose, agentOpen, agentSend, Channel, servesPort, suggestSessionName } from '../lib/ipc';
 import { sessionKey } from '../lib/agents';
 import { countOutput, getTab, markDone, onClosed, queuePrompt, sendText, setAgentHooks, setAgentState } from '../terminal/manager';
 import { apply, busy, emptyState, withSentImages, type AgentState } from './apply';
+import { idleCli, RESET_SLACK, resumeNow, RETRIES } from './idle';
 import type { AgentEvent, Answer, ChatItem, Command, Image, Model } from '../../sidecar/protocol';
 import type { AgentProvider, SessionMeta, TabKey } from '../types';
 import { accountFor, appState, refresh } from '../lib/stores.svelte';
@@ -15,7 +16,7 @@ import { accountFor, appState, refresh } from '../lib/stores.svelte';
  *  move to the other provider. `account`: the Claude account it runs as (#252). */
 export const agents = $state<Record<string, AgentState & { fresh: boolean; account: string }>>({});
 
-type Start = { session?: string | null; chat?: boolean; task?: string; model?: string; effort?: string; account?: string };
+type Start = { session?: string | null; chat?: boolean; task?: string; model?: string; effort?: string; account?: string; resumeAt?: number };
 interface Live {
   id: string | null;
   provider: AgentProvider;
@@ -28,6 +29,13 @@ interface Live {
   images: string[];
   /** Images of sent messages, for their echoes, which carry only a count. */
   sent: string[][];
+  /** The CLI's process, and when the session last did or was asked anything. */
+  pid?: number;
+  at: number;
+  /** ATC sent the turn now running, or last run, to go on after a plan limit, and how many
+   *  such turns were refused in a row without a new reset time. */
+  continued: boolean;
+  tries: number;
   /** A new session, titled by the rename model once its first turn ends. */
   unnamed: boolean;
 }
@@ -62,9 +70,9 @@ export async function startAgent(key: TabKey, provider: AgentProvider, cwd: stri
   if (!o.session) o = { ...o, model: o.model ?? prefs[provider]?.model };
   o = { ...o, effort: o.effort ?? (appState.settings?.[provider].defaultEffort || undefined) };
   if (provider === 'claude') o = { ...o, account: o.account ?? accountFor(o.session ? `claude:${o.session}` : null) };
-  agents[key] = { ...emptyState(), fresh: !o.session && !o.task, account: o.account ?? '' };
+  agents[key] = { ...emptyState(), fresh: !o.session && !o.task, account: o.account ?? '', resumeAt: o.resumeAt ?? null };
   const channel = new Channel<AgentEvent>();
-  const l: Live = { id: null, provider, cwd, chat: !!o.chat, channel, queued: o.task ? [{ text: o.task, images: [] }] : [], images: [], sent: [], unnamed: !o.session };
+  const l: Live = { id: null, provider, cwd, chat: !!o.chat, channel, queued: o.task ? [{ text: o.task, images: [] }] : [], images: [], sent: [], at: Date.now(), continued: false, tries: 0, unnamed: !o.session };
   live.set(key, l);
   channel.onmessage = (ev) => receive(key, ev);
   try {
@@ -116,6 +124,7 @@ function receive(key: TabKey, ev: AgentEvent) {
   const l = live.get(key);
   if (!s || !l) return;
   apply(s, withSentImages(ev, s.items, l.sent));
+  l.at = Date.now();
   switch (ev.t) {
     case 'delta':
     case 'output':
@@ -127,6 +136,18 @@ function receive(key: TabKey, ev: AgentEvent) {
       setAgentState(key, { activity: s.working ? 'working' : 'idle' });
       for (const q of l.queued.splice(0)) send(key, q.text, q.images);
       break;
+    case 'process':
+      l.pid = ev.pid;
+      break;
+    case 'limited': {
+      const again = l.continued && !s.limit?.at;
+      if (s.limit?.at) l.tries = 0;
+      if (l.continued || appState.settings?.agent.resumeAtReset) {
+        if (s.limit?.at) resumeAfterLimit(key, s.limit.at + RESET_SLACK);
+        else if (again && l.tries < RETRIES.length) resumeAfterLimit(key, Date.now() + RETRIES[l.tries++] * 60_000);
+      }
+      break;
+    }
     case 'session':
       setAgentState(key, { session: `${l.provider}:${ev.id}` });
       break;
@@ -168,6 +189,7 @@ function receive(key: TabKey, ev: AgentEvent) {
 const op = (key: TabKey, o: Record<string, unknown>, sent?: string[]) => {
   const l = live.get(key);
   if (!l?.id) return;
+  l.at = Date.now();
   void agentSend(l.id, o).catch((e) => {
     if (live.get(key) !== l) return;
     if (sent) l.sent = l.sent.filter((x) => x !== sent);
@@ -197,6 +219,7 @@ export function send(key: TabKey, text: string, images: string[] = []) {
   if (!l || (!text.trim() && !images.length)) return;
   if (agents[key]) agents[key].fresh = false;
   if (getTab(key)?.done) markDone(key, false);
+  l.continued = false;
   if (!l.id || !(agents[key]?.ready || agents[key]?.dormant)) l.queued.push({ text, images });
   else if (agents[key].working) {
     const had = getTab(key)?.queued;
@@ -242,11 +265,45 @@ export const setEffort = (key: TabKey, effort: string | null) => op(key, { op: '
 export const listFiles = (key: TabKey) => op(key, { op: 'files' });
 /** Start a dormant session's CLI ahead of the first message, so its commands are listed. */
 export function wake(key: TabKey) {
+  const l = live.get(key);
+  if (l) l.at = Date.now();
   if (!agents[key]?.dormant) return;
   // Once is enough: Codex sends nothing that clears it, and its tab is already ready.
   agents[key].dormant = false;
   op(key, { op: 'wake' });
 }
+/** Send "Continue" at `at`, once the plan limit has reset; null takes it back (#410). */
+export function resumeAfterLimit(key: TabKey, at: number | null) {
+  if (!agents[key]) return;
+  agents[key].resumeAt = at;
+  // So the saved tabs carry it.
+  setAgentState(key, {});
+}
+
+/** Every 10 s: go on in tabs whose plan limit has reset, and stop CLIs idle for a while. */
+function tick(now = Date.now()) {
+  const idle = appState.settings?.agent.idleStopMinutes ?? 0;
+  for (const [key, l] of live) {
+    const s = agents[key];
+    if (!s || !l.id) continue;
+    if (s.resumeAt && now >= s.resumeAt && (s.ready || s.dormant)) {
+      const go = resumeNow(s, now);
+      resumeAfterLimit(key, null);
+      if (go) {
+        send(key, 'Continue where you left off.');
+        l.continued = true;
+      }
+    } else if (idleCli(s, l.at, now, idle) && !getTab(key)?.queued) {
+      l.at = now;
+      // Its server, such as a dev server, would stop with it.
+      void servesPort(l.pid ?? 0).then((serving) => {
+        if (!serving && live.get(key) === l && idleCli(s, 0, now, idle)) void agentSend(l.id!, { op: 'sleep' }).catch(() => {});
+      }, () => {});
+    }
+  }
+}
+setInterval(tick, 10_000);
+
 /** Back to before `prompt`: Claude by its id, Codex by the turn it started. */
 export const rewind = (key: TabKey, prompt: ChatItem) => op(key, { op: 'rewind', to: prompt.turn ?? prompt.id });
 

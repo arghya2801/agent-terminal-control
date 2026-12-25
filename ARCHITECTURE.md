@@ -130,7 +130,11 @@ of an approval, whose command can hold secrets.
 A resumed tab is often only read, so it starts dormant: its history comes from disk
 (`getSessionMessages`, or Codex's `thread/read` on a shared app-server) and no CLI runs.
 The CLI starts with the first message, or `wake`, which the composer sends when you type.
-A Claude CLI holds about 370 MB and a Codex app-server about 40 MB.
+A Claude CLI holds about 370 MB and a Codex app-server about 40 MB, so `tick` in
+`agent.svelte.ts` sends a chat idle for `agent.idleStopMinutes` back to dormant (`sleep`),
+unless it has background tasks, a queued message, a scheduled wakeup, or a process that listens
+on a port (`ServesPort`). The next CLI resumes the session with the same permission mode and
+the session's "Allow for session" rules.
 
 Claude runs with setting sources user, project and local and the `claude_code` system
 prompt preset, so it reads the same settings, CLAUDE.md, hooks, skills and MCP servers as

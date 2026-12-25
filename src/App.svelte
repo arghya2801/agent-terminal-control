@@ -105,7 +105,7 @@
   import type { IconName } from './lib/Icon.svelte';
   import { relativeTime } from './lib/format';
   import { parseSavedTabs, type SavedTab } from './lib/restore';
-  import { agentCommand, appendLog, firstRun, gitChanges, openLink, openPath, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
+  import { agentCommand, appendLog, firstRun, gitChanges, keepAwake, openLink, openPath, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
   import { projectKey } from './lib/paths';
   import { handoffPrompt, resolveSessions, type TabRef } from './lib/sessions';
   import { zoomLabel } from './lib/zoom';
@@ -169,7 +169,7 @@
    * default the setting) the CLI's own TUI in a terminal. `session` resumes one; `task` is
    * the first message.
    */
-  async function openAgent(key: TabKey, title: string, cwd: string, projectKey: string | null, provider: AgentProvider, o: { session?: string | null; chat?: boolean; task?: string; terminal?: boolean; account?: string; model?: string } = {}) {
+  async function openAgent(key: TabKey, title: string, cwd: string, projectKey: string | null, provider: AgentProvider, o: { session?: string | null; chat?: boolean; task?: string; terminal?: boolean; account?: string; model?: string; resumeAt?: number } = {}) {
     if (o.chat) chatTabs.add(key);
     const account = provider === 'claude' ? (o.account ?? accountFor(o.session ? `claude:${o.session}` : null)) : '';
     if (o.terminal ?? appState.settings?.ui.agentView === 'terminal') {
@@ -300,7 +300,7 @@
       };
       const done = { ...(t.done ? { done: true as const } : {}), ...(t.stoppedAt ? { since: t.stoppedAt } : {}) };
       const sessionId = sessionIdOf(t);
-      if (sessionId && t.cwd) return { kind: 'session', provider: t.provider ?? 'claude', sessionId, cwd: t.cwd, ...common, ...done };
+      if (sessionId && t.cwd) return { kind: 'session', provider: t.provider ?? 'claude', sessionId, cwd: t.cwd, ...common, ...done, ...(agents[t.key]?.resumeAt ? { resumeAt: agents[t.key].resumeAt! } : {}) };
       if (t.provider && t.cwd) return { kind: 'agent', provider: t.provider, cwd: t.cwd, ...common, ...done };
       return { kind: 'shell', cwd: t.cwd, project: t.key.startsWith('project:'), projectKey: t.projectKey, customTitle: t.customTitle };
     });
@@ -335,7 +335,7 @@
         const label = appState.index.projects
           .flatMap((p) => p.sessions)
           .find((s) => s.id === t.sessionId && s.provider === t.provider)?.label;
-        await openAgent(key, label ?? providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { session: t.sessionId, chat: t.chat, terminal: !!t.terminal, account: t.account });
+        await openAgent(key, label ?? providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { session: t.sessionId, chat: t.chat, terminal: !!t.terminal, account: t.account, resumeAt: t.resumeAt });
       } else if (t.kind === 'agent') {
         counter += 1;
         key = t.chat ? `agent:${t.provider}:chat-${counter}` : `agent:${t.provider}:${counter}`;
@@ -1204,6 +1204,10 @@
       document.removeEventListener('visibilitychange', stale);
     };
   });
+
+  // Settings > Keep Windows awake (#412): a tab waiting on you does not count as working.
+  const agentsWorking = $derived(appState.settings?.ui.keepAwake !== false && tabs.some((t) => t.activity === 'working' && !t.asking && !t.exited));
+  $effect(() => void keepAwake(agentsWorking).catch(() => {}));
 
   // Settings > Stop at weekly reset (#280): every working agent stops just before Claude's
   // weekly limit resets, so a run meant to use up this week does not eat into the next.

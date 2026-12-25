@@ -134,7 +134,7 @@ export type AgentEvent =
   | { t: 'history'; events: AgentEvent[] }
   /** The conversation was cleared or rewritten; history follows if any remains. */
   | { t: 'clear' }
-  /** A resumed session shows its history but has no CLI yet; one starts with the first message, or `wake`. */
+  /** No CLI runs: the session was resumed only to read, or `sleep` stopped it. One starts with the next message, or `wake`. */
   | { t: 'dormant' }
   /** Claude: the conversation went back to before item `to`, which goes with all after it. */
   | { t: 'rewound'; to: string }
@@ -156,6 +156,10 @@ export type AgentEvent =
   | { t: 'btw'; question: string; answer?: string; error?: string }
   /** What Claude expects you to say next, after a turn. */
   | { t: 'suggestion'; text: string }
+  /** The CLI's process, to see whether it runs a server before stopping it. */
+  | { t: 'process'; pid: number }
+  /** The turn stopped because the plan limit ran out; `resetsAt` in ms, when known and ahead. */
+  | { t: 'limited'; resetsAt?: number }
   /** Every live background task, replacing the last list. */
   | { t: 'background'; tasks: BackgroundTask[] }
   /** The project's files, relative, answering `files`. */
@@ -182,4 +186,6 @@ export type AgentOp =
   | { op: 'rewind'; id: string; to: string }
   | { op: 'files'; id: string }
   | { op: 'wake'; id: string }
+  /** Stop an idle session's CLI. */
+  | { op: 'sleep'; id: string }
   | { op: 'close'; id: string };

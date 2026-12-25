@@ -10,6 +10,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Ctrl+S in the message box puts a draft aside with its images; Ctrl+S in an empty box brings it back. (#420)
 - Select text in a reply or a plan and press Cite to quote it in the message box. (#413)
 - The empty message box suggests your next message to Claude: Tab uses it, Esc hides it. Settings > General turns it off. (#409)
+- When the plan limit stops a chat, resume it when the limit resets: from the note above the message box, or always, with Settings > General > Resume at limit reset. (#410)
+- Windows stays awake while an agent works. Settings > General turns it off. (#412)
+- A chat's agent stops after 10 idle minutes to free its memory, and starts again with your next message. It keeps running while it has background work or a server. Settings > General changes the time. (#422)
 
 ### Changed
 - Send now moves Claude's running command or subagent to the background after two seconds, so it reads the message soon. (#411)

@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { relative } from 'node:path';
 import { getSessionMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -142,6 +143,18 @@ export class Claude {
   /** The main thread's calls without a result yet. */
   private running = new Set<string>();
   private n = 0;
+  /** The CLI ran and was stopped for being idle, so the next one resumes this session. */
+  private slept = false;
+  /** A wakeup or cron the agent set lives in its CLI, which then must not be stopped. */
+  private scheduled = false;
+  /** "Allow for session" answers, which a new CLI would not know. */
+  private allowed: string[] = [];
+  private dirs: string[] = [];
+  /** The end of the CLI's stderr, for the error when it fails. */
+  private stderr = '';
+  /** The plan limit refused this turn, and when that limit resets. */
+  private refused = false;
+  private resetsAt?: number;
   private closing = false;
   /** The current query's loop has finished and said exit. */
   private ended = false;
@@ -181,7 +194,19 @@ export class Claude {
         promptSuggestions: !!this.o.suggestions,
         enableFileCheckpointing: true,
         // The CLI leaves its task list out of SDK sessions; this puts it back.
-        allowedTools: ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'],
+        allowedTools: ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', ...this.allowed],
+        additionalDirectories: this.dirs,
+        // As the SDK starts it, but it says which process it is.
+        spawnClaudeCodeProcess: (s) => {
+          const p = spawn(s.command, s.args, { cwd: s.cwd, env: s.env as NodeJS.ProcessEnv, signal: s.signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+          this.stderr = '';
+          p.stderr.on('data', (d) => {
+            this.stderr = (this.stderr + d).slice(-2000);
+            log(this.id, 'claude:', String(d).trimEnd());
+          });
+          if (p.pid) this.live({ t: 'process', pid: p.pid });
+          return p;
+        },
         canUseTool: (tool, input, { signal, suggestions, toolUseID }) => this.ask(tool, input, suggestions, signal, toolUseID),
       },
     });
@@ -228,7 +253,7 @@ export class Claude {
   /** Start the CLI, once. */
   wake(): Query | undefined {
     if (this.q || this.closing) return this.q;
-    const q = (this.q = this.open(this.o.resume));
+    const q = (this.q = this.slept ? this.open(this.last ? this.session : undefined, undefined, this.current) : this.open(this.o.resume));
     void q
       .initializationResult()
       .then((init) =>
@@ -248,13 +273,24 @@ export class Claude {
     return q;
   }
 
-  /** Only the current query speaks: one a rewind replaced ends quietly. */
+  /** Stop the CLI, which holds about 370 MB; the next message resumes the session (#422). */
+  sleep() {
+    const q = this.q;
+    if (!q || this.ended || this.closing || this.rewinding || this.scheduled || this.waiting.size || this.bg.size || this.running.size) return;
+    this.q = undefined;
+    this.slept = true;
+    this.inbox.end();
+    q.close();
+    this.live({ t: 'dormant' });
+  }
+
+  /** Only the current query speaks: one a rewind replaced, or `sleep` stopped, ends quietly. */
   private async run(q: Query) {
     try {
       for await (const m of q) if (q === this.q) this.handle(m, this.live);
       if (q === this.q) this.live({ t: 'exit' });
     } catch (e) {
-      if (q === this.q) this.live({ t: 'exit', message: this.closing ? undefined : String((e as Error)?.message ?? e) });
+      if (q === this.q) this.live({ t: 'exit', message: this.closing ? undefined : [String((e as Error)?.message ?? e), this.stderr.trim()].filter(Boolean).join('\n') });
     }
     if (q === this.q) this.ended = true;
   }
@@ -318,12 +354,14 @@ export class Claude {
           else if (b.type === 'thinking' && b.thinking) out({ t: 'item', item: { id, kind: 'thinking', text: b.thinking, parent } });
           else if (b.type === 'tool_use' || b.type === 'server_tool_use') {
             out({ t: 'item', item: { id: b.id, kind: 'tool', tool: b.name, ...summarize(b.name, b.input ?? {}), parent } });
+            if (/^(CronCreate|ScheduleWakeup)$/.test(b.name) && out === this.live) this.scheduled = true;
             if (!parent) {
               this.running.add(b.id);
               this.task(b, out);
             }
           }
         }
+        if (m.error === 'rate_limit' && !parent) this.refused = true;
         if (m.error) out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error: ${m.error}` } });
         if (parent && m.message.model) out({ t: 'item', item: { id: parent, kind: 'tool', agentModel: m.message.model } });
         this.chain(m.uuid, parent);
@@ -357,6 +395,9 @@ export class Claude {
         this.chain(m.uuid, parent, ev?.t === 'item' && ev.item.kind === 'user');
         return;
       }
+      case 'rate_limit_event':
+        if (m.rate_limit_info.status === 'rejected') this.resetsAt = m.rate_limit_info.resetsAt;
+        return;
       case 'prompt_suggestion':
         out({ t: 'suggestion', text: m.suggestion });
         return;
@@ -370,6 +411,9 @@ export class Claude {
         }
         this.spent = m.total_cost_usd;
         if (m.subtype !== 'success') out({ t: 'item', item: { id: `${m.uuid}:e`, kind: 'notice', text: m.errors.join('\n') || m.subtype } });
+        if (this.refused) out({ t: 'limited', resetsAt: this.resetsAt && this.resetsAt * 1000 });
+        this.refused = false;
+        this.resetsAt = undefined;
         return;
       case 'tool_progress':
         out({ t: 'progress', id: m.tool_use_id, seconds: m.elapsed_time_seconds });
@@ -414,7 +458,15 @@ export class Claude {
     // An approved plan ends plan mode, back to the mode before it; the CLI says nothing.
     if (kind === 'plan') this.live({ t: 'mode', mode: this.beforePlan });
     const rules = answer.project ? suggestions?.map((s) => ({ ...s, destination: 'localSettings' as const })) : answer.always ? suggestions : undefined;
+    if (rules && !answer.project) this.remember(rules);
     return { behavior: 'allow', updatedInput: input, ...(rules ? { updatedPermissions: rules } : {}) };
+  }
+
+  private remember(updates: PermissionUpdate[]) {
+    for (const u of updates) {
+      if (u.type === 'addRules' && u.behavior === 'allow') this.allowed.push(...u.rules.map((r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)));
+      else if (u.type === 'addDirectories') this.dirs.push(...u.directories);
+    }
   }
 
   send(text: string, images: Image[] = [], priority?: 'next') {
