@@ -145,10 +145,27 @@ export function activity(steps: ChatItem[], cwd: string | null): string {
   return 'Working';
 }
 
-/** `draft` with `text` added as a Markdown quote, ready for a comment under it (#413). */
-export function quoted(draft: string, text: string): string {
-  const quote = text.trim().split(/\r?\n/).map((l) => `> ${l}`.trimEnd()).join('\n');
-  return `${draft.trim() ? `${draft.trimEnd()}\n\n` : ''}${quote}\n\n`;
+/** A message as it is sent: the quotes in front as Markdown, then the text (#413). */
+export const withQuotes = (quotes: string[], text: string): string =>
+  [...quotes.map((q) => q.trim().split(/\r?\n/).map((l) => `> ${l}`.trimEnd()).join('\n')), text].filter(Boolean).join('\n\n');
+
+/** A message in order, its quotes apart from the rest and without their `>`. */
+export function quoteParts(message: string): { quote: boolean; text: string }[] {
+  const parts: { quote: boolean; lines: string[] }[] = [];
+  for (const line of message.split(/\r?\n/)) {
+    const quote = /^>( |$)/.test(line);
+    if (parts.at(-1)?.quote !== quote) parts.push({ quote, lines: [] });
+    parts.at(-1)!.lines.push(quote ? line.slice(2) : line);
+  }
+  return parts.map((p) => ({ quote: p.quote, text: p.lines.join('\n').replace(/^\n+|\s+$/g, '') })).filter((p) => p.text);
+}
+
+/** A sent message back in the box: the quotes it starts with, and the rest as it was. */
+export function splitQuotes(message: string): { quotes: string[]; text: string } {
+  const quotes: string[] = [];
+  let text = message;
+  for (let m; (m = /^(?:>(?: .*)?(?:\r?\n|$))+(?:\r?\n)*/.exec(text)); text = text.slice(m[0].length)) quotes.push(quoteParts(m[0])[0]?.text ?? '');
+  return { quotes: quotes.filter(Boolean), text };
 }
 
 /** A thought short enough to show whole, as the agent's running comments are (#338). */

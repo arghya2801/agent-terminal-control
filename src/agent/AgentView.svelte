@@ -11,7 +11,7 @@
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import { agents, answer, queuedImages, catalog, interrupt, askBtw, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, resumeAfterLimit, rewind, send, wake, setEffort, setMode, setModel, switchProvider } from './agent.svelte';
-  import { activity, blocks, isComment, quoted, STANDALONE, summarize, thoughtLine, type Block } from './work';
+  import { activity, blocks, isComment, splitQuotes, STANDALONE, summarize, thoughtLine, type Block } from './work';
   import { families, keptEffort, versionOf } from './models';
   import { RESET_SLACK } from './idle';
   import { getActiveKey, queuePrompt } from '../terminal/manager';
@@ -272,6 +272,8 @@
   });
 
   let draft = $state('');
+  /** Cited text that goes in front of the draft. */
+  let quotes = $state<string[]>([]);
   // Names starting `__` are the CLI's own plumbing, not something to type.
   const BTW = { name: '/btw', description: 'Ask a side question; Claude keeps working and the answer stays out of the conversation', hint: '<question>' };
   const listed = $derived((s?.ready ? s.commands : knownCommands(provider, cwd ?? '')).filter((c) => !c.name.startsWith('/__')));
@@ -332,15 +334,10 @@
   }
   function addQuote() {
     if (!cite) return;
-    draft = quoted(draft, cite.text);
+    quotes = [...quotes, cite.text];
     cite = null;
     getSelection()?.removeAllRanges();
-    const box = dock?.querySelector('textarea');
-    box?.focus();
-    queueMicrotask(() => {
-      box?.setSelectionRange(draft.length, draft.length);
-      box?.scrollTo({ top: box.scrollHeight });
-    });
+    dock?.querySelector('textarea')?.focus();
   }
 
   let copied = $state<string | null>(null);
@@ -360,7 +357,7 @@
     confirmLabel="Rewind"
     onConfirm={() => {
       rewind(tabKey, p);
-      draft = p.text ?? '';
+      ({ quotes, text: draft } = splitQuotes(p.text ?? ''));
       rewinding = null;
     }}
     onCancel={() => (rewinding = null)}
@@ -558,7 +555,7 @@
     {#if request && s}
       {#key request.id}
         <!-- Not while a draft is being typed, so the card never takes the keystrokes. -->
-        <RequestCard {request} {name} autofocus={getActiveKey() === tabKey && !draft} onAnswer={(a) => reply(request.id, a)} />
+        <RequestCard {request} {name} autofocus={getActiveKey() === tabKey && !draft && !quotes.length} onAnswer={(a) => reply(request.id, a)} />
       {/key}
       {#if s.requests.length > 1}<p class="aside">{s.requests.length - 1} more waiting</p>{/if}
     {/if}
@@ -651,6 +648,7 @@
     {/if}
     <Composer
       bind:text={draft}
+      bind:quotes
       {name}
       {history}
       hints={turns.length > 0}

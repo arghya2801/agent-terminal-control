@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { quoteParts } from './work';
+
   /** A sent message's text, cut to 10 lines until opened (#390). */
   let { text }: { text: string } = $props();
 
@@ -12,12 +14,21 @@
   }
 </script>
 
-<div class="said" class:folded={!open} class:long use:measure>{text}</div>
+<div class="said" class:folded={!open} class:long use:measure>{#each quoteParts(text) as p}{#if p.quote}<blockquote>{p.text}</blockquote>{:else}<div>{p.text}</div>{/if}{/each}</div>
 {#if long}<button class="more" aria-expanded={open} onclick={() => (open = !open)}>{open ? 'Show less' : 'Show more'}</button>{/if}
 
 <style>
   .said {
     white-space: pre-wrap;
+  }
+  .said > :global(* + *) {
+    margin-top: 8px;
+  }
+  blockquote {
+    margin: 0;
+    padding-left: 10px;
+    border-left: 3px solid var(--accent);
+    color: var(--fg-dim);
   }
   .folded {
     max-height: 10lh;

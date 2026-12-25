@@ -8,7 +8,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ### Added
 - Ctrl+S in the message box puts a draft aside with its images; Ctrl+S in an empty box brings it back. (#420)
-- Select text in a reply or a plan and press Cite to quote it in the message box. (#413)
+- Select text in a reply or a plan and press Cite to quote it. Quotes show as blocks above the message box and in the sent message. (#413)
 - The empty message box suggests your next message to Claude: Tab uses it, Esc hides it. Settings > General turns it off. (#409)
 - When the plan limit stops a chat, resume it when the limit resets: from the note above the message box, or always, with Settings > General > Resume at limit reset. (#410)
 - Windows stays awake while an agent works. Settings > General turns it off. (#412)
