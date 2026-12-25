@@ -53,7 +53,7 @@
 </script>
 
 {#if name in LOGOS}
-<svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d={LOGOS[name as keyof typeof LOGOS]} /></svg>
+<svg width={size} height={size} viewBox="0 0 24 24" fill="var(--{name})" fill-rule="evenodd" aria-hidden="true"><path d={LOGOS[name as keyof typeof LOGOS]} /></svg>
 {:else}
 <svg
   width={size}

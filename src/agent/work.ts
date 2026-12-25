@@ -145,6 +145,12 @@ export function activity(steps: ChatItem[], cwd: string | null): string {
   return 'Working';
 }
 
+/** `draft` with `text` added as a Markdown quote, ready for a comment under it (#413). */
+export function quoted(draft: string, text: string): string {
+  const quote = text.trim().split(/\r?\n/).map((l) => `> ${l}`.trimEnd()).join('\n');
+  return `${draft.trim() ? `${draft.trimEnd()}\n\n` : ''}${quote}\n\n`;
+}
+
 /** A thought short enough to show whole, as the agent's running comments are (#338). */
 export const isComment = (markdown: string) => markdown.trim().length <= 500;
 

@@ -23,12 +23,14 @@ export interface AgentState {
   background: BackgroundTask[];
   /** The last /btw side question, until dismissed. */
   btw: { question: string; answer?: string; error?: string } | null;
+  /** What Claude expects you to say next, until a turn starts or you dismiss it. */
+  suggestion: string | null;
   /** For the `@` menu, as the last `files` answer listed them. */
   files: string[];
 }
 
 export function emptyState(): AgentState {
-  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, files: [] };
+  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, suggestion: null, files: [] };
 }
 
 /** Working, or waiting for its own background subagents, which start the next turn (#351). */
@@ -79,7 +81,7 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       return;
     }
     case 'clear':
-      Object.assign(s, { items: [], requests: [], plan: [] });
+      Object.assign(s, { items: [], requests: [], plan: [], suggestion: null });
       return;
     case 'dormant':
       s.dormant = true;
@@ -88,6 +90,7 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       const at = s.items.findIndex((i) => i.id === ev.to);
       if (at >= 0) s.items.splice(at);
       s.requests = [];
+      s.suggestion = null;
       return;
     }
     case 'item': {
@@ -122,6 +125,7 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
     }
     case 'working':
       if (ev.on && !s.working) s.since = now;
+      if (ev.on) s.suggestion = null;
       s.working = ev.on;
       return;
     case 'request':
@@ -147,6 +151,9 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       return;
     case 'btw':
       s.btw = { question: ev.question, answer: ev.answer, error: ev.error };
+      return;
+    case 'suggestion':
+      if (!s.working) s.suggestion = ev.text;
       return;
     case 'files':
       s.files = ev.files;

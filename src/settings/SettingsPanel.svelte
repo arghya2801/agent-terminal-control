@@ -338,6 +338,11 @@
           <input id="srf" type="checkbox" bind:checked={draft.ui.slashRecentFirst} />
           <span class="muted">The / menu lists the commands you used last at the top</span>
         </label>
+        <label for="sug">Suggest the next message</label>
+        <label class="check">
+          <input id="sug" type="checkbox" bind:checked={draft.agent.suggestions} />
+          <span class="muted">After a turn, the empty chat box shows what Claude expects you to say next. Uses a few tokens. From the next session</span>
+        </label>
         <label for="aap">Always allow in project</label>
         <label class="check">
           <input id="aap" type="checkbox" bind:checked={draft.agent.alwaysAllowProject} />

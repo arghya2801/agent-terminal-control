@@ -11,11 +11,12 @@
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import { agents, answer, queuedImages, catalog, interrupt, askBtw, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, rewind, send, wake, setEffort, setMode, setModel, switchProvider } from './agent.svelte';
-  import { activity, blocks, isComment, STANDALONE, summarize, thoughtLine, type Block } from './work';
+  import { activity, blocks, isComment, quoted, STANDALONE, summarize, thoughtLine, type Block } from './work';
   import { families, keptEffort, versionOf } from './models';
   import { getActiveKey, queuePrompt } from '../terminal/manager';
   import { enabledAgents, providerName } from '../lib/agents';
   import { clockTime, fullTime } from '../lib/format';
+  import { pageZoom } from '../lib/desktop';
   import { cacheTtl, formatTokens, switchNote } from '../lib/costs';
   import { modelInputPrices } from '../lib/ipc';
   import { accountLabel, accountState, appState, runtimeDownload, saveSettings } from '../lib/stores.svelte';
@@ -315,6 +316,32 @@
   // Codex commands such as /undo start no turn, so there is nothing to go back to.
   const canRewind = (p: ChatItem) => !!s && !s.working && !s.exited && (provider === 'claude' || !!p.turn);
 
+  /** Text selected in the agent's side or a proposed plan, and where Cite shows for it (#413). */
+  let cite = $state<{ text: string; x: number; y: number } | null>(null);
+  let root = $state<HTMLDivElement>();
+  function offerCite() {
+    const sel = getSelection();
+    const quotable = (n: Node | null) => !!n && !!root?.contains(n) && !!(n instanceof Element ? n : n.parentElement)?.closest('.work, .plan');
+    const text = sel && !sel.isCollapsed && quotable(sel.anchorNode) && quotable(sel.focusNode) ? sel.toString().trim() : '';
+    if (!text || !root || !s || s.exited) return void (cite = null);
+    const at = [...sel!.getRangeAt(0).getClientRects()].at(-1);
+    const from = root.getBoundingClientRect();
+    const zoom = pageZoom();
+    if (at) cite = { text, x: Math.min(at.right - from.left, from.width - 80 * zoom) / zoom, y: Math.min(at.bottom - from.top, from.height - 40 * zoom) / zoom };
+  }
+  function addQuote() {
+    if (!cite) return;
+    draft = quoted(draft, cite.text);
+    cite = null;
+    getSelection()?.removeAllRanges();
+    const box = dock?.querySelector('textarea');
+    box?.focus();
+    queueMicrotask(() => {
+      box?.setSelectionRange(draft.length, draft.length);
+      box?.scrollTo({ top: box.scrollHeight });
+    });
+  }
+
   let copied = $state<string | null>(null);
   async function copy(text: string, id: string) {
     if (!(await navigator.clipboard.writeText(text).then(() => true, () => false))) {
@@ -382,16 +409,19 @@
   {#if s && !s.fresh}<p class="locked">This conversation stays on {name}. A new tab can use {providerName(other)}.</p>{/if}
 {/snippet}
 
+<!-- The selection a click clears is still there during its pointerup. -->
+<svelte:document onpointerup={() => setTimeout(offerCite)} onkeyup={(e) => (e.shiftKey || cite) && offerCite()} />
 <!-- svelte-ignore a11y_no_static_element_interactions (keys bubbling up from the list and the box) -->
 <div
   class="agent"
+  bind:this={root}
   onkeydown={jumpPrompt}
   style:--mono={appState.settings?.ui.codeFontFamily?.trim() || appState.settings?.terminal.fontFamily}
   style:--mono-size="{Math.max(11, (appState.settings?.terminal.fontSize ?? 13) - 1)}px"
   style:--chat-scale={(appState.settings?.ui.chatFontSize || 13) / 13}
   style:font-family={appState.settings?.ui.chatFontFamily?.trim() || null}
 >
-  <div class="list" bind:this={list} onscroll={(e) => onScroll(e.currentTarget)}>
+  <div class="list" bind:this={list} onscroll={(e) => ((cite = null), onScroll(e.currentTarget))}>
     <div class="column">
       {#if (s?.ready || s?.dormant) && !turns.length}
         <div class="empty">
@@ -511,6 +541,10 @@
     </div>
   </div>
 
+  {#if cite}
+    <button class="cite" style:left="{cite.x}px" style:top="{cite.y}px" onpointerup={(e) => e.stopPropagation()} onmousedown={(e) => e.preventDefault()} onclick={addQuote} title="Quote this in the message box">Cite</button>
+  {/if}
+
   {#if list && history.length > 1}
     <PromptRail {list} prompts={turns.map((t) => (t.prompt ? (t.prompt.text ?? '') : null))} onJump={jumpTurn} />
   {/if}
@@ -615,6 +649,8 @@
       working={!!s?.working}
       waiting={!!request}
       disabled={!s || s.exited}
+      suggestion={s?.suggestion}
+      onDismiss={() => s && (s.suggestion = null)}
       onSend={(text, images) => {
         const btw = provider === 'claude' && /^\/btw\s+([\s\S]+)/.exec(text);
         if (btw) return askBtw(tabKey, btw[1].trim());
@@ -685,6 +721,23 @@
     /* The same gutter on both sides keeps the column centred over the dock. */
     scrollbar-gutter: stable both-edges;
     padding: calc(32px * var(--chat-gap, 1)) 24px calc(16px * var(--chat-gap, 1));
+  }
+  .cite {
+    position: absolute;
+    z-index: 3;
+    margin-top: 6px;
+    padding: 4px 12px;
+    font: inherit;
+    font-size: calc(12px * var(--chat-scale, 1));
+    color: var(--fg-bright);
+    background: var(--bg-chrome);
+    border: 1px solid var(--border);
+    border-radius: calc(8px * var(--radius-scale, 1));
+    box-shadow: var(--shadow-pop);
+    cursor: pointer;
+  }
+  .cite:hover {
+    border-color: var(--accent);
   }
   .column,
   .dock {

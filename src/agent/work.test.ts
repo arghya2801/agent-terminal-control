@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activity, blocks, cleanCommand, isComment, relativePaths, jsonError, restoreEol, summarize, thoughtLine, toolVerb } from './work';
+import { activity, blocks, cleanCommand, isComment, relativePaths, jsonError, quoted, restoreEol, summarize, thoughtLine, toolVerb } from './work';
 import type { ChatItem } from '../../sidecar/protocol';
 
 const tool = (id: string, name: string, input = '', extra: Partial<ChatItem> = {}): ChatItem => ({ id, kind: 'tool', tool: name, input, done: true, ...extra });
@@ -88,5 +88,12 @@ describe('jsonError', () => {
     expect(jsonError('')).toBe('');
     expect(jsonError('{"a":1}')).toBe('');
     expect(jsonError('{"a":')).not.toBe('');
+  });
+});
+
+describe('quoted', () => {
+  it('quotes every line, after what the draft already has', () => {
+    expect(quoted('', 'one\r\n\ntwo ')).toBe('> one\n>\n> two\n\n');
+    expect(quoted('> one\n\nwhy?\n', 'two')).toBe('> one\n\nwhy?\n\n> two\n\n');
   });
 });

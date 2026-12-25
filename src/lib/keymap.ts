@@ -254,6 +254,8 @@ export const FIXED_SHORTCUTS: { group: string; rows: { label: string; chords: st
       { label: 'New line', chords: ['Shift+Enter'] },
       { label: 'Stop the turn', chords: ['Esc'] },
       { label: 'Send now, at the next step', chords: ['Ctrl+X Ctrl+S'] },
+      { label: 'Stash the draft, or bring one back', chords: ['Ctrl+S'] },
+      { label: "Use Claude's suggested message", chords: ['Tab'] },
       { label: 'Cycle the permission mode', chords: ['Alt+M'] },
       { label: 'Previous or next message you sent', chords: ['Up', 'Down'] },
       { label: 'Scroll to the previous or next prompt', chords: ['Alt+Up', 'Alt+Down'] },

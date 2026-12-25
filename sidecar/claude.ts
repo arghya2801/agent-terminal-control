@@ -47,6 +47,8 @@ export async function claudeCatalog(id: string, o: Launch): Promise<Model[]> {
 type Out = (ev: AgentEvent) => void;
 type Block = Record<string, any>;
 
+/** How long Send now waits for a running command to finish by itself, in ms. */
+const GRACE = 2000;
 const MODES = ['default', 'acceptEdits', 'plan', 'auto'];
 /** How a refused call's result starts: ATC's own denial, or the CLI's. History has no other mark. */
 const DECLINED = /^(The user declined this|The user doesn't want to proceed)/;
@@ -121,7 +123,7 @@ export function timedHistory<M extends { type: string; message?: unknown }>(mess
  *  and session files as in a terminal, without the TUI. */
 export class Claude {
   private id: string;
-  private o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean };
+  private o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean };
   private inbox!: Inbox<SDKUserMessage>;
   private q?: Query;
   private session = '';
@@ -137,6 +139,8 @@ export class Claude {
   /** The message streaming now, per subagent (null is the main thread). */
   private streaming = new Map<string | null, string>();
   private bg = new Map<string, BackgroundTask>();
+  /** The main thread's calls without a result yet. */
+  private running = new Set<string>();
   private n = 0;
   private closing = false;
   /** The current query's loop has finished and said exit. */
@@ -148,7 +152,7 @@ export class Claude {
   /** The CLI's cost so far: its results carry the running total, not the turn's. */
   private spent = 0;
 
-  constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean }) {
+  constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean }) {
     this.id = id;
     this.o = { ...o };
     this.session = o.resume ?? '';
@@ -174,6 +178,7 @@ export class Claude {
         systemPrompt: { type: 'preset', preset: 'claude_code' },
         includePartialMessages: true,
         forwardSubagentText: !!this.o.subagents,
+        promptSuggestions: !!this.o.suggestions,
         enableFileCheckpointing: true,
         // The CLI leaves its task list out of SDK sessions; this puts it back.
         allowedTools: ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'],
@@ -313,7 +318,10 @@ export class Claude {
           else if (b.type === 'thinking' && b.thinking) out({ t: 'item', item: { id, kind: 'thinking', text: b.thinking, parent } });
           else if (b.type === 'tool_use' || b.type === 'server_tool_use') {
             out({ t: 'item', item: { id: b.id, kind: 'tool', tool: b.name, ...summarize(b.name, b.input ?? {}), parent } });
-            if (!parent) this.task(b, out);
+            if (!parent) {
+              this.running.add(b.id);
+              this.task(b, out);
+            }
           }
         }
         if (m.error) out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error: ${m.error}` } });
@@ -332,6 +340,7 @@ export class Claude {
         const blocks = content as Block[];
         for (const b of blocks) {
           if (b.type !== 'tool_result') continue;
+          this.running.delete(b.tool_use_id);
           out({ t: 'result', id: b.tool_use_id, output: clip(textOf(b.content)), error: !!b.is_error, declined: this.denied.has(b.tool_use_id) || DECLINED.test(textOf(b.content)) || undefined });
           const subject = this.creating.get(b.tool_use_id);
           const n = subject !== undefined && /Task #(\d+) created/.exec(textOf(b.content));
@@ -348,7 +357,11 @@ export class Claude {
         this.chain(m.uuid, parent, ev?.t === 'item' && ev.item.kind === 'user');
         return;
       }
+      case 'prompt_suggestion':
+        out({ t: 'suggestion', text: m.suggestion });
+        return;
       case 'result':
+        this.running.clear();
         out({ t: 'working', on: false });
         if (m.num_turns) {
           const u = m.usage;
@@ -421,6 +434,18 @@ export class Claude {
       ? [...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), ...(text ? [{ type: 'text', text }] : [])]
       : text;
     this.inbox.push({ type: 'user', uuid, message: { role: 'user', content }, parent_tool_use_id: null, session_id: '', ...(priority ? { priority } : {}) } as SDKUserMessage);
+    if (priority) this.unblock();
+  }
+
+  /** Send now: the message lands at the next step, which a long command or subagent holds up,
+   *  so those still running after a moment go to the background, as Ctrl+B does (#411). */
+  private unblock() {
+    const q = this.q;
+    const held = [...this.running];
+    setTimeout(() => {
+      if (q !== this.q || this.closing) return;
+      for (const call of held) if (this.running.has(call)) void q?.backgroundTasks(call).catch((e) => log(this.id, 'background:', String(e?.message ?? e)));
+    }, GRACE);
   }
 
   /** Files go back to how they were before prompt `to`, as Esc Esc does, then the session

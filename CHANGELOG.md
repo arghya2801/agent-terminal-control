@@ -6,6 +6,15 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+### Added
+- Ctrl+S in the message box puts a draft aside with its images; Ctrl+S in an empty box brings it back. (#420)
+- Select text in a reply or a plan and press Cite to quote it in the message box. (#413)
+- The empty message box suggests your next message to Claude: Tab uses it, Esc hides it. Settings > General turns it off. (#409)
+
+### Changed
+- Send now moves Claude's running command or subagent to the background after two seconds, so it reads the message soon. (#411)
+- The Claude and Codex logos are in their own colours. (#424)
+
 ## [0.8.4] - 2026-12-25
 
 ### Added
