@@ -51,7 +51,7 @@ func Defaults() Object {
 			"keepAwake":        true,
 			"blockedDetection": true, "checkUpdates": true, "checkClis": true, "setupSeen": false, "rowProject": true, "rowState": true, "rowContext": true, "keys": Object{},
 			"idleWarn": true, "idleWarnMinutes": 50, "idleWarnColor": "",
-			"slashFocus": true, "showModeKeyHint": true, "slashRecentFirst": true, "defaultSidebarView": "open", "showScratchGroup": true, "autoName": true, "sidebarDensity": "comfortable",
+			"slashFocus": true, "showModeKeyHint": true, "slashRecentFirst": true, "defaultSidebarView": "open", "showScratchGroup": true, "autoName": true, "describeThreads": true, "openGroup": "state", "sidebarDensity": "comfortable",
 			"fontFamily": "", "fontSize": 13, "corners": "default", "hide": []any{}, "tabClose": "hover", "sidebarSide": "left", "tabBarPosition": "top",
 			"chatWidth": 680, "chatLineHeight": 1.6, "chatSpacing": "comfortable", "userBubble": "right", "userBubbleWidth": 85,
 			"codeWrap": false, "codeFontFamily": "", "toolsOpen": false, "thinkingOpen": false, "projectThemes": Object{}, "profiles": Object{}},

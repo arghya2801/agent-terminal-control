@@ -67,6 +67,8 @@ export interface SessionMeta {
   /** Authoritative cwd from the transcript. Null when the head budget found none. */
   cwd: string | null;
   gitBranch: string | null;
+  /** The branch of the git worktree it runs in. */
+  worktree?: string;
   label: string;
   labelSource: LabelSource;
   mtimeMs: number;
@@ -121,6 +123,8 @@ export interface TabSummary {
 export interface IndexSnapshot {
   projects: Project[];
   sessionCount: number;
+  /** The project key each worktree folder's sessions are listed under, by the folder's own key. */
+  worktrees?: Record<string, string>;
 }
 
 export interface Settings {
@@ -231,6 +235,10 @@ export interface Settings {
     showScratchGroup: boolean;
     /** Title a new session with the rename model after its first turn. */
     autoName: boolean;
+    /** Every 3 hours, have the rename model say what each open thread is about, for its tooltip. */
+    describeThreads: boolean;
+    /** What the Open view's sections are. */
+    openGroup: 'state' | 'project';
     sidebarDensity: 'compact' | 'comfortable';
     /** The app's font; '' keeps Segoe UI. */
     fontFamily: string;

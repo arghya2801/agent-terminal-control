@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { about } from '../lib/about.svelte';
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import { providerName, sessionKey } from '../lib/agents';
   import { markTitle, relativeTime, type SessionMark } from '../lib/format';
@@ -75,7 +76,7 @@
   oncontextmenu={(e) => onMenu(e, session)}
   onkeydown={(e) => { if (e.key === ' ') { e.preventDefault(); onPreview(session, e.currentTarget); } }}
   title={launchable
-    ? `Resume ${session.label}\n${session.id}`
+    ? [`Resume ${session.label}`, about.by[sessionKey(session)]?.text, session.id].filter(Boolean).join('\n')
     : 'This session did not record a working directory, so it cannot be resumed'}
 >
   {#if mark}<span class="mark"><StatusDot {mark} title={markTitle(mark, providerName(session.provider))} /></span>{/if}

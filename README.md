@@ -153,6 +153,7 @@ results from that move.
 - Space on a session previews its last prompts and replies without resuming it
 - Git branch shown per session; optionally group sessions by branch, or group subfolders
   under the project containing them
+- Sessions run in a git worktree are listed under their repo, unless the worktree is pinned
 - Sessions appear as they are created, without a restart
 - Pinned projects sort first
 - A dot on every session with an open tab: pulsing while the agent works, green when it
@@ -175,6 +176,10 @@ results from that move.
   how full its context window is, and 5 minutes of output unless it is waiting. The time
   is highlighted once an agent has been idle for 50 minutes; Settings > Sidebar > Idle warning
   sets how long and the colour, or turns it off
+- Settings > Sidebar > Group Open by makes the sections projects instead of states. A tab in
+  a git worktree shows its branch
+- Hover a row's name to read what the thread has been about, written by Haiku or Luna every 3
+  hours if it did anything. Settings > Agents > Describe threads turns it off
 - Hover a row for Done, which moves a waiting agent to Done until it works again, and
   Queue, which types your next message in when the agent stops
 - A task box at the top: type a task and press Enter to start it in the background. The
@@ -353,6 +358,8 @@ Every field is optional; missing ones take their default.
     "animationSpeed": 1.0,              // 2 is twice as fast, 0.5 half as fast
     "groupSubfolders": false,           // sessions from a subfolder under the project containing it
     "groupByBranch": false,             // sessions under the branch they ran on
+    "openGroup": "state",               // Open view sections: "state" or "project"
+    "describeThreads": true,            // write what each open thread is about, every 3 hours
     "notifications": true,              // notify when a background session needs you
     "restoreTabs": true,                // reopen last session's tabs on launch
     "sidebarView": "open",              // "sessions", "open" or "scratch"

@@ -41,7 +41,9 @@
     initStores,
     nameSessions,
     naming,
+    projectName,
     previewTheme,
+    refresh,
     refreshMs,
     rememberAccount,
     saveSettings,
@@ -110,8 +112,9 @@
   import { handoffPrompt, resolveSessions, type TabRef } from './lib/sessions';
   import { zoomLabel } from './lib/zoom';
   import type { Account, AgentProvider, Project, SessionMeta, TabKey, TabSummary } from './types';
+  import { describeThreads } from './lib/about.svelte';
   import { markTitle, tabMark, type SessionMark } from './lib/format';
-  import { nextWaiting, stateWord, triageOrder } from './lib/triage';
+  import { groupByProject, nextWaiting, stateWord, triageOrder } from './lib/triage';
 
   let wrapper: HTMLDivElement;
   let tabs = $state<TabSummary[]>([]);
@@ -727,6 +730,10 @@
     }
   });
   const sessionMtimes = $derived(new Map(appState.index.projects.flatMap((p) => p.sessions.map((x) => [sessionKey(x), x.mtimeMs] as const))));
+  const worktrees = $derived.by(() => {
+    const branch = new Map(allSessions.flatMap((s) => (s.worktree ? [[sessionKey(s), s.worktree] as const] : [])));
+    return new Map([...tabToSession].flatMap(([tab, s]) => (branch.has(s) ? [[tab, branch.get(s)!] as const] : [])));
+  });
   /** How full each agent tab's context window is, 0..1. */
   const contextFill = $derived(
     new Map(tabs.flatMap((t) => {
@@ -1017,7 +1024,8 @@
   /** With the tab bar hidden (the default), Ctrl+Tab walks the Open view's order (#204). */
   function visibleOrder(): TabKey[] | undefined {
     if (appState.settings?.ui.showTabBar) return undefined;
-    return triageOrder(threads.map((t) => ({ ...t, mark: tabMark(t) }))).map((t) => t.key);
+    const rows = triageOrder(threads.map((t) => ({ ...t, mark: tabMark(t), group: '' })));
+    return (appState.settings?.ui.openGroup === 'project' ? groupByProject(rows, (t) => projectName(t.projectKey)) : rows).map((t) => t.key);
   }
 
   function runAction(action: Action) {
@@ -1206,6 +1214,17 @@
     };
   });
 
+  // Settings > Describe threads (#353).
+  $effect(() => {
+    if (appState.settings?.ui.describeThreads === false) return;
+    // Refreshed first: the host leaves out updates that only change a session's time.
+    const timer = setInterval(() => void refresh().then(() => {
+      const open = new Set(tabToSession.values());
+      return describeThreads(allSessions.filter((s) => open.has(sessionKey(s))));
+    }), 5 * 60_000);
+    return () => clearInterval(timer);
+  });
+
   // Settings > Keep Windows awake (#412): a tab waiting on you does not count as working.
   const agentsWorking = $derived(appState.settings?.ui.keepAwake !== false && tabs.some((t) => t.activity === 'working' && !t.asking && !t.exited));
   $effect(() => void keepAwake(agentsWorking).catch(() => {}));
@@ -1334,6 +1353,7 @@
         {activeKey}
         {activeSessionId}
         {contextFill}
+        {worktrees}
         {changes}
         {openProjectKeys}
         {sessionMarks}

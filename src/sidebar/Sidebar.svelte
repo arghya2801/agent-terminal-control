@@ -33,6 +33,7 @@
     activeKey,
     activeSessionId,
     contextFill,
+    worktrees,
     changes,
     tabs,
     openProjectKeys,
@@ -66,6 +67,7 @@
     activeSessionId: string | null;
     /** How full each agent tab's context window is, 0..1. */
     contextFill: Map<TabKey, number>;
+    worktrees: Map<TabKey, string>;
     /** What each tab's agent has changed in its working tree; null outside git. */
     changes: Record<TabKey, GitChanges | null>;
     tabs: TabSummary[];
@@ -381,7 +383,7 @@
         onLaunch();
       }}
     >
-      <OpenList bind:this={openRows} {tabs} {activeKey} {query} {contextFill} {changes} naming={namingTabs} onClose={onCloseTab} />
+      <OpenList bind:this={openRows} {tabs} {activeKey} {query} {sessions} {contextFill} {worktrees} {changes} naming={namingTabs} onClose={onCloseTab} />
     </div>
     <!-- Collapses to its header, like the Outline pane under VS Code's explorer. -->
     <section class="notes-pane" style={notesOpen ? `height: ${notesHeight}px` : undefined}>

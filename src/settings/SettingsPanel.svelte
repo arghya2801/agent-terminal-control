@@ -592,6 +592,11 @@
           <option value="open">Open tabs</option>
           <option value="sessions">Sessions</option>
         </select>
+        <label for="ogr">Group Open by</label>
+        <select id="ogr" bind:value={draft.ui.openGroup}>
+          <option value="state">State</option>
+          <option value="project">Project</option>
+        </select>
         <label for="den">Density</label>
         <select id="den" bind:value={draft.ui.sidebarDensity}>
           <option value="comfortable">Comfortable</option>
@@ -757,6 +762,11 @@
         <label class="check">
           <input id="anm" type="checkbox" bind:checked={draft.ui.autoName} />
           <span class="muted">After a new chat tab's first turn, name its session with the model above, unless it already has a name</span>
+        </label>
+        <label for="dth">Describe threads</label>
+        <label class="check">
+          <input id="dth" type="checkbox" bind:checked={draft.ui.describeThreads} />
+          <span class="muted">Hover a thread to read what it is about. The model above writes this for open threads every 3 hours, if they did anything</span>
         </label>
       </div>
       {#each Object.keys(draft.projects.names) as path (path)}

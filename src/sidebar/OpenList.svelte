@@ -7,21 +7,26 @@
   import type { GitChanges } from '../lib/ipc';
   import { providerName } from '../lib/agents';
   import StatusDot from '../lib/StatusDot.svelte';
-  import { appState, setArchived, snooze } from '../lib/stores.svelte';
+  import { appState, projectName, setArchived, snooze } from '../lib/stores.svelte';
   import { untilText } from '../lib/snooze';
-  import { idleTooLong, isWaiting, stateWord, triageGroup, triageOrder } from '../lib/triage';
+  import { about } from '../lib/about.svelte';
+  import { groupByProject, idleTooLong, isWaiting, stateWord, triageGroup, triageOrder } from '../lib/triage';
   import { activate, focusActiveTerminal, markDone, outputHistory, queuePrompt, sendText } from '../terminal/manager';
   import type { TabKey, TabSummary } from '../types';
 
   /** The sidebar's Open view: every tab, most urgent first, under a heading per state (#132). */
-  let { tabs, activeKey, query, contextFill, changes, naming, onClose }: {
+  let { tabs, activeKey, query, sessions, contextFill, changes, worktrees, naming, onClose }: {
     tabs: TabSummary[];
     activeKey: TabKey | null;
     query: string;
+    /** Each tab's session key. */
+    sessions: Map<TabKey, string>;
     /** How full each agent tab's context window is, 0..1. */
     contextFill: Map<TabKey, number>;
     /** What each tab's agent has changed in its working tree; null outside git. */
     changes: Record<TabKey, GitChanges | null>;
+    /** The branch of each tab that runs in a git worktree. */
+    worktrees: Map<TabKey, string>;
     /** Tabs whose session the rename model is naming now. */
     naming: Set<TabKey>;
     /** Asks first when something is still running in the tab. */
@@ -41,12 +46,11 @@
   const ui = $derived(appState.settings?.ui);
   const idleColor = (t: (typeof shown)[number]) => (ui?.idleWarn && idleTooLong(t, now, ui.idleWarnMinutes) ? ui.idleWarnColor || 'var(--warn)' : null);
 
-  const projectName = (key: string | null) => (key ? appState.index.projects.find((p) => p.key === key)?.name ?? '' : '');
-
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const hits = q ? tabs.filter((t) => `${t.title} ${projectName(t.projectKey)}`.toLowerCase().includes(q)) : tabs;
-    return triageOrder(hits.map((t) => ({ ...t, mark: tabMark(t), group: triageGroup(tabMark(t), t.done, t.shelf) })));
+    const rows = triageOrder(hits.map((t) => ({ ...t, mark: tabMark(t), group: triageGroup(tabMark(t), t.done, t.shelf) })));
+    return ui?.openGroup === 'project' ? groupByProject(rows, (t) => projectName(t.projectKey)) : rows;
   });
   /** The Snoozed and Archived sections fold; a filter shows what is in them. */
   let folded = $state<Record<string, boolean>>({ Archived: true });
@@ -121,13 +125,14 @@
     onclick={(e) => pick(e, tab.key)}
     onmousedown={(e) => { if (e.button === 1) e.preventDefault(); }}
     onauxclick={(e) => { if (e.button === 1) onClose(tab.key); }}
-    title={[`${tab.title} · ${s}`, changes[tab.key] && changesText(changes[tab.key]!), '(Ctrl+click to pick for broadcast, middle-click to close)'].filter(Boolean).join('\n')}
+    title={[`${tab.title} · ${s}`, about.by[sessions.get(tab.key) ?? '']?.text, changes[tab.key] && changesText(changes[tab.key]!), '(Ctrl+click to pick for broadcast, middle-click to close)'].filter(Boolean).join('\n')}
   >
     <StatusDot mark={tab.mark} title={s} />
     <span class="icon">{#if tab.provider}<ProviderIcon provider={tab.provider} />{:else}<Icon name="terminal" size={12} />{/if}</span>
     <span class="title"><Highlight text={tab.title} {query} /></span>
     <span class="meta">
-      {#if show.project && projectName(tab.projectKey)}<span class="project"><Highlight text={projectName(tab.projectKey)} {query} /></span>{/if}
+      {#if show.project && ui?.openGroup !== 'project' && projectName(tab.projectKey)}<span class="project"><Highlight text={projectName(tab.projectKey)} {query} /></span>{/if}
+      {#if worktrees.get(tab.key)}<span class="project" title="In a git worktree on {worktrees.get(tab.key)}">{worktrees.get(tab.key)}</span>{/if}
       {#if tab.snoozedUntil && !naming.has(tab.key)}<time>until {untilText(tab.snoozedUntil, now)}</time>{:else if show.state || naming.has(tab.key)}<time style:color={idleColor(tab)}>{naming.has(tab.key) ? 'Naming…' : `${stateWord(tab.mark, tab.agents)} ${relativeTime(tab.since, now)}`}</time>{/if}
       {#if show.context && fill !== undefined}<span class="ctx" class:full={fill >= 0.8} title="Context window {Math.round(fill * 100)}% full">{Math.round(fill * 100)}%</span>{/if}
     </span>

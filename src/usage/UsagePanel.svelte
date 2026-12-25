@@ -120,7 +120,7 @@
   function projectOf(key: string, path: string | null): { key: string; name: string } {
     if (!key) return { key: '', name: 'Unknown directory' };
     const projects = appState.index.projects;
-    const owner = owningProject(key, projects.map((p) => p.key));
+    const owner = owningProject(appState.index.worktrees?.[key] ?? key, projects.map((p) => p.key));
     const p = owner ? projects.find((x) => x.key === owner) : undefined;
     if (p) return { key: p.key, name: p.name };
     return { key, name: path?.split(/[\\/]/).filter(Boolean).pop() ?? key };
