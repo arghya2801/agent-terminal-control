@@ -22,9 +22,13 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - HTML pages, images and CSV files open in a pane beside the chat, from a link, a Write or Edit line, or an html, csv or svg code block. A page takes its styles, scripts and images from its own folder, and the pane follows the file as it changes. (#331, #336)
 
 ### Changed
+- How full the context is shows as a ring in the message box, not as a menu. Hover it for the numbers.
 - The theme editor starts from any theme with eight named colours and a preview. The full lists are folded below. It always saves a copy and never over another theme. (#354)
 - Send now moves Claude's running command or subagent to the background after two seconds, so it reads the message soon. (#411)
 - The Claude and Codex logos are in their own colours. (#424)
+
+### Removed
+- Base tokens in the message box, and the two settings for them. The number is in the context details, as First request.
 
 ### Fixed
 - A Codex subagent's permission request shows as a card in the chat. ATC used to refuse it without asking. (#423)

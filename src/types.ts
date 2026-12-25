@@ -296,8 +296,6 @@ export interface CostSettings {
   compactAbove: number;
   /** Subagents' model: 'inherit' or an alias. */
   subagentModel: string;
-  showBaseline: boolean;
-  baselineAbove: number;
 }
 
 

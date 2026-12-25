@@ -101,7 +101,6 @@
     return idle >= (ttl * 5) / 6 && idle < ttl ? Math.ceil((ttl - idle) / 60_000) : null;
   });
   let compactDismissed = $state(0);
-  const baselineHigh = $derived(!!ctx?.first && !!costs?.baselineAbove && ctx.first > costs.baselineAbove);
   function pick(value: string) {
     const at = value.indexOf(':');
     const [p, id] = [value.slice(0, at) as AgentProvider, value.slice(at + 1)];
@@ -702,11 +701,15 @@
           </ChipMenu>
         {/if}
         {#if ctx}
-          <ChipMenu title="Context usage" sections={[]} value="" onPick={() => {}} footer={contextPanel} width={220}>
-            {#snippet label()}<span class="ctx" class:high={ctx.used / ctx.window >= 0.8}>{Math.round((ctx.used / ctx.window) * 100)}%</span>{/snippet}
-          </ChipMenu>
+          {@const fill = ctx.used / ctx.window}
+          <span class="ctx" class:high={fill >= 0.8}>
+            <!-- Focusable for the keyboard; a click leaves the cursor in the message box. -->
+            <button onmousedown={(e) => e.preventDefault()} aria-label="Context {Math.round(fill * 100)}% full" aria-describedby="{tabKey}-context">
+              <span class="ring" style:--fill="{Math.min(100, fill * 100)}%"></span>{Math.round(fill * 100)}%
+            </button>
+            <div class="ctx-panel" id="{tabKey}-context" role="tooltip">{@render contextPanel()}</div>
+          </span>
         {/if}
-        {#if costs?.showBaseline && ctx?.first}<span class="base" class:high={baselineHigh} title="Tokens sent on this session's first request: system prompt, CLAUDE.md, skills and MCP tools{baselineHigh ? '. Above ' + formatTokens(costs.baselineAbove) + ': trim skills, MCP servers or CLAUDE.md to cut the costs of every turn' : ''}">Base {formatTokens(ctx.first)}</span>{/if}
         {#if status}<span class="status" class:waiting={!!request}>{status}</span>{/if}
         <button class="tbtn txt" onclick={() => send(tabKey, '/compact')} disabled={!s || s.exited || s.working} title="Summarize the conversation so far to free up context (/compact)">Compact</button>
         <button class="tbtn" class:on={hideTools} onclick={toggleTools} aria-pressed={hideTools} title={hideTools ? 'Show tool calls' : 'Hide tool calls'} aria-label="Hide tool calls"><Icon name="tool" size={14} /></button>
@@ -1485,18 +1488,57 @@
     background: var(--warn);
   }
   .ctx {
+    position: relative;
     font-variant-numeric: tabular-nums;
   }
-  .ctx.high {
+  .ctx button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 4px;
+    border: none;
+    border-radius: calc(6px * var(--radius-scale, 1));
+    background: none;
+    color: var(--fg-dim);
+    font: inherit;
+    font-size: calc(12px * var(--chat-scale, 1));
+    cursor: default;
+  }
+  .ctx button:focus-visible {
+    outline: 1px solid var(--accent);
+  }
+  .ctx.high button {
     color: var(--warn);
   }
-  .base {
-    margin-left: 4px;
-    font-size: calc(11px * var(--chat-scale, 1));
-    color: var(--fg-faint);
+  .ring {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: conic-gradient(var(--accent) var(--fill), var(--border) 0);
+    mask: radial-gradient(circle closest-side, transparent 4px, #000 4.5px);
   }
-  .base.high {
-    color: var(--warn);
+  .ctx.high .ring {
+    background: conic-gradient(var(--warn) var(--fill), var(--border) 0);
+  }
+  .ctx-panel {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    z-index: 3;
+    width: 220px;
+    padding: 11px 12px 7px;
+    border: 1px solid var(--border);
+    border-radius: calc(10px * var(--radius-scale, 1));
+    background: var(--bg-chrome);
+    box-shadow: var(--shadow-pop);
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity var(--fast) var(--ease-out);
+  }
+  .ctx:hover .ctx-panel,
+  .ctx:focus-within .ctx-panel {
+    visibility: visible;
+    opacity: 1;
   }
   .status.working {
     color: var(--fg-dim);
