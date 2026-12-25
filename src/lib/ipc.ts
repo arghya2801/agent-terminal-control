@@ -76,7 +76,7 @@ export function openInExplorer(path: string): Promise<void> { return App.OpenInE
 
 export function configFiles(project: string): Promise<ConfigFile[]> { return App.ConfigFiles(project); }
 
-export function createConfigFile(path: string): Promise<void> { return App.CreateConfigFile(path); }
+export function createConfigFile(path: string, project = ''): Promise<void> { return App.CreateConfigFile(project, path); }
 
 export function readTextFile(path: string): Promise<string> { return App.ReadTextFile(path); }
 

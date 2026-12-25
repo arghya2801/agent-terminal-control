@@ -17,8 +17,11 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Sessions run in a git worktree are listed under their repo, and stay there after the worktree is deleted. Pin a worktree to keep it a project of its own. The Open view shows the branch of a tab in a worktree, and Usage counts its spend under the repo. (#421)
 - Group the Open view by project instead of by state, in Settings > Sidebar. (#344)
 - Hover a thread to read what it has been about. The model that suggests names writes this for open threads every 3 hours, if they did anything. Settings > Agents turns it off. (#353)
+- Settings > Claude has fields for the common options of Claude Code's own settings file: model and context window, effort, permission mode, auto-compact, memory and more. (#359)
+- Right-click a project, or a tab in the Open view, and pick Instructions and memory to edit its CLAUDE.md, AGENTS.md, rules, Claude's memory of it and its settings. (#388)
 
 ### Changed
+- The theme editor starts from any theme with eight named colours and a preview. The full lists are folded below. It always saves a copy and never over another theme. (#354)
 - Send now moves Claude's running command or subagent to the background after two seconds, so it reads the message soon. (#411)
 - The Claude and Codex logos are in their own colours. (#424)
 

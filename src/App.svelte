@@ -11,6 +11,7 @@
   import ProviderIcon from './lib/ProviderIcon.svelte';
   import StatusDot from './lib/StatusDot.svelte';
   import DebugOverlay from './debug/DebugOverlay.svelte';
+  import ProjectFiles from './sidebar/ProjectFiles.svelte';
   import Sidebar from './sidebar/Sidebar.svelte';
   import FindBar from './terminal/FindBar.svelte';
   import SettingsPanel from './settings/SettingsPanel.svelte';
@@ -364,10 +365,16 @@
   }
   let showDebug = $state(false);
   let showFind = $state(false);
-  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup';
+  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup' | 'files';
   let page = $state<PageName | null>(null);
   /** Settings, setup and shortcuts open over the whole app, which waits behind them. */
-  const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup');
+  const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup' || page === 'files');
+  /** Whose instructions and memory the `files` page shows. */
+  let filesOf = $state<{ path: string; name: string } | null>(null);
+  function openFiles(path: string, name: string) {
+    filesOf = { path, name };
+    page = 'files';
+  }
   let renamingTab = $state<TabKey | null>(null);
   /** A busy tab waiting on the close confirmation. */
   let closing = $state<{ key: TabKey; title: string; what: string } | null>(null);
@@ -905,6 +912,7 @@
     const pages: Command[] = [
       { id: 'g:usage', label: 'Usage and spend', icon: 'usage', chord: chordFor('openUsage'), run: openUsage },
       { id: 'g:settings', label: 'Settings', icon: 'settings', chord: chordFor('openSettings'), run: () => (page = 'settings') },
+      ...(activeProject()?.path ? [{ id: 'g:files', label: `Instructions and memory of ${activeProject()!.name}`, icon: 'pencil' as const, run: () => openFiles(activeProject()!.path!, activeProject()!.name) }] : []),
       { id: 'g:shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', chord: chordFor('showShortcuts'), run: () => (page = 'shortcuts') },
     ];
     // The pages are listed above, so their actions are not listed twice.
@@ -1374,6 +1382,7 @@
         sessions={tabToSession}
         onCopySession={copySessionId}
         onNameSessions={nameSessionsAndTabs}
+        onProjectFiles={openFiles}
         onFreshFrom={freshFrom}
         onNameTabs={nameTabs}
         {namingTabs}
@@ -1549,6 +1558,8 @@
     <SetupPanel onClose={() => (page = null)} onSettings={() => (page = 'settings')} />
   {:else if page === 'shortcuts'}
     <ShortcutsPanel onClose={() => (page = null)} />
+  {:else if page === 'files' && filesOf}
+    <ProjectFiles {...filesOf} onClose={() => (page = null)} />
   {/if}
 </div>
 <Tooltip />

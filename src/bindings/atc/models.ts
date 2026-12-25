@@ -54,7 +54,12 @@ export class ConfigFile {
     "label": string;
     "path": string;
     "exists": boolean;
+
+    /**
+     * Global: offered even when missing, with Create.
+     */
     "global": boolean;
+    "project": boolean;
 
     /** Creates a new ConfigFile instance. */
     constructor($$source: Partial<ConfigFile> = {}) {
@@ -69,6 +74,9 @@ export class ConfigFile {
         }
         if (!("global" in $$source)) {
             this["global"] = false;
+        }
+        if (!("project" in $$source)) {
+            this["project"] = false;
         }
 
         Object.assign(this, $$source);

@@ -303,7 +303,9 @@ export interface ConfigFile {
   label: string;
   path: string;
   exists: boolean;
+  /** Offered even when missing. */
   global: boolean;
+  project: boolean;
 }
 
 export interface TerminalSettings {
