@@ -305,7 +305,8 @@ tab entered its mark. A queued message waits through `blocked`, so it never answ
 prompt.
 
 The Open view sorts with `triageOrder`. Asking (blocked) comes first, then Waiting on
-you (attention, interrupted and idle), whichever started waiting most recently first. Working,
+you (attention, interrupted and idle), whichever started waiting most recently first. Waiting on
+agents (`agents`: its own turn is over and its subagents still run), working,
 open and exited follow, each longest in its state first, and tabs marked done sit
 between shells and exited. Snoozed and archived threads (`shelf`) come last in sections that fold.
 Both are kept by session in settings, `projects.snoozed` and `projects.archived`; `App.svelte`

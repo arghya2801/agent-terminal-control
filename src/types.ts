@@ -60,6 +60,8 @@ export interface SessionMeta {
   createdAtMs?: number | null;
   activity?: 'working' | 'idle' | 'interrupted' | null;
   activitySequence?: number;
+  /** Codex agents it spawned that are in a turn. */
+  agents?: number;
   id: string;
   file: string;
   /** Authoritative cwd from the transcript. Null when the head budget found none. */
@@ -103,6 +105,8 @@ export interface TabSummary {
   cwd: string | null;
   /** Claude's or Codex's state; null for a plain shell. */
   activity: 'working' | 'idle' | 'interrupted' | null;
+  /** While working: how many of its own agents it waits for, its own turn over. */
+  agents: number;
   /** An agent tab showing the CLI's own TUI rather than the chat. */
   terminal: boolean;
   projectKey: string | null;

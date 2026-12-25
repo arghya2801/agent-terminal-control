@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { idleTooLong, nextWaiting, triageGroup, triageOrder } from './triage';
+import { idleTooLong, nextWaiting, stateWord, triageGroup, triageOrder } from './triage';
 
 const tab = (key: string, mark: Parameters<typeof triageOrder>[0][0]['mark'], since: number) => ({ key, mark, since });
 
@@ -40,6 +40,17 @@ describe('nextWaiting', () => {
     expect(nextWaiting(tabs, 'a')?.key).toBe('i');
     expect(nextWaiting([tab('new', 'idle', 9), tab('old', 'attention', 3)], null)?.key).toBe('old');
     expect(nextWaiting([tab('w', 'working', 0)], null)).toBeNull();
+  });
+});
+
+describe('an agent waiting on its own agents', () => {
+  it('sits between waiting on you and working, and waits on nobody', () => {
+    const tabs = [tab('w', 'working', 0), tab('g', 'agents', 0), tab('i', 'idle', 5)];
+    expect(triageOrder(tabs).map((t) => t.key)).toEqual(['i', 'g', 'w']);
+    expect(nextWaiting(tabs, 'i')).toBeNull();
+    expect(idleTooLong(tabs[1], 60 * 60_000, 60)).toBe(false);
+    expect(triageGroup('agents')).toBe('Waiting on agents');
+    expect([stateWord('agents', 1), stateWord('agents', 2)]).toEqual(['1 agent', '2 agents']);
   });
 });
 

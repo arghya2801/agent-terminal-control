@@ -227,6 +227,13 @@ func (r *codexReader) update(path string, st os.FileInfo) {
 			r.Archived = Bool(p["archived"])
 			r.Meta = baseSession(path, "codex", id, st)
 			r.Meta["cwd"] = Nullable(Str(p["cwd"]))
+			if r.Child {
+				parent := Str(p["parent_thread_id"])
+				if parent == "" {
+					parent = Str(Obj(Obj(Obj(p["source"])["subagent"])["thread_spawn"])["parent_thread_id"])
+				}
+				r.Meta["parent"] = parent
+			}
 			branch := Str(Obj(p["git"])["branch"])
 			if branch == "" {
 				branch = Str(p["git_branch"])
@@ -363,6 +370,7 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 		}
 	})
 	sessions := []Object{}
+	agents := map[string]int{}
 	seen := map[string]bool{}
 	for provider, files := range map[string][]string{"claude": ClaudeFiles(c), "codex": Files(filepath.Join(x, "sessions"), true)} {
 		for _, path := range files {
@@ -413,6 +421,10 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 			if entry.Codex != nil {
 				meta = entry.Codex.Meta
 			}
+			// An agent killed mid-turn never records its end, so one silent for an hour is over.
+			if meta != nil && entry.Codex != nil && entry.Codex.Child && meta["activity"] == "working" && time.Since(st.ModTime()) < time.Hour {
+				agents[Str(meta["parent"])]++
+			}
 			if meta == nil || entry.Codex != nil && (entry.Codex.Child || entry.Codex.Archived) {
 				continue
 			}
@@ -443,6 +455,9 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 		k := Str(s["provider"]) + ":" + Str(s["id"])
 		if !ids[k] {
 			ids[k] = true
+			if n := agents[Str(s["id"])]; n > 0 && s["provider"] == "codex" {
+				s["agents"] = n
+			}
 			unique = append(unique, s)
 		}
 	}

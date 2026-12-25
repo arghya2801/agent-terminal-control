@@ -448,6 +448,7 @@
       queued: t.queued,
       cwd: t.cwd,
       activity: t.activity,
+      agents: t.agents,
       projectKey: t.projectKey,
       since: t.markSince,
       terminal: !!t.provider && !!t.term,
@@ -468,7 +469,7 @@
       boundSession: t.boundSession,
       existingSessions: t.existingSessions,
       startedAt: t.startedAt,
-      activity: t.asking ? 'blocked' : t.attention ? 'attention' : (t.activity ?? 'open'),
+      activity: tabMark({ ...t, exited: false }) as SessionMark,
       exited: t.exited,
     }));
     saveTabs(all);
@@ -734,7 +735,7 @@
     })),
   );
   const shownState = $derived.by(() => {
-    const state = shown ? stateWord(tabMark(shown)) : '';
+    const state = shown ? stateWord(tabMark(shown), shown.agents) : '';
     return state && `${state} ${relativeTime(shown!.since, now)}`;
   });
 

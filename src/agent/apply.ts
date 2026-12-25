@@ -37,8 +37,9 @@ export function emptyState(): AgentState {
   return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, limit: null, resumeAt: null, suggestion: null, files: [] };
 }
 
-/** Working, or waiting for its own background subagents, which start the next turn (#351). */
-export const busy = (s: Pick<AgentState, 'working' | 'background'>) => s.working || s.background.some((b) => b.kind === 'local_agent');
+/** Its own background agents, which it waits for once its turn is over (#351, #423): `local_agent`,
+ *  `local_workflow` or a teammate. Not a command, so a dev server keeps no tab busy. */
+export const agentsOf = (s: Pick<AgentState, 'background'>) => s.background.filter((b) => /agent|workflow|teammate/.test(b.kind)).length;
 
 let notices = 0;
 /** A notice, unless it repeats the last one: a failed start reports itself as a result,

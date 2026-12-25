@@ -128,7 +128,7 @@
     <span class="title"><Highlight text={tab.title} {query} /></span>
     <span class="meta">
       {#if show.project && projectName(tab.projectKey)}<span class="project"><Highlight text={projectName(tab.projectKey)} {query} /></span>{/if}
-      {#if tab.snoozedUntil && !naming.has(tab.key)}<time>until {untilText(tab.snoozedUntil, now)}</time>{:else if show.state || naming.has(tab.key)}<time style:color={idleColor(tab)}>{naming.has(tab.key) ? 'Naming…' : `${stateWord(tab.mark)} ${relativeTime(tab.since, now)}`}</time>{/if}
+      {#if tab.snoozedUntil && !naming.has(tab.key)}<time>until {untilText(tab.snoozedUntil, now)}</time>{:else if show.state || naming.has(tab.key)}<time style:color={idleColor(tab)}>{naming.has(tab.key) ? 'Naming…' : `${stateWord(tab.mark, tab.agents)} ${relativeTime(tab.since, now)}`}</time>{/if}
       {#if show.context && fill !== undefined}<span class="ctx" class:full={fill >= 0.8} title="Context window {Math.round(fill * 100)}% full">{Math.round(fill * 100)}%</span>{/if}
     </span>
     {#if !wait && graph}<svg class="spark" viewBox="0 0 60 10" preserveAspectRatio="none" aria-hidden="true"><path d={sparkPath((void now, outputHistory(tab.key)))} /></svg>{/if}

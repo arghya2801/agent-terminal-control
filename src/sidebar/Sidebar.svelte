@@ -156,7 +156,7 @@
   }
 
   const view = $derived(sidebarView());
-  const working = $derived(tabs.filter((t) => tabMark(t) === 'working').length);
+  const working = $derived(tabs.filter((t) => tabMark(t) === 'working' || tabMark(t) === 'agents').length);
   const asking = $derived(tabs.filter((t) => tabMark(t) === 'blocked' && !t.shelf).length);
   const waiting = $derived(tabs.filter((t) => tabMark(t) === 'attention' && !t.shelf).length);
   const scratchSessions = $derived(

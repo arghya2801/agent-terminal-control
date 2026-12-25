@@ -41,6 +41,10 @@
     background: var(--warn);
     animation: pulse 1.2s ease-in-out infinite;
   }
+  /* Working, but not itself: the same colour, hollow and still. */
+  .agents {
+    box-shadow: inset 0 0 0 1.5px var(--warn);
+  }
   @keyframes pulse {
     50% {
       opacity: 0.35;

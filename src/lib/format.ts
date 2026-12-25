@@ -54,13 +54,14 @@ export function usableTitle(title: string): string | null {
 export type Activity = 'working' | 'idle' | 'interrupted';
 
 /** A live tab's state: what the agent is doing, or just "open" before it says. */
-export type SessionMark = Activity | 'open' | 'attention' | 'blocked';
+export type SessionMark = Activity | 'open' | 'attention' | 'blocked' | 'agents';
 export type TabMark = SessionMark | 'exited';
 
 /** One rule for every place a tab's state shows, so they never disagree (#148). */
 export function markTitle(mark: TabMark, agent: string): string {
   return {
     working: `${agent} is working`,
+    agents: `${agent} is waiting for its own agents`,
     idle: `${agent} is waiting for you`,
     interrupted: `${agent} was interrupted`,
     blocked: `${agent} is asking: a question or permission waits for your answer`,
@@ -84,11 +85,27 @@ export function changesText(c: { files: number; insertions: number; deletions: n
   ].filter(Boolean).join(', ') || 'No changes';
 }
 
-export function tabMark(t: { exited: boolean; attention: boolean; asking?: boolean; activity: Activity | null }): TabMark {
-  return t.exited ? 'exited' : t.asking ? 'blocked' : t.attention ? 'attention' : (t.activity ?? 'open');
+/** `agents`: how many of its own agents a working one only waits for (#423). */
+export function tabMark(t: { exited: boolean; attention: boolean; asking?: boolean; activity: Activity | null; agents?: number }): TabMark {
+  return t.exited ? 'exited' : t.asking ? 'blocked' : t.attention ? 'attention' : t.activity === 'working' && t.agents ? 'agents' : (t.activity ?? 'open');
 }
 
 const isRule = (line: string) => /^\s*─+\s*$|^\s*─{3,}/.test(line);
+
+/** The background agents Claude's TUI says it waits for once its own turn is over: its last line
+ *  above the input box, since older ones stay on screen. */
+export function waitingAgents(screen: string): number {
+  const lines = screen.split('\n');
+  const box = lines.flatMap((l, i) => (isRule(l) ? [i] : [])).at(-2) ?? lines.length;
+  const last = lines.slice(0, box).findLast((l) => /^\S/.test(l)) ?? '';
+  return Number(/waiting for (\d+) background agents? to finish/i.exec(last)?.[1] ?? 0);
+}
+
+/** Whether Codex's TUI lists an agent as started and not yet as done. */
+export function codexAgentsRun(screen: string): boolean {
+  const last = new Map([...screen.matchAll(/^• (Started|Completed|Interrupted) `([^`]+)`/gm)].map((m) => [m[2], m[1]]));
+  return [...last.values()].includes('Started');
+}
 
 /**
  * Whether an agent's TUI shows a permission prompt or a question, from the bottom of its

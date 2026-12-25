@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { clip, emit, firstLine, log, textOf } from './events.ts';
-import type { AgentEvent, AgentRequest, Answer, ChatItem, Image, Model, Tokens } from './protocol.ts';
+import type { AgentEvent, AgentRequest, Answer, BackgroundTask, ChatItem, Image, Model, Tokens } from './protocol.ts';
 
 type Out = (ev: AgentEvent) => void;
 type Obj = Record<string, any>;
@@ -210,6 +210,11 @@ class Server {
     return thread ? this.threads.get(thread) : this.sessions.size === 1 ? [...this.sessions][0] : undefined;
   }
 
+  /** The tab of a thread that is not its own: an agent its thread spawned. */
+  private parent(): Codex | undefined {
+    return this.key ? undefined : [...this.sessions][0];
+  }
+
   private receive(m: Obj) {
     if (m.id !== undefined && m.method === undefined) {
       const c = this.calls.get(m.id);
@@ -217,10 +222,14 @@ class Server {
       if (m.error) c?.reject(new Error(m.error.message ?? JSON.stringify(m.error)));
       else c?.resolve(m.result);
     } else if (m.id !== undefined) {
-      const s = this.route(m.params ?? {});
+      const s = this.route(m.params ?? {}) ?? this.parent();
       if (s) s.request(m.id, m.method, m.params ?? {});
       else this.write({ id: m.id, error: { code: -32601, message: 'No ATC tab holds this thread' } });
-    } else this.route(m.params ?? {})?.notify(m.method, m.params ?? {});
+    } else {
+      const s = this.route(m.params ?? {});
+      if (s) s.notify(m.method, m.params ?? {});
+      else this.parent()?.child(m.method, m.params ?? {});
+    }
   }
 
   /** A dead reader fails its pending calls, which stops only the tabs still starting; the
@@ -268,6 +277,9 @@ export class Codex {
   private freed?: Promise<void>;
   private listed: Obj[] = [];
   private requests = new Map<string, { rpc: number | string; method: string; params: Obj }>();
+  /** The agents this thread spawned that are in a turn, by their threads, and what each is called. */
+  private agents = new Map<string, BackgroundTask & { turn: string }>();
+  private names = new Map<string, string>();
   private n = 0;
   private thread = '';
   private turn = '';
@@ -397,7 +409,7 @@ export class Codex {
 
   /** Stop this tab's own app-server; the next message starts another (#422). */
   sleep() {
-    if (!this.server || !this.turns.length || this.turn || this.requests.size || this.closing) return;
+    if (!this.server || !this.turns.length || this.turn || this.requests.size || this.agents.size || this.closing) return;
     this.freed = this.server.release(this);
     this.server = this.waking = this.starting = undefined;
     this.live({ t: 'dormant' });
@@ -408,6 +420,30 @@ export class Codex {
     const r = await this.call('account/rateLimits/read').catch(() => null);
     const full = [r?.rateLimits?.primary, r?.rateLimits?.secondary].filter((w: Obj | null) => w && w.usedPercent >= 100 && w.resetsAt) as Obj[];
     this.live({ t: 'limited', resetsAt: full.length ? Math.max(...full.map((w) => w.resetsAt)) * 1000 : undefined });
+  }
+
+  /** An event of a thread this one spawned. They run on after its turn (#423). */
+  child(method: string, p: Obj) {
+    if (method === 'turn/started') this.agents.set(p.threadId, { id: p.threadId, kind: 'local_agent', description: this.names.get(p.threadId) ?? 'Subagent', since: Date.now(), turn: p.turn.id });
+    else if (method === 'turn/completed') {
+      this.agents.delete(p.threadId);
+      this.drop(p.threadId);
+    } else if (method === 'serverRequest/resolved') return this.notify(method, p);
+    else return;
+    this.live({ t: 'background', tasks: [...this.agents.values()] });
+  }
+
+  /** Codex drops a turn's open approvals with it. */
+  private drop(thread: string) {
+    for (const [id, r] of this.requests) if ((r.params.threadId ?? this.thread) === thread) {
+      this.requests.delete(id);
+      this.live({ t: 'resolved', id });
+    }
+  }
+
+  stopTask(thread: string) {
+    const turn = this.agents.get(thread)?.turn;
+    if (turn) void this.call('turn/interrupt', { threadId: thread, turnId: turn }).catch((e) => this.live({ t: 'error', message: `Can't stop the agent: ${e?.message ?? e}` }));
   }
 
   notify(method: string, p: Obj) {
@@ -424,9 +460,7 @@ export class Codex {
         this.stop = false;
         this.echoes = [];
         for (const go of this.idle.splice(0)) go();
-        // Codex drops a turn's open approvals with it.
-        for (const id of this.requests.keys()) this.live({ t: 'resolved', id });
-        this.requests.clear();
+        this.drop(this.thread);
         this.live({ t: 'working', on: false });
         if (p.turn.status === 'interrupted') this.live({ t: 'item', item: { id: `int:${p.turn.id}`, kind: 'notice', text: 'Interrupted' } });
         if (p.turn.status === 'failed') this.live({ t: 'item', item: { id: `err:${p.turn.id}`, kind: 'notice', text: p.turn.error?.message ?? 'The turn failed' } });
@@ -442,6 +476,7 @@ export class Codex {
       }
       case 'item/started':
       case 'item/completed': {
+        if (p.item?.type === 'subAgentActivity') return void this.names.set(p.item.agentThreadId, String(p.item.agentPath).split('/').at(-1) || 'Subagent');
         const item = itemOf(p.item);
         // The page sent this message's images and still holds them; only their count comes back.
         const { images, ...rest } = item ?? {};

@@ -13,10 +13,14 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - When the plan limit stops a chat, resume it when the limit resets: from the note above the message box, or always, with Settings > General > Resume at limit reset. (#410)
 - Windows stays awake while an agent works. Settings > General turns it off. (#412)
 - A chat's agent stops after 10 idle minutes to free its memory, and starts again with your next message. It keeps running while it has background work or a server. Settings > General changes the time. (#422)
+- The Open view lists an agent that only waits for its own subagents under Waiting on agents, with how many are left. It says it finished once, after the last one. This covers Codex chats too, which also show their subagents above the message box. (#423)
 
 ### Changed
 - Send now moves Claude's running command or subagent to the background after two seconds, so it reads the message soon. (#411)
 - The Claude and Codex logos are in their own colours. (#424)
+
+### Fixed
+- A Codex subagent's permission request shows as a card in the chat. ATC used to refuse it without asking. (#423)
 
 ## [0.8.4] - 2026-12-25
 
