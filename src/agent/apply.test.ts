@@ -31,6 +31,15 @@ describe('apply', () => {
     apply(s, { t: 'background', tasks: [] });
     expect(busy(s)).toBe(false);
   });
+  it('keeps a suggestion until the next turn, and drops one that arrives late', () => {
+    const s = emptyState();
+    apply(s, { t: 'suggestion', text: 'run the tests' });
+    expect(s.suggestion).toBe('run the tests');
+    apply(s, { t: 'working', on: true });
+    expect(s.suggestion).toBe(null);
+    apply(s, { t: 'suggestion', text: 'late' });
+    expect(s.suggestion).toBe(null);
+  });
   it('builds history in one assignment that matches applying it event by event', () => {
     const oneByOne = emptyState();
     for (const ev of turn) apply(oneByOne, ev, 0);

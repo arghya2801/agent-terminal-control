@@ -45,7 +45,8 @@ func (a *App) AgentOpen(provider, cwd, session string, chat bool, model, effort,
 		return "", e
 	}
 	op["op"], op["resume"], op["model"], op["effort"] = "open", session, model, effort
-	op["subagents"] = core.Obj(a.getSettings()["agent"])["showSubagents"] != false
+	agent := core.Obj(a.getSettings()["agent"])
+	op["subagents"], op["suggestions"] = agent["showSubagents"] != false, agent["suggestions"] != false
 	return a.agents.send(a, op, channel)
 }
 

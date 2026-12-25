@@ -117,7 +117,13 @@ results from that move.
   the turn has run. Each turn ends with its duration and cost
 - Enter sends, Shift+Enter adds a line, Esc or Stop interrupts. A message sent while the
   agent works waits above the box and goes when the turn ends; Ctrl+X Ctrl+S or Send now
-  sends it at once, without stopping the turn
+  sends it at once, without stopping the turn. In Claude tabs a command or subagent still
+  running two seconds later moves to the background, so the message is read soon
+- Ctrl+S puts a half-written message aside, with its images. Ctrl+S in an empty box brings it
+  back, or lists them when there are several. Every chat shares them, and they survive a restart
+- Select text in a reply or a plan and press Cite to quote it in the message box
+- After a turn, the empty box suggests your next message to Claude: Tab uses it, Esc hides it
+  (Settings > General)
 - `/btw` asks Claude a side question without stopping it. The answer stays out of the
   conversation
 - Paste or drop images into the message box. Rewind from one of your messages takes the

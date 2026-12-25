@@ -154,6 +154,8 @@ export type AgentEvent =
   | { t: 'plan'; steps: Step[] }
   /** A /btw side question: asked, then answered or failed. Not part of the conversation. */
   | { t: 'btw'; question: string; answer?: string; error?: string }
+  /** What Claude expects you to say next, after a turn. */
+  | { t: 'suggestion'; text: string }
   /** Every live background task, replacing the last list. */
   | { t: 'background'; tasks: BackgroundTask[] }
   /** The project's files, relative, answering `files`. */
@@ -164,7 +166,7 @@ export type AgentEvent =
   | { t: 'exit'; message?: string };
 
 export type AgentOp =
-  | { op: 'open'; id: string; provider: Provider; cwd: string; resume?: string; exe: string; args: string[]; env?: Record<string, string>; model?: string; effort?: string; subagents?: boolean }
+  | { op: 'open'; id: string; provider: Provider; cwd: string; resume?: string; exe: string; args: string[]; env?: Record<string, string>; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean }
   | { op: 'catalog'; id: string; provider: Provider; cwd: string; exe: string; args: string[]; env?: Record<string, string> }
   | { op: 'effort'; id: string; effort: string | null }
   | { op: 'send'; id: string; text: string; images?: Image[]; priority?: 'next' }
