@@ -738,16 +738,6 @@
           </select>
           <span class="muted">Claude's subagents. Sets <code>CLAUDE_CODE_SUBAGENT_MODEL</code> from the next session; agents that name a model keep it</span>
         </div>
-        <label for="csb">Show baseline</label>
-        <label class="check">
-          <input id="csb" type="checkbox" bind:checked={draft.cost.showBaseline} />
-          <span class="muted">The first request's tokens (system prompt, CLAUDE.md, skills, MCP tools) in the chat toolbar</span>
-        </label>
-        <label for="cba">Flag baseline above</label>
-        <div class="check">
-          <input id="cba" type="number" min="0" step="5000" bind:value={draft.cost.baselineAbove} />
-          <span class="muted">tokens. 0 never flags</span>
-        </div>
       </div>
 
       <h2 id="s-config">Config</h2>
