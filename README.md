@@ -150,6 +150,9 @@ results from that move.
 - Filter: the search icon in the sidebar header, or start typing on a row. Matches
   project name, path, session name and branch. With three or more characters, an "In
   transcripts" section lists sessions whose prompts or replies mention it
+- HTML pages, images and CSV files open in a pane beside the chat, from a link, a Write or
+  Edit line, or a code block. The pane follows the file as an agent changes it. A page cannot
+  load anything from the web until you press Load them
 - Space on a session previews its last prompts and replies without resuming it
 - Git branch shown per session; optionally group sessions by branch, or group subfolders
   under the project containing them
@@ -356,6 +359,7 @@ Every field is optional; missing ones take their default.
   "ui": {
     "sidebarWidth": 260,
     "sidebarOpen": true,
+    "viewerWidth": 560,                 // the pane for pages, images and tables
     "sessionsPerProject": 15,           // before "show all"
     "zoom": 1.0,
     "theme": "ATC Dark",

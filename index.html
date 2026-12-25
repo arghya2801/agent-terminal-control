@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ATC</title>
+    <!-- Previews run as srcdoc frames, which this allows. It stops them from navigating: a GET to
+         /wails/runtime calls the app, whoever sends it. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
   </head>
   <body>
     <div id="app"></div>

@@ -40,9 +40,11 @@ window's dark mode directly (`w32.SetTheme`).
 `ReadTextFile` and `WriteTextFile` back the Edit file button on Edit and Write calls. Both
 take an absolute local path (no UNC) to an existing regular file, not a symlink, of at most
 2 MB; read needs valid UTF-8, write never creates a file and rewrites it in place so its
-mode and ACLs stay. The page re-reads before saving and refuses if the file changed. Preview
-runs the file in an iframe with `sandbox="allow-scripts"` (never `allow-same-origin`) and a
-CSP that blocks remote loads.
+mode and ACLs stay. The page re-reads before saving and refuses if the file changed. HTML
+pages, images and CSV files open in the viewer beside the chat (`Viewer.svelte`), which
+asks `ViewFile` every 2 s whether the file changed. A page is a sandboxed `srcdoc` frame
+(`src/lib/preview.ts`): Go puts what it loads from its own folder into it as data URLs, and
+its policy blocks the web until you press Load them.
 
 One copy runs per exe path (Wails' `SingleInstance`, keyed on a hash of the path), so
 `atc-dev` and the installed `atc.exe` run side by side. A second launch hands its arguments
@@ -64,6 +66,7 @@ failed spawn. The other events are `index://updated`, `settings://updated` and
 | `runtime.go` | What runs the sidecar: Bun on PATH, ATC's own pinned Bun (downloaded and checked), or Node |
 | `sidecar/` | Bun: `claude.ts` (Agent SDK), `codex.ts` (app-server), `protocol.ts` (the events) |
 | `limits.go` | Claude's plan-limit HTTP request and Codex's app-server limits |
+| `viewer.go` | Files for the viewer: images as data URLs, pages with their own folder's styles, scripts and images put in |
 | `sessions.go` | Session preview, transcript search and Rename with Haiku or Luna |
 | `accounts.go` | Claude accounts: DPAPI storage and the env each launch gets |
 | `updates.go` | The release check and Install: download, run the installer, quit |
@@ -443,6 +446,9 @@ Things that cost time once. Add to this list.
   folder. Delete the junction first.
 - A test that waits for a string and then counts it sees one, because the echoed command
   arrives first. Make the shell build the marker, as in `'E2E_' + 'ROUNDTRIP'`.
+- In the desktop build a plain GET to `/wails/runtime` calls a bound method, and Wails checks
+  no origin. A frame's own policy does not stop its scripts from navigating it there, so
+  `index.html` has `frame-src 'none'`. Keep it, and show pages only through `srcdoc`.
 - Git cannot store an empty directory; fixtures that need one carry a `.gitkeep`.
 
 ## Development

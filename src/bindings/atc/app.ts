@@ -428,6 +428,12 @@ export function Version(): $CancellablePromise<string> {
     return $Call.ByID(2431199839);
 }
 
+export function ViewFile(name: string, have: number): $CancellablePromise<$models.FileView> {
+    return $Call.ByID(1505665830, name, have).then(($result: any) => {
+        return $$createType15($result);
+    });
+}
+
 /**
  * WarmClaude sends Haiku a greeting so the 5-hour limit window starts (#310).
  */
@@ -455,3 +461,4 @@ const $$createType11 = $Create.Array($$createType10);
 const $$createType12 = $models.Turn.createFrom;
 const $$createType13 = $Create.Array($$createType12);
 const $$createType14 = $Create.Array($Create.Any);
+const $$createType15 = $models.FileView.createFrom;

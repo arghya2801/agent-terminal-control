@@ -147,6 +147,8 @@ export interface Settings {
   };
   ui: {
     sidebarWidth: number;
+    /** The pane that shows pages, images and tables beside the chat. */
+    viewerWidth: number;
     sidebarOpen: boolean;
     sessionsPerProject: number;
     zoom: number;

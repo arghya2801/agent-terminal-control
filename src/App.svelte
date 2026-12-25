@@ -12,6 +12,8 @@
   import StatusDot from './lib/StatusDot.svelte';
   import DebugOverlay from './debug/DebugOverlay.svelte';
   import ProjectFiles from './sidebar/ProjectFiles.svelte';
+  import Viewer from './lib/Viewer.svelte';
+  import { viewable, viewer } from './lib/viewed.svelte';
   import Sidebar from './sidebar/Sidebar.svelte';
   import FindBar from './terminal/FindBar.svelte';
   import SettingsPanel from './settings/SettingsPanel.svelte';
@@ -402,23 +404,36 @@
     void saveSettings({ ...appState.settings, ui: { ...appState.settings.ui, sidebarWidth: w } });
   }
 
+  let viewerDrag = $state<number | null>(null);
+  const viewerWidth = $derived(viewerDrag ?? appState.settings?.ui.viewerWidth ?? 560);
+  function startViewerResize(e: PointerEvent) {
+    const from = viewerWidth;
+    dragEdge(e, (dx) => (viewerDrag = Math.min(1600, Math.max(280, from - dx))), () => {
+      if (appState.settings && viewerDrag !== null) void saveSettings({ ...appState.settings, ui: { ...appState.settings.ui, viewerWidth: viewerDrag } });
+      viewerDrag = null;
+    });
+  }
+
   function startResize(e: PointerEvent) {
+    const from = width;
+    dragEdge(e, (dx) => (dragWidth = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, from + (right ? -dx : dx)))), () => {
+      if (dragWidth !== null) saveSidebarWidth(dragWidth);
+      dragWidth = null;
+    });
+  }
+
+  function dragEdge(e: PointerEvent, onMove: (dx: number) => void, onEnd: () => void) {
     if (e.button !== 0) return;
     e.preventDefault();
     const handle = e.currentTarget as HTMLElement;
     handle.setPointerCapture(e.pointerId);
     const startX = e.clientX;
-    const startWidth = width;
-    const move = (ev: PointerEvent) => {
-      const w = Math.round(startWidth + (right ? startX - ev.clientX : ev.clientX - startX) / pageZoom());
-      dragWidth = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w));
-    };
+    const move = (ev: PointerEvent) => onMove(Math.round((ev.clientX - startX) / pageZoom()));
     const end = () => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', end);
       handle.removeEventListener('pointercancel', end);
-      if (dragWidth !== null) saveSidebarWidth(dragWidth);
-      dragWidth = null;
+      onEnd();
     };
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', end);
@@ -670,10 +685,11 @@
       // Read now: a streaming reply can replace the anchor while the menu is open.
       const href = link.getAttribute('href')!;
       const path = link.dataset.path;
-      const open = () => (path ? openPath(path) : openLink(href)).catch((err) => (appState.error = String(err)));
+      const open = () => openLink(path ?? href).catch((err) => (appState.error = String(err)));
       const copy = () => navigator.clipboard.writeText(path ?? href).catch(() => (appState.error = 'Could not copy to the clipboard'));
       const items: MenuItem[] = [
         { label: 'Open', run: () => void open() },
+        ...(path && viewable(path) ? [{ label: 'Open in its own app', run: () => void openPath(path).catch((err) => (appState.error = String(err))) }] : []),
         { label: 'Copy link', icon: 'copy', run: () => void copy() },
       ];
       if (field) items.push(...editItems(field).map((item, i) => (i ? item : { ...item, sep: true })));
@@ -1291,6 +1307,8 @@
   // refit's own debounce leaves the terminal clipped at its old width, then jumping.
   $effect(() => {
     void width;
+    void viewerWidth;
+    void viewer.shown;
     refit();
   });
 
@@ -1337,7 +1355,7 @@
   <button class="bar-btn more" onclick={moreMenu} title="Usage, settings and shortcuts" aria-label="More"><Icon name="more" /></button>
 {/snippet}
 
-<div class="app" style="--panel: {open ? width : 0}px">
+<div class="app" style="--panel: {open ? width : 0}px; --viewer: {viewer.shown ? `min(${viewerWidth}px, calc(100vw - ${(open ? width : 0) + 300}px))` : '0px'}">
 
   <aside class="panel" inert={popup}>
     {#if open}
@@ -1551,6 +1569,13 @@
     </div>
   </section>
 
+  {#if viewer.shown}
+    <aside class="viewer" aria-label="Viewer" inert={popup}>
+      <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the viewer" title="Drag to resize" onpointerdown={startViewerResize}></div>
+      <Viewer shown={viewer.shown} />
+    </aside>
+  {/if}
+
   <!-- Popups, outside everything they make inert. -->
   {#if page === 'settings'}
     <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} project={activeProject()?.path ?? ''} />
@@ -1568,7 +1593,7 @@
   .app {
     display: grid;
     height: 100%;
-    grid-template-columns: var(--panel) 1fr;
+    grid-template-columns: var(--panel) minmax(0, 1fr) var(--viewer);
   }
   /* The drawer is not clipped to its column: sliding out, it overlays the terminal that
      has already taken the column back, and leaves by the window's edge. */
@@ -1576,7 +1601,7 @@
     position: relative;
   }
   :global([data-sidebar-right]) .app {
-    grid-template-columns: 1fr var(--panel);
+    grid-template-columns: minmax(0, 1fr) var(--viewer) var(--panel);
   }
   :global([data-sidebar-right]) .panel {
     order: 1;
@@ -1585,6 +1610,16 @@
     right: 0;
     left: auto;
   }
+  .viewer {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    border-left: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .viewer .resize,
   :global([data-sidebar-right]) .resize {
     right: auto;
     left: -4px;
