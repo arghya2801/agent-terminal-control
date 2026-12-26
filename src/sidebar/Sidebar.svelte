@@ -7,7 +7,8 @@
   import Icon from '../lib/Icon.svelte';
   import { tick } from 'svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
-  import { installUpdate, newerRelease, openUrl, type GitChanges, type Release } from '../lib/ipc';
+  import { checkRelease } from '../lib/updateCheck';
+  import { installUpdate, openUrl, type GitChanges, type Release } from '../lib/ipc';
   import { enabledAgents, providerName } from '../lib/agents';
   import { pageZoom } from '../lib/desktop';
   import { activate, focusActiveTerminal, markDone, splitWith } from '../terminal/manager';
@@ -109,23 +110,29 @@
     const p = tabs.find((t) => t.key === key)?.projectKey;
     return p ? appState.index.projects.find((x) => x.key === (appState.index.worktrees?.[p] ?? p)) : undefined;
   };
-  /** A newer release on GitHub, checked once per launch (#172). */
+  /** A newer release on GitHub (#172). */
   let update = $state<Release | null>(null);
   /** The install prompt: closed, asking, or the step it is on. */
   let installing = $state<'ask' | 'busy' | string | null>(null);
   /** A check by hand that found nothing, said in the footer for a moment. */
   let upToDate = $state(false);
-  // Once settings arrive, which is after this mounts.
-  let checked = false;
+  const updateHours = $derived(appState.settings?.ui.checkUpdates ? appState.settings.ui.updateHours : 0);
   $effect(() => {
-    const ui = appState.settings?.ui;
-    if (!ui || checked) return;
-    checked = true;
-    if (ui.checkUpdates !== false) newerRelease().then((r) => (update = r), () => {});
+    const hours = updateHours;
+    if (!hours) return;
+    // Offline: the next tick tries again.
+    const check = () => void checkRelease(hours).then((r) => (update = r), () => {});
+    check();
+    const timer = setInterval(check, 15 * 60_000);
+    return () => clearInterval(timer);
   });
 
   export async function checkForUpdates() {
-    update = await newerRelease().catch(() => null);
+    try {
+      update = await checkRelease(0);
+    } catch (e) {
+      return void (appState.error = `Could not check for updates: ${e instanceof Error ? e.message : e}`);
+    }
     if (update) installing = 'ask';
     else {
       upToDate = true;
