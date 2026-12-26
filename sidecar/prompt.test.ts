@@ -10,4 +10,8 @@ describe('promptOf', () => {
   it('keeps an ordinary message as the user said it', () => {
     expect(promptOf('fix the bug')).toEqual({ t: 'item', item: { id: '', kind: 'user', text: 'fix the bug' } });
   });
+
+  it('drops the notice that a background task ended', () => {
+    expect(promptOf('[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event.')).toBeNull();
+  });
 });

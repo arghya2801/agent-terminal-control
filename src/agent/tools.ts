@@ -1,6 +1,7 @@
 /** Answers the calls agents make to ATC's own tools; sidecar/tools.ts lists them. */
 import { agents, askUser, send, setMode, startAgent } from './agent.svelte';
 import { childMode, lastMessages, lastReply, MODES, waitsOn } from './delegate';
+import { fromTab } from './sender';
 import { enabledAgents, providerName } from '../lib/agents';
 import { atcInfo, runAsAdmin, secretGive, secretList } from '../lib/ipc';
 import { accountFor, appState, projectName } from '../lib/stores.svelte';
@@ -55,7 +56,7 @@ const TOOLS: Record<string, (key: TabKey, args: any) => string | Promise<string>
       if (!getTab(t.key)) refuse('That tab was closed.');
     }
     const busy = !!agents[t.key]?.working;
-    send(t.key, `[From the agent in the ATC tab "${me}"]\n\n${message}`);
+    send(t.key, fromTab(me, message));
     return busy ? 'Queued. It is sent when the tab stops working.' : 'Sent.';
   },
   atc_wait: wait,
@@ -141,7 +142,8 @@ async function start(key: TabKey, a: { prompt: string; provider?: AgentProvider;
     void closeTab(child);
     refuse(`It did not start${why ? `: ${why}` : '.'}`);
   }
-  send(child, a.prompt);
+  // A command only runs from the start of a message.
+  send(child, a.prompt.startsWith('/') ? a.prompt : fromTab(displayTitle(me), a.prompt));
   return `Started as tab ${child}. Use atc_wait to get its answer.`;
 }
 

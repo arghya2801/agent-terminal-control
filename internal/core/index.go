@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -46,8 +47,12 @@ func Text(v any) string {
 	}
 	return strings.TrimSpace(strings.Join(texts, " "))
 }
+
+// fromTab is how a message from another ATC tab starts (src/agent/sender.ts).
+var fromTab = regexp.MustCompile(`^\[From the agent in the ATC tab ".*?"\] `)
+
 func Tidy(s string, ellipsis bool) string {
-	r := []rune(strings.Join(strings.Fields(s), " "))
+	r := []rune(fromTab.ReplaceAllString(strings.Join(strings.Fields(s), " "), ""))
 	if len(r) > 72 {
 		if ellipsis {
 			return strings.TrimSpace(string(r[:71])) + "…"

@@ -1,3 +1,4 @@
+import { fromAgent } from './sender';
 import type { SubAgent, AgentEvent, AgentRequest, BackgroundTask, ChatItem, Command, Model, Step } from '../../sidecar/protocol';
 
 /** Everything the chat view shows for one session, built only from sidecar events. */
@@ -102,10 +103,12 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       return;
     }
     case 'item': {
-      const had = find(ev.item.id);
-      if (had) Object.assign(had, ev.item);
-      else if (ev.item.kind === 'notice') notify(s, ev.item.text ?? '', ev.item.error);
-      else s.items.push(now && (ev.item.kind === 'user' || ev.item.kind === 'turn') ? { at: now, ...ev.item } : { ...ev.item });
+      const said = ev.item.kind === 'user' ? fromAgent(ev.item.text ?? '') : null;
+      const item: ChatItem = said ? { ...ev.item, ...said, kind: 'message' } : ev.item;
+      const had = find(item.id);
+      if (had) Object.assign(had, item);
+      else if (item.kind === 'notice') notify(s, item.text ?? '', item.error);
+      else s.items.push(now && (item.kind === 'user' || item.kind === 'turn') ? { at: now, ...item } : { ...item });
       return;
     }
     case 'delta': {

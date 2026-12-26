@@ -188,6 +188,9 @@ func TestLongLabelsAreTruncatedAndWhitespaceCollapsed(t *testing.T) {
 	if got := Tidy("a  b\n\tc", true); got != "a b c" {
 		t.Fatal(got)
 	}
+	if got := Tidy("[From the agent in the ATC tab \"Fix it\"]\n\nReview the diff", true); got != "Review the diff" {
+		t.Fatal(got)
+	}
 	got := Tidy(strings.Repeat("x", 200), true)
 	if utf8.RuneCountInString(got) > 72 || !strings.HasSuffix(got, "…") {
 		t.Fatal(got)

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { setContext } from 'svelte';
   import { agents, readAgents, stopTask } from '../agent/agent.svelte';
+  import AgentMessage from '../agent/AgentMessage.svelte';
   import Markdown from '../agent/Markdown.svelte';
-  import Said from '../agent/Said.svelte';
   import ToolLine from '../agent/ToolLine.svelte';
   import { thoughtLine } from '../agent/work';
   import Icon from '../lib/Icon.svelte';
@@ -61,7 +61,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls with the keyboard) -->
   <div class="chat" bind:this={box} tabindex="0" role="log" aria-label="Conversation of {picked.title}" onscroll={(e) => (stuck = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}>
     {#each chat ?? [] as it (it.id)}
-      {#if it.kind === 'user'}{#if it.text}<div class="prompt"><Said text={it.text} /></div>{/if}
+      {#if it.kind === 'user' || it.kind === 'message'}{#if it.text}<AgentMessage from={it.from ?? 'Task from the agent'} text={it.text} />{/if}
       {:else if it.kind === 'tool'}<ToolLine item={it} live={picked.state === 'running'} cwd={tab.cwd} />
       {:else if it.kind === 'assistant'}{#if it.text}<div class="said"><Markdown text={it.text} /></div>{/if}
       {:else if it.kind === 'thinking'}{#if it.text}<details class="thought"><summary>{thoughtLine(it.text) || 'Thought'}</summary><Markdown text={it.text} /></details>{/if}
@@ -203,13 +203,6 @@
     font-size: calc(13px * var(--chat-scale, 1));
     line-height: 1.55;
     user-select: text;
-  }
-  .prompt {
-    margin: 0 0 14px;
-    padding: 10px 12px;
-    border-radius: calc(10px * var(--radius-scale, 1));
-    background: var(--bg-surface);
-    color: var(--fg-bright);
   }
   .said,
   .thought {

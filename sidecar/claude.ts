@@ -84,7 +84,7 @@ export function promptOf(text: string): AgentEvent | null {
   if (text.startsWith('This session is being continued from a previous conversation')) return { t: 'item', item: { id: '', kind: 'tool', tool: 'Compact', input: 'Summary of the earlier conversation', body: text, done: true } };
   if (text.startsWith('[Request interrupted')) return { t: 'item', item: { id: '', kind: 'notice', text: 'Interrupted' } };
   // A skill's body arrives as a user message; history leaves it out (#256).
-  if (!text.trim() || text.trimStart().startsWith('<') || text.startsWith('Caveat:') || text.startsWith('Base directory for this skill:')) return null;
+  if (!text.trim() || text.trimStart().startsWith('<') || text.startsWith('Caveat:') || text.startsWith('[SYSTEM NOTIFICATION') || text.startsWith('Base directory for this skill:')) return null;
   return { t: 'item', item: { id: '', kind: 'user', text } };
 }
 

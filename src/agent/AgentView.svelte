@@ -2,6 +2,7 @@
   import { onDestroy, onMount, setContext } from 'svelte';
   import Composer from './Composer.svelte';
   import Markdown from './Markdown.svelte';
+  import AgentMessage from './AgentMessage.svelte';
   import Said from './Said.svelte';
   import PromptRail from './PromptRail.svelte';
   import RequestCard from './RequestCard.svelte';
@@ -484,6 +485,8 @@
                     <div class="step tool" class:sub={!!it.parent}><ToolLine item={it} {live} {cwd} children={kids.get(it.id) ?? []} /></div>
                   {:else if it.kind === 'assistant'}
                     {#if it.text}<div class="step text" class:sub={!!it.parent} class:final={fin.has(it.id)}><Markdown text={it.text} /></div>{/if}
+                  {:else if it.kind === 'message'}
+                    <div class="step"><AgentMessage from={it.from ?? ''} text={it.text ?? ''} /></div>
                   {:else if it.kind === 'thinking'}
                     {#if it.text && isComment(it.text)}
                       <div class="step comment" class:sub={!!it.parent}>

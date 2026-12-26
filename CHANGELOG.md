@@ -42,6 +42,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Base tokens in the message box, and the two settings for them. The number is in the context details, as First request.
 
 ### Fixed
+- Messages between agents no longer look like yours. A subagent's report, a message or task from another tab, and what a subagent is told each show as a folded line that names the sender. (#442)
 - A subagent's instructions no longer show in the chat as a message of yours.
 - In a confirm dialog, Enter on Cancel cancels. It used to confirm.
 - Check for updates says so when it can't reach GitHub. It used to say ATC was up to date.
