@@ -1356,7 +1356,7 @@
     <button class="bar-btn" onclick={() => requestSwitch(shown.key)} title="{label} ({chord('toggleAgentView') ?? 'no shortcut'})" aria-label={label}><Icon name={shown.terminal ? 'chat' : 'terminal'} size={14} /></button>
   {/if}
   {@render actions?.()}
-  <button class="bar-btn" class:on={side.open} onclick={toggleSide} title="Right sidebar: overview, agents and instructions ({chord('toggleSide') ?? 'no shortcut'})" aria-label="Toggle right sidebar" aria-pressed={side.open}><Icon name="sideRight" /></button>
+  <button class="bar-btn" class:on={side.open} onclick={toggleSide} title="Right sidebar: overview, changes, agents and instructions ({chord('toggleSide') ?? 'no shortcut'})" aria-label="Toggle right sidebar" aria-pressed={side.open}><Icon name="sideRight" /></button>
   <button class="bar-btn more" onclick={moreMenu} title="Usage, settings and shortcuts" aria-label="More"><Icon name="more" /></button>
 {/snippet}
 

@@ -161,6 +161,9 @@ export interface GitChanges { files: number; insertions: number; deletions: numb
 /** What changed in a working tree since HEAD; null outside git. */
 export function gitChanges(dir: string): Promise<GitChanges | null> { return orNull(App.GitChanges(dir)); }
 
+/** Everything uncommitted in `dir`'s repository, as a git patch; null outside git. */
+export function gitDiff(dir: string): Promise<{ text: string; truncated: boolean } | null> { return orNull(App.GitDiff(dir)); }
+
 export interface Machine { cpu: number; memoryUsed: number; memoryTotal: number; drive: string; diskUsed: number; diskTotal: number }
 /** How busy this computer is, and how full the drive that holds `dir`. */
 export function machine(dir: string): Promise<Machine> { return App.Machine(dir); }

@@ -3,9 +3,11 @@
   import Icon from '../lib/Icon.svelte';
   import Viewer from '../lib/Viewer.svelte';
   import type { GitChanges } from '../lib/ipc';
+  import { appState } from '../lib/stores.svelte';
   import { side, viewer, type SideTab } from '../lib/viewed.svelte';
   import ConfigSection from '../settings/ConfigSection.svelte';
   import Agents from './Agents.svelte';
+  import Changes from './Changes.svelte';
   import Overview from './Overview.svelte';
   import type { TabSummary } from '../types';
 
@@ -23,6 +25,7 @@
   const running = $derived(s?.subagents.filter((a) => a.state === 'running').length ?? 0);
   const tabs = $derived<{ id: SideTab; label: string }[]>([
     { id: 'overview', label: 'Overview' },
+    ...(tab?.cwd ? [{ id: 'changes' as const, label: 'Changes' }] : []),
     ...(tab?.provider ? [{ id: 'agents' as const, label: running ? `Agents (${running})` : 'Agents' }] : []),
     { id: 'files', label: 'Instructions' },
     ...(viewer.shown ? [{ id: 'preview' as const, label: 'Preview' }] : []),
@@ -67,7 +70,14 @@
   </div>
   <button class="tool" onclick={() => side.close()} title="Close" aria-label="Close the sidebar"><Icon name="close" size={14} /></button>
 </header>
-<div class="body" role="tabpanel" aria-label={tabs.find((t) => t.id === current)?.label}>
+<div
+  class="body"
+  role="tabpanel"
+  aria-label={tabs.find((t) => t.id === current)?.label}
+  style:--mono={appState.settings?.ui.codeFontFamily?.trim() || appState.settings?.terminal.fontFamily}
+  style:--mono-size="{Math.max(11, (appState.settings?.terminal.fontSize ?? 13) - 1)}px"
+  style:--chat-scale={(appState.settings?.ui.chatFontSize || 13) / 13}
+>
   {#if current === 'preview' && viewer.shown}
     <Viewer shown={viewer.shown} />
   {:else if current === 'files'}
@@ -80,6 +90,8 @@
     </div>
   {:else if !tab}
     <p class="empty">Nothing open.</p>
+  {:else if current === 'changes'}
+    <Changes {tab} {changes} />
   {:else if current === 'agents'}
     <Agents {tab} />
   {:else}

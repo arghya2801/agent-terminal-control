@@ -91,6 +91,38 @@ export class ConfigFile {
     }
 }
 
+/**
+ * Diff is a working tree's uncommitted changes, new files included, as one git patch (#414).
+ */
+export class Diff {
+    "text": string;
+
+    /**
+     * Files past the size limit were left out.
+     */
+    "truncated": boolean;
+
+    /** Creates a new Diff instance. */
+    constructor($$source: Partial<Diff> = {}) {
+        if (!("text" in $$source)) {
+            this["text"] = "";
+        }
+        if (!("truncated" in $$source)) {
+            this["truncated"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Diff instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Diff {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Diff($$parsedSource as Partial<Diff>);
+    }
+}
+
 export class FileFilter {
     "name": string;
     "extensions": string[];

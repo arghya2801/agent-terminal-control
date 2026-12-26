@@ -80,9 +80,9 @@
     <button class="row" onclick={() => open(openInExplorer(cwd))} title="Open {cwd} in Explorer"><Icon name="folder" size={14} /><span class="text">{cwd}</span></button>
     {#if changes}
       <div class="row"><Icon name="branch" size={14} /><span class="text">{changes.branch || 'No commits yet'}</span></div>
-      <div class="row"><Icon name="pencil" size={14} /><span class="text" title="{changesText(changes)}, since the agent last stopped">
+      <button class="row" onclick={() => (side.tab = 'changes')}><Icon name="pencil" size={14} /><span class="text" title="{changesText(changes)}, since the agent last stopped">
         {#if changes.files || changes.untracked}{changes.files + changes.untracked} changed <ins>+{changes.insertions}</ins> <del>−{changes.deletions}</del>{:else}No changes{/if}
-      </span></div>
+      </span></button>
     {/if}
     {#if pr}
       {@const p = pr}
