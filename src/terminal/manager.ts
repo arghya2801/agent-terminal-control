@@ -80,6 +80,8 @@ export interface Tab {
   asking: boolean;
   /** Moved out of "Waiting on you" by the user; cleared when the agent starts working. */
   done: boolean;
+  /** The chat whose agent started this one, and its title then (#415). The key is null after a restart. */
+  startedBy: { key: TabKey | null; title: string } | null;
   /** Typed in for the agent once it stops working (#158); dropped if the tab exits. */
   queued: string | null;
   /** Canonical key of the sidebar project this tab belongs to, if any. */
@@ -332,9 +334,10 @@ function paneContainer(key: TabKey): HTMLDivElement {
 
 /**
  * Focus an existing tab for `key`, or create an agent tab: a pane with no terminal, which
- * App fills with the chat. Its state comes from `setAgentState`, not from a title.
+ * App fills with the chat. Its state comes from `setAgentState`, not from a title. One that
+ * an agent started stays in the background.
  */
-export function openAgentTab(key: TabKey, title: string, cwd: string | null, projectKey: string | null, provider: AgentProvider, account = ''): Tab {
+export function openAgentTab(key: TabKey, title: string, cwd: string | null, projectKey: string | null, provider: AgentProvider, account = '', startedBy: Tab['startedBy'] = null): Tab {
   const existing = tabs.get(key);
   if (existing) {
     activate(key);
@@ -346,13 +349,16 @@ export function openAgentTab(key: TabKey, title: string, cwd: string | null, pro
   const now = Date.now();
   const tab: Tab = {
     provider, account, boundSession: key.startsWith('session:') ? key.slice(8) : null, existingSessions: [], codexSequence: null,
-    key, title, autoTitle: null, customTitle: null, activity: null, agents: 0, claudeName: null, attention: false, asking: false, done: false,
+    key, title, autoTitle: null, customTitle: null, activity: null, agents: 0, claudeName: null, attention: false, asking: false, done: false, startedBy,
     queued: null, projectKey, startedAt: now, lastOutputAt: now, cwd, term: null, fit: null, search: null, container,
     ptyId: null, exited: false, exitCode: null, dims: null, unacked: 0, mark: 'open', markSince: now, stoppedAt: null,
     buckets: new Array(BUCKETS).fill(0), bucketAt: Math.floor(now / BUCKET_MS),
   };
   tabs.set(key, tab);
-  activate(key);
+  if (startedBy) {
+    layout();
+    notify();
+  } else activate(key);
   return tab;
 }
 
@@ -371,7 +377,11 @@ export function setAgentState(key: TabKey, s: { activity?: Activity | null; agen
     flagAttention(tab, 'blocked');
   } else if (s.activity !== undefined) {
     tab.asking = false;
-    if (tab.activity === 'working' && s.activity === 'idle') flagAttention(tab, 'finished');
+    if (tab.activity === 'working' && s.activity === 'idle') {
+      // The chat that started it takes the answer, so it does not wait on you.
+      if (tab.startedBy?.key && tabs.get(tab.startedBy.key)?.activity === 'working') tab.done = true;
+      else flagAttention(tab, 'finished');
+    }
     if (s.activity === 'working') tab.attention = false;
     tab.activity = s.activity;
     tab.agents = s.agents ?? 0;
@@ -520,7 +530,7 @@ export async function openTab(
     claudeName: null,
     attention: false,
     asking: false,
-    done: false,
+    done: false, startedBy: null,
     queued: null,
     projectKey,
     startedAt: Date.now(),

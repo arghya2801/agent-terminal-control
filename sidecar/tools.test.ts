@@ -19,5 +19,6 @@ it('hands a call to the page and its answer back, and refuses bad arguments itse
   expect(await calls.run('show_html', { title: 'x', html: '<p>' })).toEqual({ text: 'Shown in the chat.' });
   expect((await calls.run('show_html', { title: 'x', html: 'x'.repeat(HTML_CAP + 1) })).error).toBe(true);
   expect((await calls.run('nope', {})).error).toBe(true);
+  expect((await calls.run('atc_start', { prompt: 'x', provider: 'gemini' })).error).toBe(true);
   expect(sent).toHaveLength(1);
 });

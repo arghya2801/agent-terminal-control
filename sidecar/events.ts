@@ -107,6 +107,8 @@ export function summarize(tool: string, input: Record<string, unknown>): { input
     // The chat draws the page, so it stays whole.
     case 'show_html':
       return { input: str(input.title), body: str(input.html).slice(0, HTML_CAP) };
+    case 'atc_send':
+      return { input: firstLine(str(input.message)), body: clip(str(input.message)) };
     case 'TaskCreate':
       return { input: str(input.subject), body: str(input.description) };
     case 'TaskUpdate':

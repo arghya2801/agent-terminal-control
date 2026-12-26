@@ -40,6 +40,11 @@ const VERBS: Record<string, [string, string]> = {
   Compact: ['Compacted', 'Compacting'],
   show_html: ['Drew', 'Drawing'],
   atc_info: ['Read about ATC', 'Reading about ATC'],
+  atc_tabs: ['Listed the open tabs', 'Listing the open tabs'],
+  atc_read: ['Read the chat in', 'Reading the chat in'],
+  atc_start: ['Started an agent', 'Starting an agent'],
+  atc_send: ['Messaged a tab', 'Messaging a tab'],
+  atc_wait: ['Waited for tabs', 'Waiting for tabs'],
   // Codex, with its subagents.
   wait: ['Waited for subagents', 'Waiting for subagents'],
   sendInput: ['Wrote to a subagent', 'Writing to a subagent'],

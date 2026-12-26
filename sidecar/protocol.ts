@@ -137,6 +137,9 @@ export interface AgentRequest {
   always?: boolean;
   /** "Always allow in project" is on offer. */
   project?: boolean;
+  /** From one of ATC's own tools: the card's heading, and what Allow covers. */
+  title?: string;
+  note?: string;
 }
 
 export interface Answer {

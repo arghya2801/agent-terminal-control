@@ -101,6 +101,8 @@ export interface TabSummary {
   asking: boolean;
   /** Marked done in the Open view; back to waiting once the agent works again. */
   done: boolean;
+  /** The title of the chat whose agent started it (#415). */
+  startedBy?: string;
   /** Sent when the agent next stops working. */
   queued: string | null;
   /** The directory the shell started in; null for the default. */

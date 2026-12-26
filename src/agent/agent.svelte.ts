@@ -5,11 +5,11 @@
  */
 import { agentCatalog, agentClose, agentOpen, agentSend, Channel, servesPort, suggestSessionName } from '../lib/ipc';
 import { sessionKey } from '../lib/agents';
-import { countOutput, getTab, markDone, onClosed, queuePrompt, sendText, setAgentHooks, setAgentState } from '../terminal/manager';
+import { countOutput, getTab, listTabs, markDone, onClosed, queuePrompt, sendText, setAgentHooks, setAgentState } from '../terminal/manager';
 import { agentsOf, apply, emptyState, withSentImages, type AgentState } from './apply';
 import { runTool } from './tools';
 import { idleCli, RESET_SLACK, resumeNow, RETRIES } from './idle';
-import type { AgentEvent, Answer, ChatItem, Command, Image, Model } from '../../sidecar/protocol';
+import type { AgentEvent, AgentRequest, Answer, ChatItem, Command, Image, Model } from '../../sidecar/protocol';
 import type { AgentProvider, SessionMeta, TabKey } from '../types';
 import { accountFor, appState, refresh } from '../lib/stores.svelte';
 
@@ -39,6 +39,8 @@ interface Live {
   tries: number;
   /** A new session, titled by the rename model once its first turn ends. */
   unnamed: boolean;
+  /** What the user let this chat's agent do with other tabs (#415). */
+  granted: Set<string>;
 }
 const live = new Map<TabKey, Live>();
 
@@ -77,7 +79,7 @@ export async function startAgent(key: TabKey, provider: AgentProvider, cwd: stri
   if (provider === 'claude') o = { ...o, account: o.account ?? accountFor(o.session ? `claude:${o.session}` : null) };
   agents[key] = { ...emptyState(), fresh: !o.session && !o.task, account: o.account ?? '', resumeAt: o.resumeAt ?? null };
   const channel = new Channel<AgentEvent>();
-  const l: Live = { id: null, provider, cwd, chat: !!o.chat, channel, queued: o.task ? [{ text: o.task, images: [] }] : [], images: [], sent: [], at: Date.now(), continued: false, tries: 0, unnamed: !o.session };
+  const l: Live = { id: null, provider, cwd, chat: !!o.chat, channel, queued: o.task ? [{ text: o.task, images: [] }] : [], images: [], sent: [], at: Date.now(), continued: false, tries: 0, unnamed: !o.session, granted: new Set() };
   live.set(key, l);
   channel.onmessage = (ev) => receive(key, ev);
   try {
@@ -157,6 +159,7 @@ function receive(key: TabKey, ev: AgentEvent) {
       setAgentState(key, { session: `${l.provider}:${ev.id}` });
       break;
     case 'working': {
+      if (!ev.on) dropAsks(key);
       // A subagent's question outlasts the turn.
       if (!s.requests.length) setAgentState(key, doing(s));
       if (!ev.on && l.unnamed && s.sessionId) {
@@ -175,7 +178,7 @@ function receive(key: TabKey, ev: AgentEvent) {
       break;
     }
     case 'call':
-      void runTool(key, ev.tool).then((a) => live.get(key) === l && op(key, { op: 'callResult', call: ev.call, ...a }));
+      void runTool(key, ev.tool, ev.args).then((a) => live.get(key) === l && op(key, { op: 'callResult', call: ev.call, ...a }));
       break;
     case 'request':
       setAgentState(key, { waiting: true });
@@ -184,6 +187,7 @@ function receive(key: TabKey, ev: AgentEvent) {
       if (!s.requests.length) setAgentState(key, s.working || agentsOf(s) ? doing(s) : { waiting: false });
       break;
     case 'exit':
+      dropAsks(key);
       setAgentState(key, { exited: true, activity: null });
       l.channel.dispose();
       break;
@@ -241,7 +245,14 @@ const toImage = (url: string): Image => ({ mediaType: url.slice(5, url.indexOf('
 export const queuedImages = (key: TabKey) => live.get(key)?.images.length ?? 0;
 /** The queue's text for a message of only images, which the queue shows. */
 const IMAGES = '(images)';
-export const interrupt = (key: TabKey) => op(key, { op: 'interrupt' });
+export function interrupt(key: TabKey) {
+  op(key, { op: 'interrupt' });
+  stopStarted(key);
+}
+/** The agents a chat started stop with it. */
+function stopStarted(key: TabKey) {
+  for (const t of listTabs()) if (t.startedBy?.key === key && agents[t.key]?.working) interrupt(t.key);
+}
 /** Force send (Ctrl+X Ctrl+S). The agent gets the queue, with `text` added, without stopping
  *  the turn: Claude at its next step (`priority: 'next'`; `'now'` ended the turn without
  *  marking the next one working), Codex through `turn/steer`. */
@@ -263,7 +274,32 @@ export function sendNow(key: TabKey, text = '', images: string[] = []) {
 }
 export const stopTask = (key: TabKey, task: string) => op(key, { op: 'stopTask', task });
 export const askBtw = (key: TabKey, question: string) => op(key, { op: 'btw', question });
-export const answer = (key: TabKey, request: string, a: Answer) => op(key, { op: 'answer', request, answer: a });
+/** Cards ATC itself put up, for a tool of its own. */
+const asks = new Map<string, { key: TabKey; grant: string; done: (a: Answer) => void }>();
+let asked = 0;
+/** Asks the user in the chat, once per `grant`: an Allow covers it from then on. */
+export function askUser(key: TabKey, grant: string, request: Omit<AgentRequest, 'id'>): Promise<Answer> {
+  if (live.get(key)?.granted.has(grant)) return Promise.resolve({ allow: true });
+  return new Promise((done) => {
+    const id = `atc-${++asked}`;
+    asks.set(id, { key, grant, done });
+    receive(key, { t: 'request', request: { ...request, id } });
+  });
+}
+function answerAsk(id: string, a: Answer) {
+  const { key, grant, done } = asks.get(id)!;
+  asks.delete(id);
+  receive(key, { t: 'resolved', id });
+  done(a);
+  if (!a.allow) return;
+  live.get(key)?.granted.add(grant);
+  for (const [other, x] of [...asks]) if (x.key === key && x.grant === grant) answerAsk(other, a);
+}
+/** The turn that asked is over. */
+function dropAsks(key: TabKey) {
+  for (const [id, x] of [...asks]) if (x.key === key) answerAsk(id, { allow: false, message: 'the turn ended' });
+}
+export const answer = (key: TabKey, request: string, a: Answer) => (asks.has(request) ? answerAsk(request, a) : op(key, { op: 'answer', request, answer: a }));
 export const setMode = (key: TabKey, mode: string) => op(key, { op: 'mode', mode });
 export const setModel = (key: TabKey, model: string) => (remember(live.get(key)?.provider, { model }), op(key, { op: 'model', model }));
 export const setEffort = (key: TabKey, effort: string | null) => op(key, { op: 'effort', effort });
@@ -350,6 +386,7 @@ export const whenClosed = (key: TabKey) => closing.get(key) ?? Promise.resolve()
 function end(key: TabKey) {
   const l = live.get(key);
   if (!l) return;
+  dropAsks(key);
   live.delete(key);
   l.channel.dispose();
   if (l.id) {
@@ -358,7 +395,10 @@ function end(key: TabKey) {
   }
   delete agents[key];
 }
-onClosed(end);
+onClosed((key) => {
+  stopStarted(key);
+  end(key);
+});
 
 setAgentHooks({
   send: (key, text) => {

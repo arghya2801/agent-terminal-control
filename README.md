@@ -158,6 +158,9 @@ results from that move.
   memory. The pull request needs the GitHub CLI
 - Claude and Codex can draw charts, diagrams and small interactive pages in the chat, and read
   ATC's version and logs when you ask about ATC. Settings > Agents > ATC tools turns this off
+- With your permission they also start other Claude and Codex agents as tabs, up to three working
+  at a time, wait for their answers, and message other chats. A started agent may do no more than
+  the chat that started it without asking you, and stops with it
 - HTML pages, images and CSV files open in the right sidebar, from a link, a Write or
   Edit line, or a code block. The preview follows the file as an agent changes it. A page cannot
   load anything from the web until you press Load them
