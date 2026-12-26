@@ -385,6 +385,34 @@ export function SearchTranscripts(query: string): $CancellablePromise<$models.Hi
 }
 
 /**
+ * SecretGive writes a secret to a new file only this Windows user can read and returns its
+ * path. An empty value takes the one kept for the project.
+ */
+export function SecretGive(project: string, name: string, value: string, keep: boolean): $CancellablePromise<string> {
+    return $Call.ByID(261957048, project, name, value, keep);
+}
+
+/**
+ * SecretList returns the kept secrets without their values, which never go to the page.
+ */
+export function SecretList(): $CancellablePromise<core$0.Secret[]> {
+    return $Call.ByID(3911966405).then(($result: any) => {
+        return $$createType18($result);
+    });
+}
+
+export function SecretRemove(project: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(3436397833, project, name);
+}
+
+/**
+ * SecretSave keeps a secret for a project, encrypted for this Windows user.
+ */
+export function SecretSave(project: string, name: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(3689431436, project, name, value);
+}
+
+/**
  * ServesPort reports whether a program that process pid started listens on a port.
  */
 export function ServesPort(pid: number): $CancellablePromise<boolean> {
@@ -396,7 +424,7 @@ export function ServesPort(pid: number): $CancellablePromise<boolean> {
  */
 export function SessionPreview(file: string): $CancellablePromise<$models.Turn[]> {
     return $Call.ByID(1692154921, file).then(($result: any) => {
-        return $$createType18($result);
+        return $$createType20($result);
     });
 }
 
@@ -420,7 +448,7 @@ export function SettingsSet(settings: any): $CancellablePromise<void> {
 
 export function Shells(): $CancellablePromise<string[]> {
     return $Call.ByID(3911918).then(($result: any) => {
-        return $$createType19($result);
+        return $$createType21($result);
     });
 }
 
@@ -430,7 +458,7 @@ export function Shells(): $CancellablePromise<string[]> {
  */
 export function StorageDelete(paths: string[], forGood: boolean): $CancellablePromise<$models.StorageFailure[]> {
     return $Call.ByID(3271435961, paths, forGood).then(($result: any) => {
-        return $$createType21($result);
+        return $$createType23($result);
     });
 }
 
@@ -439,7 +467,7 @@ export function StorageDelete(paths: string[], forGood: boolean): $CancellablePr
  */
 export function StorageFolder(path: string): $CancellablePromise<$models.StorageEntry[]> {
     return $Call.ByID(2677955966, path).then(($result: any) => {
-        return $$createType23($result);
+        return $$createType25($result);
     });
 }
 
@@ -448,7 +476,7 @@ export function StorageFolder(path: string): $CancellablePromise<$models.Storage
  */
 export function StorageRoots(): $CancellablePromise<$models.StorageEntry[]> {
     return $Call.ByID(2386936011).then(($result: any) => {
-        return $$createType23($result);
+        return $$createType25($result);
     });
 }
 
@@ -458,7 +486,7 @@ export function StorageRoots(): $CancellablePromise<$models.StorageEntry[]> {
  */
 export function StorageSuggested(): $CancellablePromise<$models.StorageEntry[]> {
     return $Call.ByID(2024216965).then(($result: any) => {
-        return $$createType23($result);
+        return $$createType25($result);
     });
 }
 
@@ -501,7 +529,7 @@ export function Version(): $CancellablePromise<string> {
 
 export function ViewFile(name: string, have: number): $CancellablePromise<$models.FileView> {
     return $Call.ByID(1505665830, name, have).then(($result: any) => {
-        return $$createType24($result);
+        return $$createType26($result);
     });
 }
 
@@ -534,11 +562,13 @@ const $$createType13 = $models.PullRequest.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
 const $$createType15 = $models.Hit.createFrom;
 const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = $models.Turn.createFrom;
+const $$createType17 = core$0.Secret.createFrom;
 const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = $Create.Array($Create.Any);
-const $$createType20 = $models.StorageFailure.createFrom;
-const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = $models.StorageEntry.createFrom;
+const $$createType19 = $models.Turn.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = $Create.Array($Create.Any);
+const $$createType22 = $models.StorageFailure.createFrom;
 const $$createType23 = $Create.Array($$createType22);
-const $$createType24 = $models.FileView.createFrom;
+const $$createType24 = $models.StorageEntry.createFrom;
+const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = $models.FileView.createFrom;

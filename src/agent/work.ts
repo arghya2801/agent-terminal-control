@@ -45,6 +45,7 @@ const VERBS: Record<string, [string, string]> = {
   atc_start: ['Started an agent', 'Starting an agent'],
   atc_send: ['Messaged a tab', 'Messaging a tab'],
   atc_wait: ['Waited for tabs', 'Waiting for tabs'],
+  request_secret: ['Asked for the secret', 'Asking for the secret'],
   // Codex, with its subagents.
   wait: ['Waited for subagents', 'Waiting for subagents'],
   sendInput: ['Wrote to a subagent', 'Writing to a subagent'],

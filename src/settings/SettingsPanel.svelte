@@ -13,6 +13,7 @@
   import ClaudeSection from './ClaudeSection.svelte';
   import ConfigSection from './ConfigSection.svelte';
   import KeysSection from './KeysSection.svelte';
+  import SecretsSection from './SecretsSection.svelte';
   import StorageSection from './StorageSection.svelte';
   import ProfilesRow from './ProfilesRow.svelte';
   import ThemeEditor from './ThemeEditor.svelte';
@@ -30,6 +31,7 @@
   const SECTIONS = [
     { id: 's-general', label: 'General' },
     { id: 's-accounts', label: 'Accounts' },
+    { id: 's-secrets', label: 'Secrets' },
     { id: 's-appearance', label: 'Appearance' },
     { id: 's-chat', label: 'Chat' },
     { id: 's-show', label: 'Show' },
@@ -369,7 +371,7 @@
         <label for="atct">ATC tools</label>
         <label class="check">
           <input id="atct" type="checkbox" bind:checked={draft.agent.atcTools} />
-          <span class="muted">Agents in chats can draw pages in the chat, read ATC's version and logs, and work with other tabs: list and read them, and with your permission start and message agents. From the next session</span>
+          <span class="muted">Agents in chats can draw pages in the chat, read ATC's version and logs, and work with other tabs: list and read them, and with your permission start and message agents. They ask for tokens in a private card. From the next session</span>
         </label>
         <label for="aap">Always allow in project</label>
         <label class="check">
@@ -380,6 +382,9 @@
 
       <h2 id="s-accounts">Claude accounts</h2>
       <AccountsSection bind:account={draft.claude.account} {onSignIn} />
+
+      <h2 id="s-secrets">Secrets</h2>
+      <SecretsSection />
 
       <h2 id="s-appearance">Appearance</h2>
       <div class="grid">

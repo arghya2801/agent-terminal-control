@@ -24,6 +24,12 @@ export function accountList(): Promise<Account[]> { return App.AccountList() as 
 export function accountSecret(id: string): Promise<string> { return App.AccountSecret(id); }
 export function accountSave(a: Account): Promise<Account> { return App.AccountSave(AccountModel.createFrom(a)) as Promise<Account>; }
 export function accountRemove(id: string): Promise<void> { return App.AccountRemove(id); }
+/** Secrets kept per project (#332), without their values. */
+export async function secretList(): Promise<{ project: string; name: string }[]> { return (await App.SecretList()) ?? []; }
+export function secretSave(project: string, name: string, value: string): Promise<void> { return App.SecretSave(project, name, value); }
+export function secretRemove(project: string, name: string): Promise<void> { return App.SecretRemove(project, name); }
+/** The path of a new file with the secret; an empty value takes the kept one. */
+export function secretGive(project: string, name: string, value: string, keep: boolean): Promise<string> { return App.SecretGive(project, name, value, keep); }
 
 export function ptyWrite(id: string, data: string): Promise<void> { return App.PtyWrite(id, data); }
 

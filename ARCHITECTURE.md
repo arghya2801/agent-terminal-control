@@ -164,6 +164,12 @@ no looser than the parent's, and the prompt waits until the child reports it. A 
 `Tab.startedBy` and cannot start agents. Its key is null after a restart: the title stays, and
 nothing stops the child any more.
 
+`request_secret` hands the agent a path, never the value (`secrets.go`). The page sends the value to
+Go once and cannot read it back. Files are in `secrets/` in the config folder, whose access list
+names only this Windows user. Codex's sandbox runs as another account and cannot read them, so the
+tool tells Codex to run that command outside it. Kept secrets are in `secrets.dat`, sealed like
+`accounts.dat`.
+
 On the page, `src/agent/agent.svelte.ts` keeps one session per tab and `apply.ts` turns
 events into state. The manager's agent tabs (`openAgentTab`) have `term: null`; App
 portals an `AgentView` into each one's pane, so split, mosaic and zoom apply as they do to

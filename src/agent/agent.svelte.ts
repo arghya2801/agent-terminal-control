@@ -275,11 +275,11 @@ export function sendNow(key: TabKey, text = '', images: string[] = []) {
 export const stopTask = (key: TabKey, task: string) => op(key, { op: 'stopTask', task });
 export const askBtw = (key: TabKey, question: string) => op(key, { op: 'btw', question });
 /** Cards ATC itself put up, for a tool of its own. */
-const asks = new Map<string, { key: TabKey; grant: string; done: (a: Answer) => void }>();
+const asks = new Map<string, { key: TabKey; grant: string | null; done: (a: Answer) => void }>();
 let asked = 0;
 /** Asks the user in the chat, once per `grant`: an Allow covers it from then on. */
-export function askUser(key: TabKey, grant: string, request: Omit<AgentRequest, 'id'>): Promise<Answer> {
-  if (live.get(key)?.granted.has(grant)) return Promise.resolve({ allow: true });
+export function askUser(key: TabKey, grant: string | null, request: Omit<AgentRequest, 'id'>): Promise<Answer> {
+  if (grant && live.get(key)?.granted.has(grant)) return Promise.resolve({ allow: true });
   return new Promise((done) => {
     const id = `atc-${++asked}`;
     asks.set(id, { key, grant, done });
@@ -291,7 +291,7 @@ function answerAsk(id: string, a: Answer) {
   asks.delete(id);
   receive(key, { t: 'resolved', id });
   done(a);
-  if (!a.allow) return;
+  if (!a.allow || !grant) return;
   live.get(key)?.granted.add(grant);
   for (const [other, x] of [...asks]) if (x.key === key && x.grant === grant) answerAsk(other, a);
 }

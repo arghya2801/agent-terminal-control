@@ -2,7 +2,7 @@
 import { agents, askUser, send, setMode, startAgent } from './agent.svelte';
 import { childMode, lastMessages, lastReply, MODES, waitsOn } from './delegate';
 import { enabledAgents, providerName } from '../lib/agents';
-import { atcInfo } from '../lib/ipc';
+import { atcInfo, secretGive, secretList } from '../lib/ipc';
 import { accountFor, appState, projectName } from '../lib/stores.svelte';
 import { closeTab, displayTitle, getTab, listTabs, openAgentTab, type Tab } from '../terminal/manager';
 import type { ToolAnswer } from '../../sidecar/protocol';
@@ -59,6 +59,19 @@ const TOOLS: Record<string, (key: TabKey, args: any) => string | Promise<string>
     return busy ? 'Queued. It is sent when the tab stops working.' : 'Sent.';
   },
   atc_wait: wait,
+  async request_secret(key, { name, reason }) {
+    const t = getTab(key)!;
+    const project = appState.index.projects.find((p) => p.key === t.projectKey)?.path ?? t.cwd ?? refuse('This chat has no folder.');
+    const saved = (await secretList().catch(() => [])).some((s) => s.name === name && s.project.toLowerCase() === project.toLowerCase());
+    const a = await askUser(key, null, {
+      kind: 'secret', tool: 'request_secret', input: name, body: reason, saved,
+      title: `${providerName(t.provider!)} asks for ${name}`,
+      note: "The value stays out of the chat. It goes to a file that this agent's commands can read, deleted after 24 hours and when ATC quits.",
+    });
+    if (!a.allow) refuse(declined(a.message));
+    const path = await secretGive(project, name, a.secret ?? '', !!a.keep);
+    return `The value is in this file, exactly as entered: ${path}\nUse it inside a command: "$(cat '${path}')" in Bash, (Get-Content -Raw '${path}') in PowerShell.${t.provider === 'codex' ? " Only the user's own account may read the file and your sandbox is another one, so run that command with escalated permissions from the start." : ''} Do not print it or copy it into the project's tracked files. ATC deletes the file after 24 hours and when it quits; call request_secret again then.`;
+  },
 };
 
 const declined = (why?: string) => `The user declined this${why ? `: ${why}` : '.'}`;

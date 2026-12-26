@@ -16,6 +16,8 @@
 
   let full = $state(false);
   let reason = $state('');
+  let secret = $state('');
+  let keep = $state(false);
   let chosen = $state<Record<string, string[]>>({});
   let other = $state<Record<string, string>>({});
 
@@ -34,7 +36,7 @@
               ? `${name} wants to go online`
               : `${name} wants to use ${request.tool}`,
   );
-  const icon = $derived(request.kind === 'question' ? 'question' : request.kind === 'plan' ? 'list' : action === 'edit' ? 'pencil' : action === 'web' ? 'globe' : request.title ? 'agent' : 'terminal');
+  const icon = $derived(request.kind === 'question' ? 'question' : request.kind === 'plan' ? 'list' : request.kind === 'secret' ? 'key' : action === 'edit' ? 'pencil' : action === 'web' ? 'globe' : request.title ? 'agent' : 'terminal');
   const lines = $derived((request.body ?? '').split('\n'));
   const diff = $derived(request.tool === 'Edit' || request.tool === 'MultiEdit');
   const answers = $derived(
@@ -47,6 +49,7 @@
     chosen[q.id] = q.multi ? (now.includes(label) ? now.filter((l) => l !== label) : [...now, label]) : [label];
     if (!q.multi) other[q.id] = '';
   }
+  const give = () => (secret || request.saved) && onAnswer({ allow: true, secret, keep });
   const deny = () => onAnswer({ allow: false, message: reason.trim() || undefined });
 
   /** A single-choice group: arrows move to the next option and pick it, as radios do. */
@@ -104,6 +107,28 @@
       <button class="btn" onclick={deny}>Skip</button>
       <button class="btn primary" disabled={!complete} onclick={() => onAnswer({ allow: true, answers })}>Answer</button>
     </div>
+  {:else if request.kind === 'secret'}
+    <p class="why">{request.body}</p>
+    <!-- A text area keeps the line breaks of a private key. -->
+    <textarea
+      class="field value"
+      rows="1"
+      autocomplete="off"
+      spellcheck="false"
+      placeholder={request.saved ? 'Kept for this project. Leave empty to use it, or enter a new value' : 'Paste or type the value'}
+      aria-label="Value of {request.input}"
+      bind:value={secret}
+      onkeydown={(e) => e.key === 'Enter' && !e.shiftKey && !e.isComposing && (e.preventDefault(), give())}
+    ></textarea>
+    {#if secret || !request.saved}
+      <label class="keep"><input type="checkbox" bind:checked={keep} />Keep for this project, encrypted for your Windows user</label>
+    {/if}
+    <p class="note">{request.note}</p>
+    <div class="actions">
+      <span class="grow"></span>
+      <button class="btn deny" onclick={deny}>Decline</button>
+      <button class="btn primary" disabled={!secret && !request.saved} onclick={give}>{request.saved && !secret ? 'Allow' : 'Save'}</button>
+    </div>
   {:else}
     {#if request.kind === 'plan'}
       <div class="well plan"><Markdown text={request.body ?? ''} /></div>
@@ -128,6 +153,27 @@
 </section>
 
 <style>
+  .why {
+    margin: 0 0 8px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    max-height: 10em;
+    overflow-y: auto;
+  }
+  .field.value {
+    flex: none;
+    padding: 6px 10px;
+    line-height: 18px;
+    resize: none;
+    -webkit-text-security: disc;
+  }
+  .keep {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 8px;
+    font-size: calc(12.5px * var(--chat-scale, 1));
+  }
   .note {
     margin: 8px 0 10px;
     color: var(--fg-dim);
