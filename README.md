@@ -165,6 +165,9 @@ results from that move.
   Windows user can read, deleted after 24 hours and on quit, and stays out of the chat. The
   agent's commands can read the file. Keep it for the project if you like, encrypted, and replace
   or delete it in Settings > Secrets
+- An agent can ask to run one command as administrator. ATC shows the command and the reason in
+  every permission mode, then Windows shows its own prompt. ATC itself never runs as
+  administrator, and each command needs a new approval
 - HTML pages, images and CSV files open in the right sidebar, from a link, a Write or
   Edit line, or a code block. The preview follows the file as an agent changes it. A page cannot
   load anything from the web until you press Load them

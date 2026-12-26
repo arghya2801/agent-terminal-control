@@ -24,6 +24,8 @@ export function accountList(): Promise<Account[]> { return App.AccountList() as 
 export function accountSecret(id: string): Promise<string> { return App.AccountSecret(id); }
 export function accountSave(a: Account): Promise<Account> { return App.AccountSave(AccountModel.createFrom(a)) as Promise<Account>; }
 export function accountRemove(id: string): Promise<void> { return App.AccountRemove(id); }
+/** Runs one PowerShell command elevated, after the Windows prompt (#341). */
+export function runAsAdmin(command: string, cwd: string): Promise<string> { return App.RunAsAdmin(command, cwd); }
 /** Secrets kept per project (#332), without their values. */
 export async function secretList(): Promise<{ project: string; name: string }[]> { return (await App.SecretList()) ?? []; }
 export function secretSave(project: string, name: string, value: string): Promise<void> { return App.SecretSave(project, name, value); }

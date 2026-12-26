@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { HTML_CAP } from './events.ts';
 import type { AgentEvent, ToolAnswer } from './protocol.ts';
 
-/** What ATC adds to the agents' own tools (#348, #349, #415, #416), the same for Claude and Codex.
+/** What ATC adds to the agents' own tools (#348, #349, #415, #416, #341), the same for Claude and Codex.
  *  Every session pays for a description in context, so they are short. */
 const TOOLS = [
   {
@@ -58,6 +58,17 @@ const TOOLS = [
     shape: {
       name: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/).describe('Such as GITHUB_TOKEN'),
       reason: z.string().min(1).max(1000).describe('What it is for and which access it needs'),
+    },
+    always: true,
+    writes: true,
+  },
+  {
+    name: 'run_as_admin',
+    description:
+      'Run one Windows PowerShell command as administrator, when it needs rights you do not have. The user approves it in ATC and then in the Windows prompt. You get the exit code and output. It cannot read input, and stops being watched after 10 minutes.',
+    shape: {
+      command: z.string().min(1).max(8000),
+      reason: z.string().min(1).max(1000).describe('Why it needs administrator rights'),
     },
     always: true,
     writes: true,

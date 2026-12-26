@@ -36,7 +36,7 @@
               ? `${name} wants to go online`
               : `${name} wants to use ${request.tool}`,
   );
-  const icon = $derived(request.kind === 'question' ? 'question' : request.kind === 'plan' ? 'list' : request.kind === 'secret' ? 'key' : action === 'edit' ? 'pencil' : action === 'web' ? 'globe' : request.title ? 'agent' : 'terminal');
+  const icon = $derived(request.kind === 'question' ? 'question' : request.kind === 'plan' ? 'list' : request.kind === 'secret' ? 'key' : request.tool === 'run_as_admin' ? 'shield' : action === 'edit' ? 'pencil' : action === 'web' ? 'globe' : request.title ? 'agent' : 'terminal');
   const lines = $derived((request.body ?? '').split('\n'));
   const diff = $derived(request.tool === 'Edit' || request.tool === 'MultiEdit');
   const answers = $derived(
@@ -130,6 +130,7 @@
       <button class="btn primary" disabled={!secret && !request.saved} onclick={give}>{request.saved && !secret ? 'Allow' : 'Save'}</button>
     </div>
   {:else}
+    {#if request.why}<p class="why">{request.why}</p>{/if}
     {#if request.kind === 'plan'}
       <div class="well plan"><Markdown text={request.body ?? ''} /></div>
     {:else}

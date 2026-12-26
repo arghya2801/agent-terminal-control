@@ -170,6 +170,12 @@ names only this Windows user. Codex's sandbox runs as another account and cannot
 tool tells Codex to run that command outside it. Kept secrets are in `secrets.dat`, sealed like
 `accounts.dat`.
 
+`run_as_admin` (`admin.go`) starts Windows PowerShell with the verb `runas`, which brings up UAC. The
+command travels on the command line and its output comes back through a named pipe, because another
+program of the same user could swap a script or output file before the elevated process opens it.
+ATC cannot end an elevated process. `go test` runs the same path with the verb `open`; UAC itself
+needs a person.
+
 On the page, `src/agent/agent.svelte.ts` keeps one session per tab and `apply.ts` turns
 events into state. The manager's agent tabs (`openAgentTab`) have `term: null`; App
 portals an `AgentView` into each one's pane, so split, mosaic and zoom apply as they do to
