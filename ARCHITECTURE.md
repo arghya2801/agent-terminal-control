@@ -158,6 +158,12 @@ brings the answer back. `show_html` needs no answer: the call's own item carries
 and `HtmlCard.svelte` draws it in the viewer's sandbox. Chats started without tools and
 terminal tabs have none of this.
 
+`atc_start` and `atc_send` ask with ATC's own card (`askUser` in `agent.svelte.ts`), in every mode,
+once per chat for starting and once per tab for messages. `childMode` in `delegate.ts` picks a mode
+no looser than the parent's, and the prompt waits until the child reports it. A child has
+`Tab.startedBy` and cannot start agents. Its key is null after a restart: the title stays, and
+nothing stops the child any more.
+
 On the page, `src/agent/agent.svelte.ts` keeps one session per tab and `apply.ts` turns
 events into state. The manager's agent tabs (`openAgentTab`) have `term: null`; App
 portals an `AgentView` into each one's pane, so split, mosaic and zoom apply as they do to

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { HTML_CAP } from './events.ts';
 import type { AgentEvent, ToolAnswer } from './protocol.ts';
 
-/** What ATC adds to the agents' own tools (#348, #349), the same for Claude and Codex.
+/** What ATC adds to the agents' own tools (#348, #349, #415), the same for Claude and Codex.
  *  Every session pays for a description in context, so they are short. */
 const TOOLS = [
   {
@@ -19,7 +19,39 @@ const TOOLS = [
     shape: { title: z.string().describe('A few words'), html: z.string().max(HTML_CAP) },
     always: true,
   },
-] satisfies { name: string; description: string; shape: z.ZodRawShape; always?: boolean }[];
+  {
+    name: 'atc_tabs',
+    description: "List the tabs open in ATC, with each one's id, project, agent and state.",
+    shape: {},
+  },
+  {
+    name: 'atc_read',
+    description: 'Read the last messages of another chat open in ATC.',
+    shape: { tab: z.string().describe('Id from atc_tabs'), messages: z.number().int().min(1).max(50).optional().describe('Default 6') },
+  },
+  {
+    name: 'atc_start',
+    description: 'Start another agent in its own ATC tab, Claude or Codex, and give it a task. It knows nothing of this conversation. The user sees the tab. For work to hand to the other provider or to run beside yours.',
+    shape: {
+      prompt: z.string().min(1),
+      provider: z.enum(['claude', 'codex']).optional().describe('Default: yours'),
+      project: z.string().optional().describe("Name or folder of a project in ATC. Default: this chat's folder"),
+      model: z.string().optional(),
+    },
+    writes: true,
+  },
+  {
+    name: 'atc_send',
+    description: 'Send a message to another chat open in ATC. A working one gets it when it stops.',
+    shape: { tab: z.string(), message: z.string().min(1) },
+    writes: true,
+  },
+  {
+    name: 'atc_wait',
+    description: 'Wait until none of these chats is working, then get the state and last reply of each.',
+    shape: { tabs: z.array(z.string()).min(1).max(10), minutes: z.number().min(0.1).max(60).optional().describe('Longest wait, default 10') },
+  },
+] satisfies { name: string; description: string; shape: z.ZodRawShape; always?: boolean; writes?: boolean }[];
 
 const PREFIX = 'mcp__atc__';
 /** Claude names MCP tools by their server; ATC's own go by their name alone. */
@@ -75,7 +107,7 @@ export class Calls {
             const a = await this.run(t.name, args);
             return { content: [{ type: 'text' as const, text: a.text }], isError: a.error };
           },
-          { annotations: { readOnlyHint: true }, alwaysLoad: 'always' in t },
+          { annotations: { readOnlyHint: !('writes' in t) }, alwaysLoad: 'always' in t },
         ),
       ),
     });

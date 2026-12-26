@@ -21,7 +21,8 @@
 
   const action = $derived(toolAction(request.tool));
   const title = $derived(
-    request.kind === 'question'
+    request.title ? request.title
+    : request.kind === 'question'
       ? `${name} has a question`
       : request.kind === 'plan'
         ? `${name} has a plan for you to approve`
@@ -33,7 +34,7 @@
               ? `${name} wants to go online`
               : `${name} wants to use ${request.tool}`,
   );
-  const icon = $derived(request.kind === 'question' ? 'question' : request.kind === 'plan' ? 'list' : action === 'edit' ? 'pencil' : action === 'web' ? 'globe' : 'terminal');
+  const icon = $derived(request.kind === 'question' ? 'question' : request.kind === 'plan' ? 'list' : action === 'edit' ? 'pencil' : action === 'web' ? 'globe' : request.title ? 'agent' : 'terminal');
   const lines = $derived((request.body ?? '').split('\n'));
   const diff = $derived(request.tool === 'Edit' || request.tool === 'MultiEdit');
   const answers = $derived(
@@ -109,9 +110,10 @@
     {:else}
       <pre class="well" class:cmd={action === 'command'}>{#if request.body && request.body !== request.input}{#each lines as l}<span class:add={diff && l.startsWith('+')} class:del={diff && l.startsWith('-')}>{l}</span>{'\n'}{/each}{:else}{request.input}{/if}</pre>
     {/if}
+    {#if request.note}<p class="note">{request.note}</p>{/if}
     <div class="actions">
       <!-- Codex's decline takes no reason. -->
-      {#if name === 'Codex'}<span class="grow"></span>{:else}<input class="field grow" placeholder={request.kind === 'plan' ? 'What to change (optional)' : `Why not? (optional, sent with Deny)`} aria-label={request.kind === 'plan' ? 'What to change' : 'Reason for denying'} bind:value={reason} />{/if}
+      {#if name === 'Codex' && !request.title}<span class="grow"></span>{:else}<input class="field grow" placeholder={request.kind === 'plan' ? 'What to change (optional)' : `Why not? (optional, sent with Deny)`} aria-label={request.kind === 'plan' ? 'What to change' : 'Reason for denying'} bind:value={reason} />{/if}
       {#if request.kind === 'plan'}
         <button class="btn" onclick={deny}>Keep planning</button>
         <button class="btn primary" onclick={() => onAnswer({ allow: true })}>Approve plan</button>
@@ -126,6 +128,11 @@
 </section>
 
 <style>
+  .note {
+    margin: 8px 0 10px;
+    color: var(--fg-dim);
+    font-size: calc(12px * var(--chat-scale, 1));
+  }
   .card {
     --tone: var(--accent);
     padding: 12px 14px 12px;

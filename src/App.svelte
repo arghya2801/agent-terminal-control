@@ -304,7 +304,7 @@
         ...(t.provider && t.term ? { terminal: true as const } : {}),
         ...(t.account ? { account: t.account } : {}),
       };
-      const done = { ...(t.done ? { done: true as const } : {}), ...(t.stoppedAt ? { since: t.stoppedAt } : {}) };
+      const done = { ...(t.done ? { done: true as const } : {}), ...(t.stoppedAt ? { since: t.stoppedAt } : {}), ...(t.startedBy ? { startedBy: t.startedBy.title } : {}) };
       const sessionId = sessionIdOf(t);
       if (sessionId && t.cwd) return { kind: 'session', provider: t.provider ?? 'claude', sessionId, cwd: t.cwd, ...common, ...done, ...(agents[t.key]?.resumeAt ? { resumeAt: agents[t.key].resumeAt! } : {}) };
       if (t.provider && t.cwd) return { kind: 'agent', provider: t.provider, cwd: t.cwd, ...common, ...done };
@@ -357,6 +357,7 @@
         await guard(() => openTab(key, `pwsh ${counter}`, { cwd: t.cwd }, t.projectKey));
       }
       if (t.customTitle) renameTab(key, t.customTitle);
+      if (t.kind !== 'shell' && t.startedBy && getTab(key)) getTab(key)!.startedBy = { key: null, title: t.startedBy };
       if (t.kind !== 'shell' && t.done) markDone(key);
       if (t.kind !== 'shell' && t.since) restoreStopped(key, t.since);
       keys.push(key);
@@ -479,6 +480,7 @@
       attention: t.attention,
       asking: t.asking,
       done: t.done,
+      startedBy: t.startedBy?.title,
       queued: t.queued,
       cwd: t.cwd,
       activity: t.activity,

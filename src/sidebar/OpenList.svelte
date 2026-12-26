@@ -132,6 +132,7 @@
     <span class="title"><Highlight text={tab.title} {query} /></span>
     <span class="meta">
       {#if show.project && ui?.openGroup !== 'project' && projectName(tab.projectKey)}<span class="project"><Highlight text={projectName(tab.projectKey)} {query} /></span>{/if}
+      {#if tab.startedBy}<span class="project" title="Started by the agent in {tab.startedBy}">from {tab.startedBy}</span>{/if}
       {#if worktrees.get(tab.key)}<span class="project" title="In a git worktree on {worktrees.get(tab.key)}">{worktrees.get(tab.key)}</span>{/if}
       {#if tab.snoozedUntil && !naming.has(tab.key)}<time>until {untilText(tab.snoozedUntil, now)}</time>{:else if show.state || naming.has(tab.key)}<time style:color={idleColor(tab)}>{naming.has(tab.key) ? 'Naming…' : `${stateWord(tab.mark, tab.agents)} ${relativeTime(tab.since, now)}`}</time>{/if}
       {#if show.context && fill !== undefined}<span class="ctx" class:full={fill >= 0.8} title="Context window {Math.round(fill * 100)}% full">{Math.round(fill * 100)}%</span>{/if}

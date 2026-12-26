@@ -5,6 +5,7 @@
   import Said from './Said.svelte';
   import PromptRail from './PromptRail.svelte';
   import RequestCard from './RequestCard.svelte';
+  import { MODES } from './delegate';
   import ToolLine, { toolIcon, toolStatus } from './ToolLine.svelte';
   import ChipMenu, { type MenuSection } from './ChipMenu.svelte';
   import Icon from '../lib/Icon.svelte';
@@ -43,17 +44,6 @@
   const name = $derived(providerName(provider));
   const s = $derived(agents[tabKey]);
   const request = $derived(s?.requests[0]);
-  const MODES: Record<string, string> = {
-    default: 'Ask first',
-    acceptEdits: 'Accept edits',
-    plan: 'Plan',
-    auto: 'Auto',
-    bypassPermissions: 'Bypass',
-    dontAsk: "Don't ask",
-    'read-only': 'Read only',
-    workspace: 'Auto',
-    'full-access': 'Full access',
-  };
   // The CLI reports the full model id; the picker lists aliases that resolve to one.
   // Claude's `default` alias is shown as the family it stands for, so prefer that alias.
   const model = $derived.by(() => {
