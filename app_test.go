@@ -252,7 +252,7 @@ func TestGitChangesCountsTheDiffAndUntrackedFiles(t *testing.T) {
 			t.Fatal(string(out))
 		}
 	}
-	run("init", "-q")
+	run("init", "-q", "-b", "work")
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0600)
 	run("add", ".")
 	run("commit", "-qm", "first")
@@ -260,7 +260,7 @@ func TestGitChangesCountsTheDiffAndUntrackedFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "new file.txt"), []byte("x"), 0600)
 	c, e := a.GitChanges(dir)
 	got := core.Obj(c)
-	if got["files"] != int64(1) || got["insertions"] != int64(2) || got["deletions"] != int64(1) || got["untracked"] != int64(1) || e != nil {
+	if got["files"] != int64(1) || got["insertions"] != int64(2) || got["deletions"] != int64(1) || got["untracked"] != int64(1) || got["branch"] != "work" || e != nil {
 		t.Fatal(got, e)
 	}
 }

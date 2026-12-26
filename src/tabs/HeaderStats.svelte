@@ -99,7 +99,7 @@
   svg.working {
     stroke: var(--warn);
   }
-  @media (max-width: 900px) {
+  @container bar (max-width: 720px) {
     .stats {
       display: none;
     }

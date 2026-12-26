@@ -897,6 +897,11 @@ func (a *App) GitChanges(dir string) (any, error) {
 		n, _ := strconv.ParseInt(m[1], 10, 64)
 		out[map[string]string{"file": "files", "insertion": "insertions", "deletion": "deletions"}[m[2]]] = n
 	}
+	branch, e := git("branch", "--show-current")
+	if branch = strings.TrimSpace(branch); e == nil && branch == "" {
+		branch, _ = git("rev-parse", "--short", "HEAD")
+	}
+	out["branch"] = strings.TrimSpace(branch)
 	return out, nil
 }
 

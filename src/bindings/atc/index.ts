@@ -12,5 +12,7 @@ export {
     FileFilter,
     FileView,
     Hit,
+    Machine,
+    PullRequest,
     Turn
 } from "./models.js";

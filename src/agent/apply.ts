@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentRequest, BackgroundTask, ChatItem, Command, Model, Step } from '../../sidecar/protocol';
+import type { SubAgent, AgentEvent, AgentRequest, BackgroundTask, ChatItem, Command, Model, Step } from '../../sidecar/protocol';
 
 /** Everything the chat view shows for one session, built only from sidecar events. */
 export interface AgentState {
@@ -31,10 +31,13 @@ export interface AgentState {
   suggestion: string | null;
   /** For the `@` menu, as the last `files` answer listed them. */
   files: string[];
+  /** The chat's subagents, and the conversation of the one the sidebar shows (#389). */
+  subagents: SubAgent[];
+  agentChat: { agent: string; items: ChatItem[] } | null;
 }
 
 export function emptyState(): AgentState {
-  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, limit: null, resumeAt: null, suggestion: null, files: [] };
+  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, limit: null, resumeAt: null, suggestion: null, files: [], subagents: [], agentChat: null };
 }
 
 /** Its own background agents, which it waits for once its turn is over (#351, #423): `local_agent`,
@@ -86,7 +89,7 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       return;
     }
     case 'clear':
-      Object.assign(s, { items: [], requests: [], plan: [], suggestion: null });
+      Object.assign(s, { items: [], requests: [], plan: [], suggestion: null, subagents: [], agentChat: null });
       return;
     case 'dormant':
       s.dormant = true;
@@ -171,6 +174,15 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
     case 'files':
       s.files = ev.files;
       return;
+    case 'agents':
+      s.subagents = ev.agents;
+      return;
+    case 'agentChat': {
+      const chat = emptyState();
+      for (const e of ev.events) apply(chat, e, 0);
+      s.agentChat = { agent: ev.agent, items: chat.items };
+      return;
+    }
     case 'error':
       notify(s, ev.message, true);
       return;

@@ -156,10 +156,18 @@ export function shells(): Promise<string[]> { return App.Shells(); }
 /** With `chat`, the agent starts with the chat arguments from settings: no tools for Claude, a read-only sandbox for Codex. */
 export function agentCommand(provider: AgentProvider, sessionId: string | null = null, chat = false): Promise<string> { return App.AgentCommand(provider, sessionId ?? '', chat); }
 
-export interface GitChanges { files: number; insertions: number; deletions: number; untracked: number }
+export interface GitChanges { files: number; insertions: number; deletions: number; untracked: number; /** The commit, when no branch is checked out. */ branch: string }
 
 /** What changed in a working tree since HEAD; null outside git. */
 export function gitChanges(dir: string): Promise<GitChanges | null> { return orNull(App.GitChanges(dir)); }
+
+export interface Machine { cpu: number; memoryUsed: number; memoryTotal: number; drive: string; diskUsed: number; diskTotal: number }
+/** How busy this computer is, and how full the drive that holds `dir`. */
+export function machine(dir: string): Promise<Machine> { return App.Machine(dir); }
+
+export interface PullRequest { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; passed: number; failed: number; pending: number }
+/** The pull request of `dir`'s branch, through the GitHub CLI; null when there is none to show. */
+export function pullRequest(dir: string): Promise<PullRequest | null> { return orNull(App.PullRequest(dir)); }
 
 /** The last turns of a session's transcript, read without starting it. */
 export function sessionPreview(file: string): Promise<{ role: 'user' | 'assistant' | 'tool'; text: string }[]> { return App.SessionPreview(file) as never; }

@@ -24,6 +24,14 @@ export function relativeTime(ms: number, now: number = Date.now()): string {
 export const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 export const fullTime = (ms: number) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' });
 
+/** "42s", "3m 05s", "1h 12m". */
+export function duration(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+}
+
 /** Middle-elide a path so both the drive and the leaf stay readable in a tooltip. */
 export function shortenPath(path: string, max = 44): string {
   if (path.length <= max) return path;

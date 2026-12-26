@@ -12,6 +12,7 @@
 
 export type Action =
   | 'toggleSidebar'
+  | 'toggleSide'
   | 'newTab'
   | 'toggleDebug'
   | 'closeTab'
@@ -61,6 +62,7 @@ interface Binding {
 
 const BINDINGS: Binding[] = [
   { key: 'b', ctrl: true, shift: true, action: 'toggleSidebar' },
+  { key: 'e', ctrl: true, shift: true, action: 'toggleSide' },
   { key: 't', ctrl: true, shift: true, action: 'newTab' },
   { key: 'w', ctrl: true, shift: true, action: 'closeTab' },
   { key: 'd', ctrl: true, shift: true, action: 'toggleDebug' },
@@ -132,6 +134,7 @@ const DESCRIPTIONS: Record<Action, { group: Group; label: string }> = {
   toggleMosaic: { group: 'View', label: 'Show every tab at once, or back to one' },
   toggleAgentView: { group: 'View', label: 'Switch an agent tab between chat and terminal' },
   toggleSidebar: { group: 'View', label: 'Show or hide the sidebar' },
+  toggleSide: { group: 'View', label: 'Show or hide the right sidebar' },
   palette: { group: 'View', label: 'Command palette' },
   pickTheme: { group: 'View', label: 'Change theme' },
   focusSearch: { group: 'View', label: 'Filter the sidebar' },

@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { relative } from 'node:path';
-import { getSessionMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { getSessionMessages, getSubagentMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { clip, emit, Inbox, log, summarize, textOf } from './events.ts';
-import type { AgentEvent, AgentRequest, Answer, BackgroundTask, Image, Model, Step } from './protocol.ts';
+import type { AgentEvent, AgentRequest, Answer, BackgroundTask, Image, Model, Step, SubAgent } from './protocol.ts';
+import { claudeSubagents } from './subagents.ts';
 
 /** How a Claude process starts, from settings: the CLI, its arguments, extra environment. */
 type Launch = { cwd: string; exe: string; args: string[]; env?: Record<string, string> };
@@ -352,6 +353,8 @@ export class Claude {
           const id = `${mid}:${k}`;
           if (b.type === 'text') out({ t: 'item', item: { id, kind: 'assistant', text: b.text, parent } });
           else if (b.type === 'thinking' && b.thinking) out({ t: 'item', item: { id, kind: 'thinking', text: b.thinking, parent } });
+          // How a subagent gives its report to the agent that started it.
+          else if (b.name === 'SubagentHandback') out({ t: 'item', item: { id: b.id, kind: 'assistant', text: String(b.input?.message ?? ''), parent } });
           else if (b.type === 'tool_use' || b.type === 'server_tool_use') {
             out({ t: 'item', item: { id: b.id, kind: 'tool', tool: b.name, ...summarize(b.name, b.input ?? {}), parent } });
             if (/^(CronCreate|ScheduleWakeup)$/.test(b.name) && out === this.live) this.scheduled = true;
@@ -562,6 +565,29 @@ export class Claude {
 
   stopTask(task: string) {
     void this.q?.stopTask(task).catch((e) => this.live({ t: 'error', message: `Can't stop the task: ${e?.message ?? e}` }));
+  }
+
+  subagents(): Promise<SubAgent[]> {
+    return this.session ? claudeSubagents(this.session, new Set([...this.bg.keys(), ...this.running])) : Promise.resolve([]);
+  }
+
+  /** A subagent's conversation, from its own transcript. */
+  async agentChat(agent: string): Promise<AgentEvent[]> {
+    const messages = await getSubagentMessages(this.session, agent);
+    // As its messages come in while it runs: `parent` keeps them out of this chat's own
+    // state, and the block numbers start over.
+    const blocks = this.blocks;
+    this.blocks = new Map();
+    try {
+      return timedHistory(messages, (m, out) =>
+        this.handle({ ...m, parent_tool_use_id: agent } as unknown as SDKMessage, (ev) => {
+          if (ev.t === 'item' && ev.item.id === agent) return;
+          out(ev.t === 'item' ? { t: 'item', item: { ...ev.item, parent: null } } : ev);
+        }),
+      );
+    } finally {
+      this.blocks = blocks;
+    }
   }
 
   mode(mode: string) {

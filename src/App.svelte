@@ -12,8 +12,8 @@
   import StatusDot from './lib/StatusDot.svelte';
   import DebugOverlay from './debug/DebugOverlay.svelte';
   import ProjectFiles from './sidebar/ProjectFiles.svelte';
-  import Viewer from './lib/Viewer.svelte';
-  import { viewable, viewer } from './lib/viewed.svelte';
+  import RightSidebar from './side/RightSidebar.svelte';
+  import { side, viewable } from './lib/viewed.svelte';
   import Sidebar from './sidebar/Sidebar.svelte';
   import FindBar from './terminal/FindBar.svelte';
   import SettingsPanel from './settings/SettingsPanel.svelte';
@@ -405,7 +405,8 @@
   }
 
   let viewerDrag = $state<number | null>(null);
-  const viewerWidth = $derived(viewerDrag ?? appState.settings?.ui.viewerWidth ?? 560);
+  const viewerWidth = $derived(viewerDrag ?? appState.settings?.ui.viewerWidth ?? 440);
+  const toggleSide = () => (side.open ? side.close() : side.show());
   function startViewerResize(e: PointerEvent) {
     const from = viewerWidth;
     dragEdge(e, (dx) => (viewerDrag = Math.min(1600, Math.max(280, from - dx))), () => {
@@ -901,7 +902,7 @@
     }));
   }
   const ACTION_ICONS: Partial<Record<Action, IconName>> = {
-    newTab: 'plus', closeTab: 'close', renameTab: 'pencil', toggleSplit: 'split', toggleSidebar: 'sidebar',
+    newTab: 'plus', closeTab: 'close', renameTab: 'pencil', toggleSplit: 'split', toggleSidebar: 'sidebar', toggleSide: 'sideRight',
     openSettings: 'settings', openUsage: 'usage', showShortcuts: 'keyboard', find: 'search', focusSearch: 'search',
     askAgent: 'agent', openAgentHere: 'agent', openShellHere: 'terminal', toggleDebug: 'pulse', pickTheme: 'sparkle', launcher: 'folder',
   };
@@ -1056,6 +1057,9 @@
     switch (action) {
       case 'toggleSidebar':
         void toggleSidebar();
+        break;
+      case 'toggleSide':
+        toggleSide();
         break;
       case 'newTab':
         void newTab();
@@ -1308,7 +1312,7 @@
   $effect(() => {
     void width;
     void viewerWidth;
-    void viewer.shown;
+    void side.open;
     refit();
   });
 
@@ -1352,10 +1356,11 @@
     <button class="bar-btn" onclick={() => requestSwitch(shown.key)} title="{label} ({chord('toggleAgentView') ?? 'no shortcut'})" aria-label={label}><Icon name={shown.terminal ? 'chat' : 'terminal'} size={14} /></button>
   {/if}
   {@render actions?.()}
+  <button class="bar-btn" class:on={side.open} onclick={toggleSide} title="Right sidebar: overview, agents and instructions ({chord('toggleSide') ?? 'no shortcut'})" aria-label="Toggle right sidebar" aria-pressed={side.open}><Icon name="sideRight" /></button>
   <button class="bar-btn more" onclick={moreMenu} title="Usage, settings and shortcuts" aria-label="More"><Icon name="more" /></button>
 {/snippet}
 
-<div class="app" style="--panel: {open ? width : 0}px; --viewer: {viewer.shown ? `min(${viewerWidth}px, calc(100vw - ${(open ? width : 0) + 300}px))` : '0px'}">
+<div class="app" style="--panel: {open ? width : 0}px; --viewer: {side.open ? `min(${viewerWidth}px, calc(100vw - ${(open ? width : 0) + 300}px))` : '0px'}">
 
   <aside class="panel" inert={popup}>
     {#if open}
@@ -1569,10 +1574,10 @@
     </div>
   </section>
 
-  {#if viewer.shown}
-    <aside class="viewer" aria-label="Viewer" inert={popup}>
-      <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the viewer" title="Drag to resize" onpointerdown={startViewerResize}></div>
-      <Viewer shown={viewer.shown} />
+  {#if side.open}
+    <aside class="viewer" aria-label="Right sidebar" inert={popup}>
+      <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the right sidebar" title="Drag to resize" onpointerdown={startViewerResize}></div>
+      <RightSidebar tab={shown} session={shownSession} project={activeProject()?.path ?? shown?.cwd ?? ''} changes={shown ? changes[shown.key] : null} onUsage={openUsage} />
     </aside>
   {/if}
 
@@ -1625,6 +1630,7 @@
     left: -4px;
   }
   .bar {
+    container: bar / inline-size;
     display: flex;
     flex: none;
     align-items: center;
@@ -1636,6 +1642,13 @@
   }
   .grow {
     flex: 1;
+  }
+  @container bar (max-width: 720px) {
+    .where,
+    .sep,
+    .shown .bar-btn {
+      display: none;
+    }
   }
   .shown {
     display: flex;

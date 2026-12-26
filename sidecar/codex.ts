@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { clip, emit, firstLine, log, textOf } from './events.ts';
-import type { AgentEvent, AgentRequest, Answer, BackgroundTask, ChatItem, Image, Model, Tokens } from './protocol.ts';
+import type { AgentEvent, AgentRequest, Answer, BackgroundTask, ChatItem, Image, Model, SubAgent, Tokens } from './protocol.ts';
 
 type Out = (ev: AgentEvent) => void;
 type Obj = Record<string, any>;
@@ -60,6 +60,8 @@ function threadOptions(args: string[]): { thread: Obj; server: string[] } {
   return { thread, server };
 }
 
+const agentName = (path: unknown) => String(path ?? '').split('/').at(-1) || 'Subagent';
+
 /** A Codex thread item as a chat item, or null for kinds the chat does not show. */
 function itemOf(it: Obj): ChatItem | null {
   const done = it.status !== 'inProgress';
@@ -94,8 +96,10 @@ function itemOf(it: Obj): ChatItem | null {
       return { id: it.id, kind: 'notice', text: 'Conversation compacted' };
     case 'collabAgentToolCall': {
       const states = Object.values(it.agentsStates ?? {}) as Obj[];
-      return { id: it.id, kind: 'tool', tool: 'Agent', input: firstLine(it.prompt ?? it.tool ?? ''), body: clip(it.prompt ?? ''), output: states.map((s) => [s.status, s.message].filter(Boolean).join(': ')).join('\n'), done, error: it.status === 'failed', agentModel: [it.model, it.reasoningEffort].filter(Boolean).join(' ') || undefined };
+      return { id: it.id, kind: 'tool', tool: it.tool === 'spawnAgent' ? 'Agent' : it.tool, input: firstLine(it.prompt ?? ''), body: clip(it.prompt ?? ''), output: states.map((s) => [s.status, s.message].filter(Boolean).join(': ')).join('\n'), done, error: it.status === 'failed', agentModel: [it.model, it.reasoningEffort].filter(Boolean).join(' ') || undefined, agentId: it.receiverThreadIds?.[0] };
     }
+    case 'subAgentActivity':
+      return it.kind === 'started' ? { id: it.id, kind: 'tool', tool: 'Agent', input: agentName(it.agentPath), done: true, agentModel: [it.model, it.reasoningEffort].filter(Boolean).join(' ') || undefined, agentId: it.agentThreadId } : null;
   }
   return null;
 }
@@ -280,6 +284,9 @@ export class Codex {
   /** The agents this thread spawned that are in a turn, by their threads, and what each is called. */
   private agents = new Map<string, BackgroundTask & { turn: string }>();
   private names = new Map<string, string>();
+  private spent = new Map<string, number>();
+  /** What each of them is doing now. Codex writes a step to its transcript when it ends. */
+  private doing = new Map<string, Map<string, ChatItem>>();
   private n = 0;
   private thread = '';
   private turn = '';
@@ -427,8 +434,16 @@ export class Codex {
     if (method === 'turn/started') this.agents.set(p.threadId, { id: p.threadId, kind: 'local_agent', description: this.names.get(p.threadId) ?? 'Subagent', since: Date.now(), turn: p.turn.id });
     else if (method === 'turn/completed') {
       this.agents.delete(p.threadId);
+      this.doing.delete(p.threadId);
       this.drop(p.threadId);
     } else if (method === 'serverRequest/resolved') return this.notify(method, p);
+    else if (method === 'thread/tokenUsage/updated') return void this.spent.set(p.threadId, p.tokenUsage?.total?.totalTokens ?? 0);
+    else if (method === 'item/completed') return void this.doing.get(p.threadId)?.delete(p.item?.id);
+    else if (method === 'item/started') {
+      const item = itemOf(p.item ?? {});
+      if (item) this.doing.set(p.threadId, (this.doing.get(p.threadId) ?? new Map()).set(item.id, item));
+      return;
+    }
     else return;
     this.live({ t: 'background', tasks: [...this.agents.values()] });
   }
@@ -476,7 +491,7 @@ export class Codex {
       }
       case 'item/started':
       case 'item/completed': {
-        if (p.item?.type === 'subAgentActivity') return void this.names.set(p.item.agentThreadId, String(p.item.agentPath).split('/').at(-1) || 'Subagent');
+        if (p.item?.type === 'subAgentActivity') this.names.set(p.item.agentThreadId, agentName(p.item.agentPath));
         const item = itemOf(p.item);
         // The page sent this message's images and still holds them; only their count comes back.
         const { images, ...rest } = item ?? {};
@@ -672,6 +687,37 @@ export class Codex {
     this.turns = (r.thread?.turns ?? []).map((t: Obj) => t.id);
     this.live({ t: 'clear' });
     this.live({ t: 'history', events: historyOf(r.thread ?? {}) });
+  }
+
+  /** The threads this one spawned, at any depth. */
+  async subagents(): Promise<SubAgent[]> {
+    if (!this.thread) return [];
+    const r = await (this.server ?? this.reader).call('thread/list', { ancestorThreadId: this.thread, sourceKinds: ['subAgent', 'subAgentThreadSpawn', 'subAgentOther'], sortDirection: 'asc', limit: 100 });
+    const all = new Map<string, Obj>((r.data ?? []).map((t: Obj) => [t.id, t]));
+    // An older Codex ignores the filter and lists every thread.
+    const mine = (t: Obj | undefined): boolean => !!t && (t.parentThreadId === this.thread || mine(all.get(t.parentThreadId)));
+    return [...all.values()].filter(mine).map((t) => ({
+      id: t.id,
+      parent: t.parentThreadId === this.thread ? null : t.parentThreadId,
+      title: this.names.get(t.id) ?? agentName(t.source?.subAgent?.thread_spawn?.agent_path ?? t.name ?? t.agentNickname),
+      role: t.agentRole ?? undefined,
+      model: t.model ?? undefined,
+      state: this.agents.has(t.id) ? 'running' : 'done',
+      tokens: this.spent.get(t.id),
+      since: t.createdAt * 1000,
+      updated: t.updatedAt * 1000,
+    }));
+  }
+
+  async agentChat(agent: string): Promise<AgentEvent[]> {
+    const r = await (this.server ?? this.reader).call('thread/read', { threadId: agent, includeTurns: true });
+    const history = historyOf(r.thread ?? {});
+    const asked = history.some((ev) => ev.t === 'item' && ev.item.kind === 'user');
+    return [
+      ...(asked ? [] : [{ t: 'item' as const, item: { id: 'task', kind: 'notice' as const, text: 'Codex encrypts the task it gives a subagent, so it is not shown.' } }]),
+      ...history,
+      ...[...(this.doing.get(agent)?.values() ?? [])].map((item) => ({ t: 'item' as const, item })),
+    ];
   }
 
   /** Codex takes effort per turn, so this applies from the next message. */

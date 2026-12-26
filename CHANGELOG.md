@@ -19,7 +19,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Hover a thread to read what it has been about. The model that suggests names writes this for open threads every 3 hours, if they did anything. Settings > Agents turns it off. (#353)
 - Settings > Claude has fields for the common options of Claude Code's own settings file: model and context window, effort, permission mode, auto-compact, memory and more. (#359)
 - Right-click a project, or a tab in the Open view, and pick Instructions and memory to edit its CLAUDE.md, AGENTS.md, rules, Claude's memory of it and its settings. (#388)
-- HTML pages, images and CSV files open in a pane beside the chat, from a link, a Write or Edit line, or an html, csv or svg code block. A page takes its styles, scripts and images from its own folder, and the pane follows the file as it changes. (#331, #336)
+- A right sidebar beside the chat, from the header button or Ctrl+Shift+E. Overview shows the folder, branch, changes and pull request with its checks, the session's context, cost, tokens and tool calls, your plan limits, and this computer's CPU, memory and disk. Instructions edits the project's CLAUDE.md, AGENTS.md, rules and memory. The pull request needs the GitHub CLI. (#361)
+- The sidebar's Agents tab lists a chat's subagents, nested ones too, with their model, tokens and time. Click one, or Open its chat under its line in the chat, to read its conversation while it runs. This covers Claude and Codex, also in resumed chats. (#389)
+- HTML pages, images and CSV files open in the right sidebar, from a link, a Write or Edit line, or an html, csv or svg code block. A page takes its styles, scripts and images from its own folder, and the preview follows the file as it changes. (#331, #336)
 
 ### Changed
 - ATC looks for a newer version once a day, also while it stays open, not on every launch. Settings > Advanced > Check for updates sets how often, or never.
@@ -32,6 +34,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Base tokens in the message box, and the two settings for them. The number is in the context details, as First request.
 
 ### Fixed
+- A subagent's instructions no longer show in the chat as a message of yours.
 - Check for updates says so when it can't reach GitHub. It used to say ATC was up to date.
 - A Codex subagent's permission request shows as a card in the chat. ATC used to refuse it without asking. (#423)
 - A script in a previewed HTML file could reach ATC's own functions by loading ATC's address in its frame. Previews can no longer load any address. (#331)

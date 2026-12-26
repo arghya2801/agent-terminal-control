@@ -22,7 +22,7 @@
   import Tokens from './Tokens.svelte';
   import { cleanCommand, relativePaths, toolVerb } from './work';
   import FileEditor from '../lib/FileEditor.svelte';
-  import { viewable, viewer } from '../lib/viewed.svelte';
+  import { side, viewable, viewer } from '../lib/viewed.svelte';
   import { clippedLines } from '../../sidecar/clip';
   import { formatTokens } from '../lib/costs';
   import Markdown from './Markdown.svelte';
@@ -93,6 +93,7 @@
       {/each}
     </details>
   {/if}
+  {#if toolAction(item.tool) === 'agent' && !item.declined}<button class="open-chat" onclick={() => side.showAgent(item.agentId ?? item.id)} title="Read along in the sidebar">Open its chat</button>{/if}
   {#if status === 'failed' && !open && why}<p class="why">{why}</p>{/if}
   {#if open}
     <div class="detail">
@@ -118,6 +119,19 @@
   .tool {
     color: var(--fg-dim);
     font-size: calc(13px * var(--chat-scale, 1));
+  }
+  .open-chat {
+    margin: 0 0 4px 22px;
+    padding: 2px 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: calc(12px * var(--chat-scale, 1));
+    cursor: pointer;
+  }
+  .open-chat:hover {
+    text-decoration: underline;
   }
   .line {
     all: unset;

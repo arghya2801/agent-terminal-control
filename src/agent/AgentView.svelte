@@ -151,7 +151,8 @@
   const turns = $derived.by(() => {
     const out: Turn[] = [];
     for (const it of s?.items ?? []) {
-      if (it.kind === 'user') {
+      // A subagent's prompt is a step of the call that started it.
+      if (it.kind === 'user' && !it.parent) {
         out.push({ prompt: it, steps: [], end: null });
         continue;
       }
