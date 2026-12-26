@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockedScreen, claudeTitle, codexAgentsRun, formatMatches, relativeTime, shortenPath, tabMark, usableTitle, waitingAgents } from './format';
+import { blockedScreen, claudeTitle, codexAgentsRun, formatBytes, formatMatches, relativeTime, shortenPath, tabMark, usableTitle, waitingAgents } from './format';
 
 const NOW = 1_700_000_000_000;
 const MIN = 60_000;
@@ -152,4 +152,8 @@ describe('blockedScreen', () => {
     expect(blockedScreen('› run the tests\n\nAllow command?\n  npm test', 'codex')).toBe(true);
     expect(blockedScreen('Allow command?\n  npm test\n• Ran npm test\n› ', 'codex')).toBe(false);
   });
+});
+
+it('writes sizes with two digits at least', () => {
+  expect([0, 812, 1000, 4.2 * 2 ** 20, 143 * 2 ** 20, 1.7 * 2 ** 30].map(formatBytes)).toEqual(['0 B', '812 B', '1.0 KB', '4.2 MB', '143 MB', '1.7 GB']);
 });

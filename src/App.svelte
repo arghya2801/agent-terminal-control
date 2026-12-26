@@ -369,6 +369,14 @@
   let showFind = $state(false);
   type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup' | 'files';
   let page = $state<PageName | null>(null);
+  let settingsAt = $state<string | undefined>();
+  function openStorage() {
+    settingsAt = 's-storage';
+    page = 'settings';
+  }
+  $effect(() => {
+    if (page !== 'settings') settingsAt = undefined;
+  });
   /** Settings, setup and shortcuts open over the whole app, which waits behind them. */
   const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup' || page === 'files');
   /** Whose instructions and memory the `files` page shows. */
@@ -929,6 +937,7 @@
     const pages: Command[] = [
       { id: 'g:usage', label: 'Usage and spend', icon: 'usage', chord: chordFor('openUsage'), run: openUsage },
       { id: 'g:settings', label: 'Settings', icon: 'settings', chord: chordFor('openSettings'), run: () => (page = 'settings') },
+      { id: 'g:storage', label: 'Free disk space', detail: 'What ATC, Claude Code and Codex keep on disk', icon: 'folder', run: openStorage },
       ...(activeProject()?.path ? [{ id: 'g:files', label: `Instructions and memory of ${activeProject()!.name}`, icon: 'pencil' as const, run: () => openFiles(activeProject()!.path!, activeProject()!.name) }] : []),
       { id: 'g:shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', chord: chordFor('showShortcuts'), run: () => (page = 'shortcuts') },
     ];
@@ -1577,13 +1586,13 @@
   {#if side.open}
     <aside class="viewer" aria-label="Right sidebar" inert={popup}>
       <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the right sidebar" title="Drag to resize" onpointerdown={startViewerResize}></div>
-      <RightSidebar tab={shown} session={shownSession} project={activeProject()?.path ?? shown?.cwd ?? ''} changes={shown ? changes[shown.key] : null} onUsage={openUsage} />
+      <RightSidebar tab={shown} session={shownSession} project={activeProject()?.path ?? shown?.cwd ?? ''} changes={shown ? changes[shown.key] : null} onUsage={openUsage} onStorage={openStorage} />
     </aside>
   {/if}
 
   <!-- Popups, outside everything they make inert. -->
   {#if page === 'settings'}
-    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} project={activeProject()?.path ?? ''} />
+    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} project={activeProject()?.path ?? ''} section={settingsAt} openIds={tabs.flatMap((t) => tabToSession.get(t.key)?.split(':')[1] ?? [])} />
   {:else if page === 'setup'}
     <SetupPanel onClose={() => (page = null)} onSettings={() => (page = 'settings')} />
   {:else if page === 'shortcuts'}

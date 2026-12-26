@@ -338,6 +338,91 @@ export class PullRequest {
 }
 
 /**
+ * StorageEntry is a file or folder in Settings > Storage (#436).
+ */
+export class StorageEntry {
+    "name": string;
+    "path": string;
+    "dir": boolean;
+    "size": number;
+    "files": number;
+    "modified": number;
+
+    /**
+     * safe: made again when needed. temp: an agent's temporary files. chats and yours:
+     * gone for good. Empty: the app needs it, so it cannot be deleted.
+     */
+    "kind": string;
+    "note": string;
+
+    /** Creates a new StorageEntry instance. */
+    constructor($$source: Partial<StorageEntry> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("dir" in $$source)) {
+            this["dir"] = false;
+        }
+        if (!("size" in $$source)) {
+            this["size"] = 0;
+        }
+        if (!("files" in $$source)) {
+            this["files"] = 0;
+        }
+        if (!("modified" in $$source)) {
+            this["modified"] = 0;
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("note" in $$source)) {
+            this["note"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StorageEntry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StorageEntry {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StorageEntry($$parsedSource as Partial<StorageEntry>);
+    }
+}
+
+/**
+ * StorageFailure is what StorageDelete could not delete.
+ */
+export class StorageFailure {
+    "path": string;
+    "error": string;
+
+    /** Creates a new StorageFailure instance. */
+    constructor($$source: Partial<StorageFailure> = {}) {
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("error" in $$source)) {
+            this["error"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StorageFailure instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StorageFailure {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StorageFailure($$parsedSource as Partial<StorageFailure>);
+    }
+}
+
+/**
  * Turn is one exchange in a transcript: a prompt, a reply, or the tools a reply called.
  */
 export class Turn {

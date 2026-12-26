@@ -418,6 +418,44 @@ export function Shells(): $CancellablePromise<string[]> {
 }
 
 /**
+ * StorageDelete deletes files and folders from the lists above, or moves them to the
+ * Recycle Bin. It goes on past what it cannot delete and reports it.
+ */
+export function StorageDelete(paths: string[], forGood: boolean): $CancellablePromise<$models.StorageFailure[]> {
+    return $Call.ByID(3271435961, paths, forGood).then(($result: any) => {
+        return $$createType21($result);
+    });
+}
+
+/**
+ * StorageFolder lists what is in a folder, largest first.
+ */
+export function StorageFolder(path: string): $CancellablePromise<$models.StorageEntry[]> {
+    return $Call.ByID(2677955966, path).then(($result: any) => {
+        return $$createType23($result);
+    });
+}
+
+/**
+ * StorageRoots lists the folders ATC and the agents fill, without their sizes.
+ */
+export function StorageRoots(): $CancellablePromise<$models.StorageEntry[]> {
+    return $Call.ByID(2386936011).then(($result: any) => {
+        return $$createType23($result);
+    });
+}
+
+/**
+ * StorageSuggested lists what can go without losing anything: files made again when
+ * needed, and temporary folders unchanged for a week.
+ */
+export function StorageSuggested(): $CancellablePromise<$models.StorageEntry[]> {
+    return $Call.ByID(2024216965).then(($result: any) => {
+        return $$createType23($result);
+    });
+}
+
+/**
  * SuggestSessionName asks a small model for a short name for a session (#195).
  */
 export function SuggestSessionName(file: string): $CancellablePromise<string> {
@@ -456,7 +494,7 @@ export function Version(): $CancellablePromise<string> {
 
 export function ViewFile(name: string, have: number): $CancellablePromise<$models.FileView> {
     return $Call.ByID(1505665830, name, have).then(($result: any) => {
-        return $$createType20($result);
+        return $$createType24($result);
     });
 }
 
@@ -492,4 +530,8 @@ const $$createType16 = $Create.Array($$createType15);
 const $$createType17 = $models.Turn.createFrom;
 const $$createType18 = $Create.Array($$createType17);
 const $$createType19 = $Create.Array($Create.Any);
-const $$createType20 = $models.FileView.createFrom;
+const $$createType20 = $models.StorageFailure.createFrom;
+const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = $models.StorageEntry.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = $models.FileView.createFrom;

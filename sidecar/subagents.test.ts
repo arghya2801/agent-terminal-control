@@ -1,17 +1,19 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { claudeSubagents } from './subagents.ts';
 
 const had = process.env.CLAUDE_CONFIG_DIR;
+let home = '';
 afterEach(() => {
+  if (home) rmSync(home, { recursive: true, force: true });
   if (had === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = had;
 });
 
 it('lists a session\'s subagents, nested ones under the agent that started them', async () => {
-  const home = (process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'atc-agents-')));
+  home = process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'atc-agents-'));
   const dir = join(home, 'projects', 'p', 's1', 'subagents');
   mkdirSync(dir, { recursive: true });
   const reply = (at: number, id: string, output: number, call?: string) =>

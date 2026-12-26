@@ -12,13 +12,14 @@
   import type { TabSummary } from '../types';
 
   /** The pane right of the chat. It follows the focused tab (#361). */
-  let { tab, session, project, changes, onUsage }: {
+  let { tab, session, project, changes, onUsage, onStorage }: {
     tab: TabSummary | null;
     session: string | null;
     /** The tab's project folder, whose instructions and memory Files lists. */
     project: string;
     changes?: GitChanges | null;
     onUsage: () => void;
+    onStorage: () => void;
   } = $props();
 
   const s = $derived(tab ? agents[tab.key] : undefined);
@@ -95,7 +96,7 @@
   {:else if current === 'agents'}
     <Agents {tab} />
   {:else}
-    <div class="pad"><Overview {tab} {session} {changes} {onUsage} /></div>
+    <div class="pad"><Overview {tab} {session} {changes} {onUsage} {onStorage} /></div>
   {/if}
 </div>
 

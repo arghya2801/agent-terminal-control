@@ -168,6 +168,17 @@ export interface Machine { cpu: number; memoryUsed: number; memoryTotal: number;
 /** How busy this computer is, and how full the drive that holds `dir`. */
 export function machine(dir: string): Promise<Machine> { return App.Machine(dir); }
 
+/** A file or folder in Settings > Storage. An empty `kind` cannot be deleted; storage.go lists the rest. */
+export interface StorageEntry { name: string; path: string; dir: boolean; size: number; files: number; modified: number; kind: string; note: string }
+/** The folders ATC and the agents fill, without their sizes. */
+export async function storageRoots(): Promise<StorageEntry[]> { return (await App.StorageRoots()) ?? []; }
+/** What is in a folder, largest first. */
+export async function storageFolder(path: string): Promise<StorageEntry[]> { return (await App.StorageFolder(path)) ?? []; }
+/** Files made again when needed, and temporary ones unchanged for a week. */
+export async function storageSuggested(): Promise<StorageEntry[]> { return (await App.StorageSuggested()) ?? []; }
+/** Answers with what could not be deleted. */
+export async function storageDelete(paths: string[], forGood: boolean): Promise<{ path: string; error: string }[]> { return (await App.StorageDelete(paths, forGood)) ?? []; }
+
 export interface PullRequest { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; passed: number; failed: number; pending: number }
 /** The pull request of `dir`'s branch, through the GitHub CLI; null when there is none to show. */
 export function pullRequest(dir: string): Promise<PullRequest | null> { return orNull(App.PullRequest(dir)); }

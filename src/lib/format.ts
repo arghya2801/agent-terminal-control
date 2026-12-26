@@ -32,6 +32,16 @@ export function duration(ms: number): string {
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
 }
 
+/** "812 B", "4.2 MB", "143 MB", "1.7 GB". */
+export function formatBytes(n: number): string {
+  let i = 0;
+  while (n >= 999.5 && i < 4) {
+    n /= 1024;
+    i++;
+  }
+  return `${i && n < 9.95 ? n.toFixed(1) : Math.round(n)} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`;
+}
+
 /** Middle-elide a path so both the drive and the leaf stay readable in a tooltip. */
 export function shortenPath(path: string, max = 44): string {
   if (path.length <= max) return path;

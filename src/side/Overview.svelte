@@ -13,7 +13,7 @@
   import type { TabSummary } from '../types';
 
   /** The focused tab's folder, session and limits at a glance (#361). */
-  let { tab, session, changes, onUsage }: { tab: TabSummary; session: string | null; changes?: GitChanges | null; onUsage: () => void } = $props();
+  let { tab, session, changes, onUsage, onStorage }: { tab: TabSummary; session: string | null; changes?: GitChanges | null; onUsage: () => void; onStorage: () => void } = $props();
 
   const s = $derived(agents[tab.key]);
   const stats = $derived(session ? sessionStats(planState.costRows, session) : null);
@@ -139,6 +139,7 @@
     {@render meter('CPU', pc.cpu, `${Math.round(pc.cpu)}%`)}
     {#if pc.memoryTotal}{@render meter('Memory', (pc.memoryUsed / pc.memoryTotal) * 100, `${gb(pc.memoryUsed)} of ${gb(pc.memoryTotal)}`)}{/if}
     {#if pc.diskTotal}{@render meter(`Disk ${pc.drive}`, (pc.diskUsed / pc.diskTotal) * 100, `${gb(pc.diskTotal - pc.diskUsed)} free`)}{/if}
+    <button class="row" onclick={onStorage}><Icon name="folder" size={14} /><span class="text">Free disk space</span></button>
   </section>
 {/if}
 

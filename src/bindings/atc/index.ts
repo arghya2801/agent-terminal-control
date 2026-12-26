@@ -15,5 +15,7 @@ export {
     Hit,
     Machine,
     PullRequest,
+    StorageEntry,
+    StorageFailure,
     Turn
 } from "./models.js";
