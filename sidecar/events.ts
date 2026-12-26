@@ -69,6 +69,9 @@ export class Inbox<T> implements AsyncIterable<T> {
 import { clip, firstLine } from './clip.ts';
 export { clip, firstLine };
 
+/** A page `show_html` may draw, in characters. */
+export const HTML_CAP = 512_000;
+
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 /** Text of a string or of an array of content blocks, one block per line. */
@@ -101,6 +104,9 @@ export function summarize(tool: string, input: Record<string, unknown>): { input
     }
     case 'ExitPlanMode':
       return { input: 'Plan', body: clip(str(input.plan), 64 * 1024) };
+    // The chat draws the page, so it stays whole.
+    case 'show_html':
+      return { input: str(input.title), body: str(input.html).slice(0, HTML_CAP) };
     case 'TaskCreate':
       return { input: str(input.subject), body: str(input.description) };
     case 'TaskUpdate':
@@ -113,5 +119,5 @@ export function summarize(tool: string, input: Record<string, unknown>): { input
   }
   const keys = ['command', 'file_path', 'path', 'pattern', 'url', 'description', 'query', 'prompt', 'skill'];
   const first = keys.map((k) => str(input[k])).find(Boolean) ?? Object.values(input).map(str).find(Boolean) ?? '';
-  return { input: firstLine(first), body: clip(JSON.stringify(input, null, 2)) };
+  return { input: firstLine(first), body: Object.keys(input).length ? clip(JSON.stringify(input, null, 2)) : '' };
 }

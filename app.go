@@ -472,6 +472,26 @@ func (a *App) ModelInputPrices(models []string) core.Object {
 
 func (a *App) Version() string { return appVersion }
 
+// AtcInfo is what an agent running in ATC reads about it through its atc_info tool (#348).
+func (a *App) AtcInfo() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "ATC (Agent Terminal Control) %s, a Windows app for Claude Code and Codex sessions.\nSource and issues: https://github.com/arghya2801/agent-terminal-control\n", appVersion)
+	fmt.Fprintf(&b, "Settings: %s\n", filepath.Join(a.config, "settings.json"))
+	for _, log := range []struct{ name, what string }{{"atc.log", "the app"}, {"sidecar.log", "the process that runs the chats"}} {
+		path := filepath.Join(a.config, log.name)
+		raw, e := os.ReadFile(path)
+		if e != nil {
+			continue
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		fmt.Fprintf(&b, "\nLog of %s: %s\nIts last lines:\n", log.what, path)
+		for _, l := range lines[max(0, len(lines)-15):] {
+			fmt.Fprintf(&b, "  %.300s\n", strings.TrimSpace(l))
+		}
+	}
+	return b.String()
+}
+
 // FirstRun reports whether ATC started without a settings.json, as on a new install.
 func (a *App) FirstRun() bool { return a.firstRun }
 

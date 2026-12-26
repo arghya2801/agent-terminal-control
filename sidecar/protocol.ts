@@ -150,6 +150,12 @@ export interface Answer {
   answers?: Record<string, string[]>;
 }
 
+/** What a call to one of ATC's own tools gives back to the agent. */
+export interface ToolAnswer {
+  text: string;
+  error?: boolean;
+}
+
 export type AgentEvent =
   | { t: 'ready'; commands: Command[]; models: Model[]; model?: string; mode?: string; modes: string[]; effort?: string | null }
   | { t: 'session'; id: string }
@@ -190,13 +196,15 @@ export type AgentEvent =
   | { t: 'agents'; agents: SubAgent[] }
   /** A subagent's whole conversation, answering `agentChat`. */
   | { t: 'agentChat'; agent: string; events: AgentEvent[] }
+  /** The agent called one of ATC's own tools; the page answers with `callResult`. */
+  | { t: 'call'; call: string; tool: string; args: Record<string, unknown> }
   /** A provider's models, answering `catalog`, before any session of it runs. */
   | { t: 'catalog'; models: Model[] }
   | { t: 'error'; message: string }
   | { t: 'exit'; message?: string };
 
 export type AgentOp =
-  | { op: 'open'; id: string; provider: Provider; cwd: string; resume?: string; exe: string; args: string[]; env?: Record<string, string>; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean }
+  | { op: 'open'; id: string; provider: Provider; cwd: string; resume?: string; exe: string; args: string[]; env?: Record<string, string>; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean }
   | { op: 'catalog'; id: string; provider: Provider; cwd: string; exe: string; args: string[]; env?: Record<string, string> }
   | { op: 'effort'; id: string; effort: string | null }
   | { op: 'send'; id: string; text: string; images?: Image[]; priority?: 'next' }
@@ -204,6 +212,7 @@ export type AgentOp =
   | { op: 'stopTask'; id: string; task: string }
   | { op: 'btw'; id: string; question: string }
   | { op: 'answer'; id: string; request: string; answer: Answer }
+  | ({ op: 'callResult'; id: string; call: string } & ToolAnswer)
   | { op: 'mode'; id: string; mode: string }
   | { op: 'model'; id: string; model: string }
   /** Title the session through the agent's own rename. */

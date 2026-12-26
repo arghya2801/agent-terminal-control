@@ -1,7 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { clip, emit, firstLine, log, textOf } from './events.ts';
+import { clip, emit, firstLine, log, summarize, textOf } from './events.ts';
 import type { AgentEvent, AgentRequest, Answer, BackgroundTask, ChatItem, Image, Model, SubAgent, Tokens } from './protocol.ts';
+import { Calls, codexTools } from './tools.ts';
 
 type Out = (ev: AgentEvent) => void;
 type Obj = Record<string, any>;
@@ -89,7 +90,7 @@ function itemOf(it: Obj): ChatItem | null {
     case 'mcpToolCall':
       return { id: it.id, kind: 'tool', tool: `${it.server}.${it.tool}`, input: firstLine(JSON.stringify(it.arguments ?? {})), body: clip(JSON.stringify(it.arguments ?? {}, null, 2)), output: clip(it.error?.message ?? textOf(it.result?.content)), done, error: !!it.error };
     case 'dynamicToolCall':
-      return { id: it.id, kind: 'tool', tool: it.namespace ? `${it.namespace}.${it.tool}` : it.tool, input: firstLine(JSON.stringify(it.arguments ?? {})), done, error: it.success === false };
+      return { id: it.id, kind: 'tool', tool: it.namespace ? `${it.namespace}.${it.tool}` : it.tool, ...summarize(it.tool, it.arguments ?? {}), output: clip((it.contentItems ?? []).map((c: Obj) => c.text ?? '').join('\n')), done, error: it.success === false };
     case 'webSearch':
       return { id: it.id, kind: 'tool', tool: 'WebSearch', input: it.query, done: true };
     case 'contextCompaction':
@@ -269,7 +270,7 @@ class Server {
  *  extensions use. Config, approvals and session files are the CLI's own. */
 export class Codex {
   private id: string;
-  private o: Launch & { resume?: string };
+  private o: Launch & { resume?: string; tools?: boolean };
   /** The app-server flags, and the thread settings from the TUI flags. */
   private args: string[];
   private options: Obj;
@@ -310,7 +311,7 @@ export class Codex {
   /** Set when the user picks a preset; until then turns keep the thread's own config. */
   private preset: string | null = null;
 
-  constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string }) {
+  constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string; tools?: boolean }) {
     this.id = id;
     this.o = o;
     this.cwd = o.cwd;
@@ -327,6 +328,8 @@ export class Codex {
   }
 
   private live: Out = (ev) => emit(this.id, ev);
+  readonly calls = new Calls((ev) => this.live(ev));
+  private tools = () => (this.o.tools ? { dynamicTools: codexTools() } : {});
 
   private write(v: Obj) {
     this.server?.write(v);
@@ -397,7 +400,7 @@ export class Codex {
       s.sessions.add(this);
       if (s.pid) this.live({ t: 'process', pid: s.pid });
       const o = { cwd: this.o.cwd, ...this.options };
-      const r = this.thread ? await s.call('thread/resume', { threadId: this.thread, ...o }) : await s.call('thread/start', o);
+      const r = this.thread ? await s.call('thread/resume', { threadId: this.thread, ...o }) : await s.call('thread/start', { ...o, ...this.tools() });
       if (!this.thread) this.live({ t: 'session', id: r.thread.id });
       this.own(r.thread.id);
       if (r.thread.turns?.length) this.turns = r.thread.turns.map((t: Obj) => t.id);
@@ -550,6 +553,11 @@ export class Codex {
   request(rpc: number | string, method: string, p: Obj) {
     // Not the params: a command can hold a secret.
     log(this.id, 'codex asks', method, rpc);
+    if (method === 'item/tool/call') {
+      // A thread keeps its tools, so one from before the setting went off still calls them.
+      const answer = this.o.tools ? this.calls.run(p.tool, p.arguments) : Promise.resolve({ text: "ATC's tools are turned off in its settings", error: true });
+      return void answer.then((a) => this.server?.write({ id: rpc, result: { contentItems: [{ type: 'inputText', text: a.text }], success: !a.error } }));
+    }
     const id = `r${++this.n}`;
     let request: AgentRequest;
     if (method === 'item/commandExecution/requestApproval' || method === 'execCommandApproval') {
@@ -656,7 +664,7 @@ export class Codex {
         if (!last) return say('Nothing to undo');
         await this.revert(last);
       } else if (name === 'new') {
-        const r = await this.call('thread/start', { cwd: this.cwd, ...this.options, ...(this.chosen ? { model: this.chosen } : {}) });
+        const r = await this.call('thread/start', { cwd: this.cwd, ...this.options, ...this.tools(), ...(this.chosen ? { model: this.chosen } : {}) });
         this.own(r.thread.id);
         if (!this.preset) this.live({ t: 'mode', mode: presetOf(r.sandbox) });
         this.turns = [];

@@ -99,6 +99,13 @@ export function AppendLog(line: string): $CancellablePromise<void> {
 }
 
 /**
+ * AtcInfo is what an agent running in ATC reads about it through its atc_info tool (#348).
+ */
+export function AtcInfo(): $CancellablePromise<string> {
+    return $Call.ByID(2510823985);
+}
+
+/**
  * ClaudeUsage is the default account's plan limits. Only the ~/.claude login's go in the
  * history, so another account's readings never mix into its fill graph.
  */
@@ -446,8 +453,8 @@ export function StorageRoots(): $CancellablePromise<$models.StorageEntry[]> {
 }
 
 /**
- * StorageSuggested lists what can go without losing anything: files made again when
- * needed, and temporary folders unchanged for a week.
+ * StorageSuggested lists files made again when needed, and temporary ones unchanged for
+ * a week.
  */
 export function StorageSuggested(): $CancellablePromise<$models.StorageEntry[]> {
     return $Call.ByID(2024216965).then(($result: any) => {

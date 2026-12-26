@@ -151,6 +151,13 @@ session's history comes from `getSessionMessages`, which follows the `parentUuid
 Codex history comes from `thread/resume`, approvals are server requests, and `$name` in a
 message adds that skill as a `skill` input.
 
+ATC's own tools are listed once, in `sidecar/tools.ts`. Claude gets them as an in-process MCP
+server, Codex as `dynamicTools` on `thread/start`; a Codex thread keeps them when it resumes.
+A call the page must answer goes out as `call`, `src/agent/tools.ts` runs it, and `callResult`
+brings the answer back. `show_html` needs no answer: the call's own item carries the page, whole,
+and `HtmlCard.svelte` draws it in the viewer's sandbox. Chats started without tools and
+terminal tabs have none of this.
+
 On the page, `src/agent/agent.svelte.ts` keeps one session per tab and `apply.ts` turns
 events into state. The manager's agent tabs (`openAgentTab`) have `term: null`; App
 portals an `AgentView` into each one's pane, so split, mosaic and zoom apply as they do to

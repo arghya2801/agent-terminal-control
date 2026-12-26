@@ -25,6 +25,7 @@
   import { side, viewable, viewer } from '../lib/viewed.svelte';
   import { clippedLines } from '../../sidecar/clip';
   import { formatTokens } from '../lib/costs';
+  import HtmlCard from './HtmlCard.svelte';
   import Markdown from './Markdown.svelte';
   import ToolLine from './ToolLine.svelte';
 
@@ -65,6 +66,9 @@
   let editing = $state(false);
 </script>
 
+{#if item.tool === 'show_html' && status === 'done' && item.body}
+<HtmlCard title={item.input ?? ''} html={item.body} />
+{:else}
 <div class="tool {status}" class:open class:declined={item.declined}>
   <!-- Nothing to open: a plain row, not a button that does nothing. -->
   <svelte:element this={expandable ? 'button' : 'div'} class="line" role={expandable ? undefined : 'group'} onclick={() => expandable && (open = !open)} aria-expanded={expandable ? open : undefined} title={item.input} class:static={!expandable}>
@@ -114,6 +118,7 @@
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
   .tool {

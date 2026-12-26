@@ -182,7 +182,7 @@
    *  rather than stopped. None when it did no tool work: then all of its text is the reply. */
   function answerIds(t: Turn): Set<string> {
     const top = t.steps.filter((x) => !x.parent);
-    const last = top.findLastIndex((x) => x.kind === 'tool');
+    const last = top.findLastIndex((x) => x.kind === 'tool' && x.tool !== 'show_html');
     if (!t.end || last < 0 || interrupted(t)) return new Set();
     return new Set(top.slice(last + 1).filter((x) => x.kind === 'assistant' && x.text).map((x) => x.id));
   }

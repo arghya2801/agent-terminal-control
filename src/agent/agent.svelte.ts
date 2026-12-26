@@ -7,6 +7,7 @@ import { agentCatalog, agentClose, agentOpen, agentSend, Channel, servesPort, su
 import { sessionKey } from '../lib/agents';
 import { countOutput, getTab, markDone, onClosed, queuePrompt, sendText, setAgentHooks, setAgentState } from '../terminal/manager';
 import { agentsOf, apply, emptyState, withSentImages, type AgentState } from './apply';
+import { runTool } from './tools';
 import { idleCli, RESET_SLACK, resumeNow, RETRIES } from './idle';
 import type { AgentEvent, Answer, ChatItem, Command, Image, Model } from '../../sidecar/protocol';
 import type { AgentProvider, SessionMeta, TabKey } from '../types';
@@ -173,6 +174,9 @@ function receive(key: TabKey, ev: AgentEvent) {
       else setTimeout(() => waits() && getTab(key)?.agents && setAgentState(key, doing(s)), CLOSING);
       break;
     }
+    case 'call':
+      void runTool(key, ev.tool).then((a) => live.get(key) === l && op(key, { op: 'callResult', call: ev.call, ...a }));
+      break;
     case 'request':
       setAgentState(key, { waiting: true });
       break;
