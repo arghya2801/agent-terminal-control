@@ -147,6 +147,9 @@ export function userCss(): Promise<string> { return App.UserCSS(); }
 /** Plan limits as `/usage` shows them. Shape belongs to the API, so kept loose. */
 export function claudeUsage(): Promise<Record<string, unknown>> { return App.ClaudeUsage(); }
 
+/** ATC's version, its settings and log paths and last log lines, for an agent. */
+export function atcInfo(): Promise<string> { return App.AtcInfo(); }
+
 /** One line in atc.log in the config folder. */
 export function appendLog(line: string): Promise<void> { return App.AppendLog(line); }
 

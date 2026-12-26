@@ -366,6 +366,11 @@
           <input id="sug" type="checkbox" bind:checked={draft.agent.suggestions} />
           <span class="muted">After a turn, the empty chat box shows what Claude expects you to say next. Uses a few tokens. From the next session</span>
         </label>
+        <label for="atct">ATC tools</label>
+        <label class="check">
+          <input id="atct" type="checkbox" bind:checked={draft.agent.atcTools} />
+          <span class="muted">Agents in chats can draw pages in the chat and read ATC's version and logs. From the next session</span>
+        </label>
         <label for="aap">Always allow in project</label>
         <label class="check">
           <input id="aap" type="checkbox" bind:checked={draft.agent.alwaysAllowProject} />

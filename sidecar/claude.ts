@@ -5,6 +5,7 @@ import { getSessionMessages, getSubagentMessages, query, renameSession, type Mod
 import { clip, emit, Inbox, log, summarize, textOf } from './events.ts';
 import type { AgentEvent, AgentRequest, Answer, BackgroundTask, Image, Model, Step, SubAgent } from './protocol.ts';
 import { claudeSubagents } from './subagents.ts';
+import { ALLOWED, bareName, Calls } from './tools.ts';
 
 /** How a Claude process starts, from settings: the CLI, its arguments, extra environment. */
 type Launch = { cwd: string; exe: string; args: string[]; env?: Record<string, string> };
@@ -125,7 +126,7 @@ export function timedHistory<M extends { type: string; message?: unknown }>(mess
  *  and session files as in a terminal, without the TUI. */
 export class Claude {
   private id: string;
-  private o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean };
+  private o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean };
   private inbox!: Inbox<SDKUserMessage>;
   private q?: Query;
   private session = '';
@@ -166,7 +167,7 @@ export class Claude {
   /** The CLI's cost so far: its results carry the running total, not the turn's. */
   private spent = 0;
 
-  constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean }) {
+  constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean }) {
     this.id = id;
     this.o = { ...o };
     this.session = o.resume ?? '';
@@ -195,7 +196,8 @@ export class Claude {
         promptSuggestions: !!this.o.suggestions,
         enableFileCheckpointing: true,
         // The CLI leaves its task list out of SDK sessions; this puts it back.
-        allowedTools: ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', ...this.allowed],
+        allowedTools: ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', ...(this.o.tools ? ALLOWED : []), ...this.allowed],
+        ...(this.o.tools ? { mcpServers: { atc: this.calls.claude() } } : {}),
         additionalDirectories: this.dirs,
         // As the SDK starts it, but it says which process it is.
         spawnClaudeCodeProcess: (s) => {
@@ -218,6 +220,7 @@ export class Claude {
   }
 
   private live: Out = (ev) => emit(this.id, ev);
+  readonly calls = new Calls((ev) => this.live(ev));
 
   private task(b: Block, out: Out) {
     const input = b.input ?? {};
@@ -337,7 +340,7 @@ export class Claude {
           const b = e.content_block;
           const id = `${this.streaming.get(parent)}:${e.index}`;
           if (b.type === 'text' || b.type === 'thinking') out({ t: 'item', item: { id, kind: b.type === 'text' ? 'assistant' : 'thinking', text: '', parent } });
-          else if (b.type === 'tool_use' || b.type === 'server_tool_use') out({ t: 'item', item: { id: b.id, kind: 'tool', tool: b.name, input: '', parent } });
+          else if (b.type === 'tool_use' || b.type === 'server_tool_use') out({ t: 'item', item: { id: b.id, kind: 'tool', tool: bareName(b.name), input: '', parent } });
         } else if (e.type === 'content_block_delta') {
           const id = `${this.streaming.get(parent)}:${e.index}`;
           if (e.delta.type === 'text_delta') out({ t: 'delta', id, kind: 'assistant', text: e.delta.text, parent });
@@ -356,7 +359,7 @@ export class Claude {
           // How a subagent gives its report to the agent that started it.
           else if (b.name === 'SubagentHandback') out({ t: 'item', item: { id: b.id, kind: 'assistant', text: String(b.input?.message ?? ''), parent } });
           else if (b.type === 'tool_use' || b.type === 'server_tool_use') {
-            out({ t: 'item', item: { id: b.id, kind: 'tool', tool: b.name, ...summarize(b.name, b.input ?? {}), parent } });
+            out({ t: 'item', item: { id: b.id, kind: 'tool', tool: bareName(b.name), ...summarize(bareName(b.name), b.input ?? {}), parent } });
             if (/^(CronCreate|ScheduleWakeup)$/.test(b.name) && out === this.live) this.scheduled = true;
             if (!parent) {
               this.running.add(b.id);

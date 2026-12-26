@@ -156,6 +156,8 @@ results from that move.
   comments to the agent in one message. Agents lists a chat's subagents, nested ones too; click one to read its
   conversation while it runs. Instructions edits the project's CLAUDE.md, AGENTS.md, rules and
   memory. The pull request needs the GitHub CLI
+- Claude and Codex can draw charts, diagrams and small interactive pages in the chat, and read
+  ATC's version and logs when you ask about ATC. Settings > Agents > ATC tools turns this off
 - HTML pages, images and CSV files open in the right sidebar, from a link, a Write or
   Edit line, or a code block. The preview follows the file as an agent changes it. A page cannot
   load anything from the web until you press Load them

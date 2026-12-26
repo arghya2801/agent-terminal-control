@@ -19,7 +19,7 @@ export function toolAction(tool = ''): Action {
 }
 
 /** Calls the user acts on or reads as conversation; never folded into a group. */
-export const STANDALONE = /^(AskUserQuestion|ExitPlanMode|TodoWrite|Question|Compact)$/;
+export const STANDALONE = /^(AskUserQuestion|ExitPlanMode|TodoWrite|Question|Compact|show_html)$/;
 
 /** What a call did, then what it is doing: "Ran npm test", "Running npm test". */
 const VERBS: Record<string, [string, string]> = {
@@ -38,6 +38,8 @@ const VERBS: Record<string, [string, string]> = {
   Skill: ['Used the skill', 'Using the skill'],
   ToolSearch: ['Loaded tools', 'Loading tools'],
   Compact: ['Compacted', 'Compacting'],
+  show_html: ['Drew', 'Drawing'],
+  atc_info: ['Read about ATC', 'Reading about ATC'],
   // Codex, with its subagents.
   wait: ['Waited for subagents', 'Waiting for subagents'],
   sendInput: ['Wrote to a subagent', 'Writing to a subagent'],

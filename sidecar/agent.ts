@@ -53,6 +53,8 @@ function run(op: AgentOp) {
       return s.stopTask(op.task);
     case 'answer':
       return s.answer(op.request, op.answer);
+    case 'callResult':
+      return s.calls.answer(op.call, { text: op.text, error: op.error });
     case 'mode':
       return s.mode(op.mode);
     case 'model':
