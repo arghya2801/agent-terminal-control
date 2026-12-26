@@ -128,7 +128,7 @@ export interface Question {
 /** Something only the user can answer: a permission, a question, a plan. */
 export interface AgentRequest {
   id: string;
-  kind: 'permission' | 'question' | 'plan';
+  kind: 'permission' | 'question' | 'plan' | 'secret';
   tool: string;
   input: string;
   body?: string;
@@ -140,6 +140,8 @@ export interface AgentRequest {
   /** From one of ATC's own tools: the card's heading, and what Allow covers. */
   title?: string;
   note?: string;
+  /** A value for this secret is kept for the project. */
+  saved?: boolean;
 }
 
 export interface Answer {
@@ -151,6 +153,9 @@ export interface Answer {
   message?: string;
   /** Question id -> chosen labels. */
   answers?: Record<string, string[]>;
+  /** For ATC's secret card, which the page answers itself; empty takes the kept value. */
+  secret?: string;
+  keep?: boolean;
 }
 
 /** What a call to one of ATC's own tools gives back to the agent. */

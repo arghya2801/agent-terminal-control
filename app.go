@@ -54,6 +54,7 @@ type App struct {
 	agents       sidecar
 	searches     atomic.Uint64 // the latest transcript search; older ones stop scanning
 	open         string        // the folder from --open, until the page takes it
+	secretFiles  []string      // handed to agents by this run; deleted on quit
 }
 
 // TakeOpen returns the folder ATC was started with `--open`, once (#278).
@@ -121,6 +122,7 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx, a.cancel = context.WithCancel(ctx)
 	a.load()
 	_ = os.MkdirAll(a.config, 0700)
+	go a.sweepSecrets()
 	go core.RefreshPrices(a.config)
 	if on, _ := core.Obj(a.getSettings()["prices"])["litellm"].(bool); on {
 		go core.RefreshLitellm(a.config)
@@ -133,6 +135,7 @@ func (a *App) startup(ctx context.Context) {
 }
 func (a *App) shutdown() {
 	a.cancel()
+	a.dropSecrets()
 	if a.watcher != nil {
 		a.watcher.Close()
 	}

@@ -161,6 +161,10 @@ results from that move.
 - With your permission they also start other Claude and Codex agents as tabs, up to three working
   at a time, wait for their answers, and message other chats. A started agent may do no more than
   the chat that started it without asking you, and stops with it
+- An agent that needs a token asks for it in a private card. The value goes to a file only your
+  Windows user can read, deleted after 24 hours and on quit, and stays out of the chat. The
+  agent's commands can read the file. Keep it for the project if you like, encrypted, and replace
+  or delete it in Settings > Secrets
 - HTML pages, images and CSV files open in the right sidebar, from a link, a Write or
   Edit line, or a code block. The preview follows the file as an agent changes it. A page cannot
   load anything from the web until you press Load them

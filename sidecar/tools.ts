@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { HTML_CAP } from './events.ts';
 import type { AgentEvent, ToolAnswer } from './protocol.ts';
 
-/** What ATC adds to the agents' own tools (#348, #349, #415), the same for Claude and Codex.
+/** What ATC adds to the agents' own tools (#348, #349, #415, #416), the same for Claude and Codex.
  *  Every session pays for a description in context, so they are short. */
 const TOOLS = [
   {
@@ -50,6 +50,17 @@ const TOOLS = [
     name: 'atc_wait',
     description: 'Wait until none of these chats is working, then get the state and last reply of each.',
     shape: { tabs: z.array(z.string()).min(1).max(10), minutes: z.number().min(0.1).max(60).optional().describe('Longest wait, default 10') },
+  },
+  {
+    name: 'request_secret',
+    description:
+      'Get a token, password or key from the user. Call this instead of asking for one in the chat. The user enters it in a private card and you get the path of a file that holds it. Use the file inside commands; never print or read it.',
+    shape: {
+      name: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/).describe('Such as GITHUB_TOKEN'),
+      reason: z.string().min(1).max(1000).describe('What it is for and which access it needs'),
+    },
+    always: true,
+    writes: true,
   },
 ] satisfies { name: string; description: string; shape: z.ZodRawShape; always?: boolean; writes?: boolean }[];
 
