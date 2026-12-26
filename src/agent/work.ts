@@ -38,6 +38,13 @@ const VERBS: Record<string, [string, string]> = {
   Skill: ['Used the skill', 'Using the skill'],
   ToolSearch: ['Loaded tools', 'Loading tools'],
   Compact: ['Compacted', 'Compacting'],
+  // Codex, with its subagents.
+  wait: ['Waited for subagents', 'Waiting for subagents'],
+  sendInput: ['Wrote to a subagent', 'Writing to a subagent'],
+  sendMessage: ['Wrote to a subagent', 'Writing to a subagent'],
+  followupTask: ['Gave a subagent more to do', 'Giving a subagent more to do'],
+  resumeAgent: ['Resumed a subagent', 'Resuming a subagent'],
+  closeAgent: ['Closed a subagent', 'Closing a subagent'],
 };
 const ACTION_VERBS: Partial<Record<Action, [string, string]>> = {
   read: ['Read', 'Reading'],

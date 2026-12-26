@@ -199,6 +199,113 @@ export class Hit {
 }
 
 /**
+ * Machine is how busy this computer is, for the sidebar beside the chat (#361).
+ */
+export class Machine {
+    /**
+     * Percent since the last call; 0 on the first.
+     */
+    "cpu": number;
+    "memoryUsed": number;
+    "memoryTotal": number;
+
+    /**
+     * The drive that holds the folder asked about.
+     */
+    "drive": string;
+    "diskUsed": number;
+    "diskTotal": number;
+
+    /** Creates a new Machine instance. */
+    constructor($$source: Partial<Machine> = {}) {
+        if (!("cpu" in $$source)) {
+            this["cpu"] = 0;
+        }
+        if (!("memoryUsed" in $$source)) {
+            this["memoryUsed"] = 0;
+        }
+        if (!("memoryTotal" in $$source)) {
+            this["memoryTotal"] = 0;
+        }
+        if (!("drive" in $$source)) {
+            this["drive"] = "";
+        }
+        if (!("diskUsed" in $$source)) {
+            this["diskUsed"] = 0;
+        }
+        if (!("diskTotal" in $$source)) {
+            this["diskTotal"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Machine instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Machine {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Machine($$parsedSource as Partial<Machine>);
+    }
+}
+
+/**
+ * PullRequest is the pull request of dir's branch, as the GitHub CLI reports it.
+ */
+export class PullRequest {
+    "number": number;
+    "title": string;
+    "url": string;
+    "state": string;
+    "isDraft": boolean;
+    "baseRefName": string;
+    "passed": number;
+    "failed": number;
+    "pending": number;
+
+    /** Creates a new PullRequest instance. */
+    constructor($$source: Partial<PullRequest> = {}) {
+        if (!("number" in $$source)) {
+            this["number"] = 0;
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("url" in $$source)) {
+            this["url"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("isDraft" in $$source)) {
+            this["isDraft"] = false;
+        }
+        if (!("baseRefName" in $$source)) {
+            this["baseRefName"] = "";
+        }
+        if (!("passed" in $$source)) {
+            this["passed"] = 0;
+        }
+        if (!("failed" in $$source)) {
+            this["failed"] = 0;
+        }
+        if (!("pending" in $$source)) {
+            this["pending"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PullRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PullRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PullRequest($$parsedSource as Partial<PullRequest>);
+    }
+}
+
+/**
  * Turn is one exchange in a transcript: a prompt, a reply, or the tools a reply called.
  */
 export class Turn {

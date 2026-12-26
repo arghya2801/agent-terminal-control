@@ -150,8 +150,13 @@ results from that move.
 - Filter: the search icon in the sidebar header, or start typing on a row. Matches
   project name, path, session name and branch. With three or more characters, an "In
   transcripts" section lists sessions whose prompts or replies mention it
-- HTML pages, images and CSV files open in a pane beside the chat, from a link, a Write or
-  Edit line, or a code block. The pane follows the file as an agent changes it. A page cannot
+- A right sidebar that follows the focused tab. Overview shows its folder, branch, changes and
+  pull request, the session's context, cost and tool calls, plan limits, and this computer's CPU,
+  memory and disk. Agents lists a chat's subagents, nested ones too; click one to read its
+  conversation while it runs. Instructions edits the project's CLAUDE.md, AGENTS.md, rules and
+  memory. The pull request needs the GitHub CLI
+- HTML pages, images and CSV files open in the right sidebar, from a link, a Write or
+  Edit line, or a code block. The preview follows the file as an agent changes it. A page cannot
   load anything from the web until you press Load them
 - Space on a session previews its last prompts and replies without resuming it
 - Git branch shown per session; optionally group sessions by branch, or group subfolders
@@ -269,6 +274,7 @@ removes it, Reset brings back the default, and Reset all undoes every change.
 | `Ctrl+Shift+A` | Choose an agent in the shared scratch directory |
 | `Ctrl+Shift+S` | Claude, Codex or a shell in any project or folder |
 | `Ctrl+Shift+B` | Show or hide the sidebar |
+| `Ctrl+Shift+E` | Show or hide the right sidebar |
 | `Ctrl+Shift+P` | Command palette: actions, tabs, projects and sessions |
 | `Ctrl+Shift+Y` | Change theme: arrows preview each one, Enter keeps it, Esc puts the old one back |
 | `Ctrl+Shift+K` | Switch the sidebar between sessions, open tabs and scratch |
@@ -359,7 +365,7 @@ Every field is optional; missing ones take their default.
   "ui": {
     "sidebarWidth": 260,
     "sidebarOpen": true,
-    "viewerWidth": 560,                 // the pane for pages, images and tables
+    "viewerWidth": 440,                 // the right sidebar
     "sessionsPerProject": 15,           // before "show all"
     "zoom": 1.0,
     "theme": "ATC Dark",

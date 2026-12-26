@@ -130,7 +130,7 @@ func (s *sidecar) send(a *App, op core.Object, channel string) (string, error) {
 // effort.
 func (a *App) AgentSend(id string, op core.Object) error {
 	switch core.Str(op["op"]) {
-	case "send", "interrupt", "stopTask", "btw", "answer", "mode", "model", "effort", "rewind", "files", "wake", "sleep", "rename":
+	case "send", "interrupt", "stopTask", "btw", "answer", "mode", "model", "effort", "rewind", "files", "agents", "agentChat", "wake", "sleep", "rename":
 	default:
 		return fmt.Errorf("unknown agent operation: %v", op["op"])
 	}

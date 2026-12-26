@@ -68,6 +68,24 @@
 </div>
 
 <style>
+  .config {
+    container-type: inline-size;
+  }
+  @container (max-width: 560px) {
+    .config .row {
+      flex-wrap: wrap;
+      gap: 2px 10px;
+      margin-bottom: 12px;
+    }
+    .row .label {
+      flex: 1;
+      width: auto;
+    }
+    .row .path {
+      order: 1;
+      flex-basis: 100%;
+    }
+  }
   .row {
     display: flex;
     align-items: center;

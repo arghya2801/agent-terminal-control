@@ -25,6 +25,8 @@ export interface ChatItem {
   agentModel?: string;
   agentTokens?: number;
   agentMs?: number;
+  /** Codex: the subagent's thread. Claude's is found by the call's own id. */
+  agentId?: string;
   durationMs?: number;
   /** When a message was sent, or a turn ended, in ms. The page stamps live ones. */
   at?: number;
@@ -73,6 +75,26 @@ export interface BackgroundTask {
   tool?: string;
   tools?: number;
   summary?: string;
+}
+
+/** A subagent of this chat, running or not (#389). */
+export interface SubAgent {
+  id: string;
+  /** The subagent that started it; null when the chat did. */
+  parent: string | null;
+  title: string;
+  /** Its type, such as Explore. */
+  role?: string;
+  model?: string;
+  /** Claude: the call that started it. */
+  call?: string;
+  /** `stopped`: it neither finished nor runs. */
+  state: 'running' | 'done' | 'stopped';
+  tokens?: number;
+  tools?: number;
+  /** When it started, and last changed, in ms. */
+  since: number;
+  updated: number;
 }
 
 export interface Command {
@@ -164,6 +186,10 @@ export type AgentEvent =
   | { t: 'background'; tasks: BackgroundTask[] }
   /** The project's files, relative, answering `files`. */
   | { t: 'files'; files: string[] }
+  /** The chat's subagents, oldest first, answering `agents`. */
+  | { t: 'agents'; agents: SubAgent[] }
+  /** A subagent's whole conversation, answering `agentChat`. */
+  | { t: 'agentChat'; agent: string; events: AgentEvent[] }
   /** A provider's models, answering `catalog`, before any session of it runs. */
   | { t: 'catalog'; models: Model[] }
   | { t: 'error'; message: string }
@@ -185,6 +211,8 @@ export type AgentOp =
   /** Go back to before a prompt: Claude's item id, or Codex's turn id. */
   | { op: 'rewind'; id: string; to: string }
   | { op: 'files'; id: string }
+  | { op: 'agents'; id: string }
+  | { op: 'agentChat'; id: string; agent: string }
   | { op: 'wake'; id: string }
   /** Stop an idle session's CLI. */
   | { op: 'sleep'; id: string }

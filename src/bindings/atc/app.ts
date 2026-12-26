@@ -221,6 +221,12 @@ export function ListThemes(): $CancellablePromise<any[]> {
     });
 }
 
+export function Machine(dir: string): $CancellablePromise<$models.Machine> {
+    return $Call.ByID(447296358, dir).then(($result: any) => {
+        return $$createType9($result);
+    });
+}
+
 export function ModelInputPrices(models: string[]): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(1296579212, models).then(($result: any) => {
         return $$createType6($result);
@@ -302,12 +308,22 @@ export function PtySpawn(opts: pty$0.Options, channel: string): $CancellableProm
 
 export function PtyStats(id: string): $CancellablePromise<pty$0.Stats> {
     return $Call.ByID(2755809123, id).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType10($result);
     });
 }
 
 export function PtyWrite(id: string, data: string): $CancellablePromise<void> {
     return $Call.ByID(2248404703, id, data);
+}
+
+/**
+ * PullRequest is null without the GitHub CLI, a GitHub repo, a login or a pull request:
+ * there is nothing to show for any of them.
+ */
+export function PullRequest(dir: string): $CancellablePromise<$models.PullRequest | null> {
+    return $Call.ByID(3811404619, dir).then(($result: any) => {
+        return $$createType12($result);
+    });
 }
 
 export function ReadTextFile(path: string): $CancellablePromise<string> {
@@ -347,7 +363,7 @@ export function ScratchDir(): $CancellablePromise<string> {
  */
 export function SearchTranscripts(query: string): $CancellablePromise<$models.Hit[]> {
     return $Call.ByID(3911383572, query).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType14($result);
     });
 }
 
@@ -363,7 +379,7 @@ export function ServesPort(pid: number): $CancellablePromise<boolean> {
  */
 export function SessionPreview(file: string): $CancellablePromise<$models.Turn[]> {
     return $Call.ByID(1692154921, file).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType16($result);
     });
 }
 
@@ -387,7 +403,7 @@ export function SettingsSet(settings: any): $CancellablePromise<void> {
 
 export function Shells(): $CancellablePromise<string[]> {
     return $Call.ByID(3911918).then(($result: any) => {
-        return $$createType14($result);
+        return $$createType17($result);
     });
 }
 
@@ -430,7 +446,7 @@ export function Version(): $CancellablePromise<string> {
 
 export function ViewFile(name: string, have: number): $CancellablePromise<$models.FileView> {
     return $Call.ByID(1505665830, name, have).then(($result: any) => {
-        return $$createType15($result);
+        return $$createType18($result);
     });
 }
 
@@ -455,10 +471,13 @@ const $$createType5 = $Create.Array($$createType4);
 const $$createType6 = $Create.Map($Create.Any, $Create.Any);
 const $$createType7 = $Create.Array($$createType6);
 const $$createType8 = $Create.Array($Create.Any);
-const $$createType9 = pty$0.Stats.createFrom;
-const $$createType10 = $models.Hit.createFrom;
-const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = $models.Turn.createFrom;
-const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = $Create.Array($Create.Any);
-const $$createType15 = $models.FileView.createFrom;
+const $$createType9 = $models.Machine.createFrom;
+const $$createType10 = pty$0.Stats.createFrom;
+const $$createType11 = $models.PullRequest.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = $models.Hit.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = $models.Turn.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = $Create.Array($Create.Any);
+const $$createType18 = $models.FileView.createFrom;

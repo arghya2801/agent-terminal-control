@@ -128,7 +128,7 @@ function receive(key: TabKey, ev: AgentEvent) {
   const l = live.get(key);
   if (!s || !l) return;
   apply(s, withSentImages(ev, s.items, l.sent));
-  l.at = Date.now();
+  if (ev.t !== 'agents' && ev.t !== 'agentChat') l.at = Date.now();
   switch (ev.t) {
     case 'delta':
     case 'output':
@@ -264,6 +264,11 @@ export const setMode = (key: TabKey, mode: string) => op(key, { op: 'mode', mode
 export const setModel = (key: TabKey, model: string) => (remember(live.get(key)?.provider, { model }), op(key, { op: 'model', model }));
 export const setEffort = (key: TabKey, effort: string | null) => op(key, { op: 'effort', effort });
 export const listFiles = (key: TabKey) => op(key, { op: 'files' });
+/** Not through `op`: reading along does not keep an idle CLI running. */
+export const readAgents = (key: TabKey, agent?: string) => {
+  const id = live.get(key)?.id;
+  if (id) void agentSend(id, agent ? { op: 'agentChat', agent } : { op: 'agents' }).catch(() => {});
+};
 /** Start a dormant session's CLI ahead of the first message, so its commands are listed. */
 export function wake(key: TabKey) {
   const l = live.get(key);

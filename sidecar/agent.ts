@@ -68,6 +68,17 @@ function run(op: AgentOp) {
       return void Promise.resolve(s.wake()).catch((e) => log(op.id, 'wake:', String(e?.message ?? e)));
     case 'sleep':
       return s.sleep();
+    // The page asks again while it shows them, so a failed read is only logged.
+    case 'agents':
+      return void s.subagents().then(
+        (agents) => emit(op.id, { t: 'agents', agents }),
+        (e) => log(op.id, 'agents:', String(e?.message ?? e)),
+      );
+    case 'agentChat':
+      return void s.agentChat(op.agent).then(
+        (events) => emit(op.id, { t: 'agentChat', agent: op.agent, events }),
+        (e) => log(op.id, 'agentChat:', String(e?.message ?? e)),
+      );
     case 'files':
       return void listFiles(s.cwd).then(
         (files) => emit(op.id, { t: 'files', files }),

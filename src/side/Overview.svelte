@@ -1,0 +1,260 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { agents } from '../agent/agent.svelte';
+  import Icon from '../lib/Icon.svelte';
+  import { providerName } from '../lib/agents';
+  import { formatTokens, formatUsd, modelLabel, monetary, sessionStats } from '../lib/costs';
+  import { changesText, duration } from '../lib/format';
+  import { machine, openInExplorer, openUrl, pullRequest, type GitChanges, type Machine, type PullRequest } from '../lib/ipc';
+  import { loadCosts, planState } from '../lib/limits.svelte';
+  import { codexLimits, planLimits, resetsIn } from '../lib/plan';
+  import { appState } from '../lib/stores.svelte';
+  import { side } from '../lib/viewed.svelte';
+  import type { TabSummary } from '../types';
+
+  /** The focused tab's folder, session and limits at a glance (#361). */
+  let { tab, session, changes, onUsage }: { tab: TabSummary; session: string | null; changes?: GitChanges | null; onUsage: () => void } = $props();
+
+  const s = $derived(agents[tab.key]);
+  const stats = $derived(session ? sessionStats(planState.costRows, session) : null);
+  const ctx = $derived(session ? planState.context[session] : undefined);
+  const limits = $derived(tab.provider === 'codex' ? (planState.codex ? codexLimits(planState.codex) : []) : tab.provider && planState.claude ? planLimits(planState.claude) : []);
+  const working = $derived(tab.activity === 'working');
+  const running = $derived(s?.subagents.filter((a) => a.state === 'running').length ?? 0);
+  /** What this chat has done, from its own items; a terminal tab has none. */
+  const work = $derived.by(() => {
+    const items = s?.items ?? [];
+    return {
+      prompts: items.filter((i) => i.kind === 'user' && !i.parent).length,
+      ms: items.reduce((n, i) => n + (i.kind === 'turn' ? (i.durationMs ?? 0) : 0), 0),
+      calls: items.filter((i) => i.kind === 'tool').length,
+      failed: items.filter((i) => i.kind === 'tool' && i.error && !i.declined).length,
+    };
+  });
+
+  let pr = $state<PullRequest | null>(null);
+  let prOf = '';
+  // Asked when the folder or branch changes and when the agent stops; checks that run, once a minute.
+  $effect(() => {
+    const dir = tab.cwd;
+    const branch = changes?.branch;
+    if (`${dir} ${branch}` !== prOf) pr = null;
+    prOf = `${dir} ${branch}`;
+    if (!dir || !branch || working) return;
+    let live = true;
+    const read = () => void pullRequest(dir).then((p) => live && (pr = p), () => {});
+    read();
+    const timer = setInterval(() => pr?.pending && read(), 60_000);
+    return () => ((live = false), clearInterval(timer));
+  });
+
+  let pc = $state<Machine | null>(null);
+  $effect(() => {
+    const dir = tab.cwd ?? '';
+    const read = () => void machine(dir).then((m) => (pc = m), () => {});
+    read();
+    // The first reading has no CPU use: that is measured between two.
+    const soon = setTimeout(read, 1000);
+    const timer = setInterval(read, 5000);
+    return () => (clearTimeout(soon), clearInterval(timer));
+  });
+  onMount(() => void loadCosts());
+
+  const open = (p: Promise<void>) => void p.catch((e) => (appState.error = String(e)));
+  const gb = (n: number) => `${(n / 2 ** 30).toFixed(n < 100 * 2 ** 30 ? 1 : 0)} GB`;
+  const checks = (p: PullRequest) => [p.failed && `${p.failed} failed`, p.pending && `${p.pending} running`, p.passed && `${p.passed} passed`].filter(Boolean).join(', ') || 'No checks';
+</script>
+
+{#snippet meter(label: string, percent: number, value: string, note = '')}
+  <div class="metered">
+    <div class="line"><span>{label}</span><span class="value">{value}</span></div>
+    <div class="meter" class:high={percent >= 80} role="img" aria-label="{label}: {Math.round(percent)}%"><span style:width="{Math.min(100, percent)}%"></span></div>
+    {#if note}<p class="note">{note}</p>{/if}
+  </div>
+{/snippet}
+
+{#if tab.cwd}
+  {@const cwd = tab.cwd}
+  <section>
+    <h2>Project</h2>
+    <button class="row" onclick={() => open(openInExplorer(cwd))} title="Open {cwd} in Explorer"><Icon name="folder" size={14} /><span class="text">{cwd}</span></button>
+    {#if changes}
+      <div class="row"><Icon name="branch" size={14} /><span class="text">{changes.branch || 'No commits yet'}</span></div>
+      <div class="row"><Icon name="pencil" size={14} /><span class="text" title="{changesText(changes)}, since the agent last stopped">
+        {#if changes.files || changes.untracked}{changes.files + changes.untracked} changed <ins>+{changes.insertions}</ins> <del>−{changes.deletions}</del>{:else}No changes{/if}
+      </span></div>
+    {/if}
+    {#if pr}
+      {@const p = pr}
+      <button class="row" onclick={() => open(openUrl(p.url))} title="{p.title}. Open on GitHub">
+        <Icon name="merge" size={14} />
+        <span class="text">#{p.number} {p.title}</span>
+        <span class="value" class:bad={p.failed} class:good={!p.failed && !p.pending && p.passed}>{p.state === 'OPEN' ? (p.isDraft ? 'Draft, ' : '') + checks(p) : p.state.toLowerCase()}</span>
+      </button>
+    {/if}
+  </section>
+{/if}
+
+{#if tab.provider}
+  <section>
+    <h2>Session</h2>
+    {#if ctx}{@render meter('Context', (ctx.used / ctx.window) * 100, `${formatTokens(ctx.used)} of ${formatTokens(ctx.window)}`)}{/if}
+    {#if stats || work.prompts}
+      <dl>
+        {#if stats}
+          <div><dt>Cost</dt><dd title="At API prices">{monetary(stats)}{stats.partial ? '+' : ''}</dd></div>
+          <div><dt>Tokens</dt><dd>{formatTokens(stats.tokens)}</dd></div>
+          <div><dt>From cache</dt><dd>{Math.round(stats.cacheShare * 100)}%</dd></div>
+        {/if}
+        {#if work.prompts}
+          <div><dt>Prompts</dt><dd>{work.prompts}</dd></div>
+          <div><dt>Worked</dt><dd>{duration(work.ms)}</dd></div>
+          <div><dt>Tool calls</dt><dd>{work.calls}{#if work.failed}<small> {work.failed} failed</small>{/if}</dd></div>
+        {/if}
+      </dl>
+      {#if stats && stats.byModel.length}
+        {#each stats.byModel as m (m.model)}
+          <div class="line model"><span>{modelLabel(m.model)}</span><span class="value">{formatTokens(m.input + m.output + m.cacheRead + m.cacheWrite)}{m.cost === null ? '' : `, ${formatUsd(m.cost)}`}</span></div>
+        {/each}
+      {/if}
+    {:else}
+      <p class="note">Nothing sent yet.</p>
+    {/if}
+    {#if s?.subagents.length}
+      <button class="row" onclick={() => (side.tab = 'agents')}><Icon name="agent" size={14} /><span class="text">{s.subagents.length} {s.subagents.length === 1 ? 'subagent' : 'subagents'}</span>{#if running}<span class="value">{running} running</span>{/if}</button>
+    {/if}
+  </section>
+{/if}
+
+{#if limits.length}
+  <section>
+    <h2>{providerName(tab.provider!)} plan limits</h2>
+    {#each limits as l (l.key)}{@render meter(l.label, l.percent, `${Math.round(l.percent)}%`, resetsIn(l.resetsAt))}{/each}
+  </section>
+{/if}
+
+{#if pc}
+  <section>
+    <h2>This computer</h2>
+    {@render meter('CPU', pc.cpu, `${Math.round(pc.cpu)}%`)}
+    {#if pc.memoryTotal}{@render meter('Memory', (pc.memoryUsed / pc.memoryTotal) * 100, `${gb(pc.memoryUsed)} of ${gb(pc.memoryTotal)}`)}{/if}
+    {#if pc.diskTotal}{@render meter(`Disk ${pc.drive}`, (pc.diskUsed / pc.diskTotal) * 100, `${gb(pc.diskTotal - pc.diskUsed)} free`)}{/if}
+  </section>
+{/if}
+
+<button class="row usage" onclick={onUsage}><Icon name="usage" size={14} /><span class="text">Usage and spend</span>{#if planState.today !== null}<span class="value">{formatUsd(planState.today)} today</span>{/if}</button>
+
+<style>
+  section {
+    margin-bottom: 22px;
+  }
+  h2 {
+    margin: 0 0 8px;
+    color: var(--fg-dim);
+    font-size: calc(12px * var(--ui-scale, 1));
+    font-weight: 600;
+  }
+  .row {
+    display: flex;
+    box-sizing: border-box;
+    width: calc(100% + 16px);
+    min-height: 30px;
+    align-items: center;
+    gap: 9px;
+    margin: 0 -8px;
+    padding: 4px 8px;
+    border: none;
+    border-radius: calc(7px * var(--radius-scale, 1));
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    text-align: left;
+  }
+  .row > :global(svg) {
+    flex: none;
+    color: var(--fg-dim);
+  }
+  button.row {
+    cursor: pointer;
+  }
+  button.row:hover {
+    background: var(--bg-hover);
+    color: var(--fg-bright);
+  }
+  button.row:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline-offset: -2px;
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .value {
+    flex: none;
+    color: var(--fg-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .good,
+  ins {
+    color: var(--ok);
+    text-decoration: none;
+  }
+  .bad,
+  del {
+    color: var(--danger);
+    text-decoration: none;
+  }
+  .line {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .line.model {
+    padding: 3px 0;
+  }
+  .metered {
+    margin-bottom: 12px;
+  }
+  .meter {
+    height: 5px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--bg-surface);
+  }
+  .meter span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+  }
+  .meter.high span {
+    background: var(--warn);
+  }
+  .note {
+    margin: 5px 0 0;
+    color: var(--fg-faint);
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px 10px;
+    margin: 14px 0 12px;
+  }
+  dt {
+    color: var(--fg-dim);
+  }
+  dd {
+    margin: 2px 0 0;
+    color: var(--fg-bright);
+    font-size: calc(15px * var(--ui-scale, 1));
+    font-variant-numeric: tabular-nums;
+  }
+  small {
+    color: var(--danger);
+    font-size: calc(12px * var(--ui-scale, 1));
+  }
+</style>
