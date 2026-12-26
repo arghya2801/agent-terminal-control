@@ -37,14 +37,14 @@ export function waitsOn<K>(waiting: Map<K, K[]>, from: K, to: K, seen = new Set<
 const READ_CAP = 20_000;
 /** The end of a conversation: its last `n` messages, without tool calls and thoughts. */
 export function lastMessages(items: ChatItem[], n: number, name: string): string {
-  const said = items.filter((i) => !i.parent && (i.kind === 'user' || i.kind === 'assistant') && i.text?.trim());
-  const text = said.slice(-n).map((i) => `${i.kind === 'user' ? 'User' : name}: ${i.text!.trim()}`).join('\n\n');
+  const said = items.filter((i) => !i.parent && (i.kind === 'user' || i.kind === 'message' || i.kind === 'assistant') && i.text?.trim());
+  const text = said.slice(-n).map((i) => `${i.kind === 'user' ? 'User' : i.kind === 'message' ? i.from : name}: ${i.text!.trim()}`).join('\n\n');
   return text.length > READ_CAP ? `[earlier text cut]\n${text.slice(-READ_CAP)}` : text;
 }
 
 /** What the agent said since the last prompt: the end of it, which is the answer. */
 export function lastReply(items: ChatItem[]): string {
-  const from = items.findLastIndex((i) => i.kind === 'user' && !i.parent);
+  const from = items.findLastIndex((i) => (i.kind === 'user' || i.kind === 'message') && !i.parent);
   const text = items.slice(from + 1).findLast((i) => i.kind === 'assistant' && !i.parent && i.text?.trim())?.text?.trim() ?? '';
   return text.length > READ_CAP ? `[earlier text cut]\n${text.slice(-READ_CAP)}` : text;
 }

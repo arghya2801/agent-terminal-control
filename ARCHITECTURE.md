@@ -177,7 +177,8 @@ ATC cannot end an elevated process. `go test` runs the same path with the verb `
 needs a person.
 
 On the page, `src/agent/agent.svelte.ts` keeps one session per tab and `apply.ts` turns
-events into state. The manager's agent tabs (`openAgentTab`) have `term: null`; App
+events into state. Both CLIs hand the model an agent's message as the user's; `sender.ts` knows them
+by their wrapping and `apply.ts` makes them items of kind `message`. The manager's agent tabs (`openAgentTab`) have `term: null`; App
 portals an `AgentView` into each one's pane, so split, mosaic and zoom apply as they do to
 terminals. The manager hears only state changes (`setAgentState`) and hands queued and
 broadcast messages to the store (`setAgentHooks`). `switchView` (Ctrl+`) closes an

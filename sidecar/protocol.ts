@@ -6,8 +6,11 @@ export type Provider = 'claude' | 'codex';
 
 export interface ChatItem {
   id: string;
-  kind: 'user' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'turn';
+  /** The page makes `message` of what another agent said; the sidecar sends those as `user`. */
+  kind: 'user' | 'message' | 'assistant' | 'thinking' | 'tool' | 'notice' | 'turn';
   text?: string;
+  /** Who sent a `message`. */
+  from?: string;
   tool?: string;
   /** A tool call in one line: a command, a path, a pattern. */
   input?: string;
