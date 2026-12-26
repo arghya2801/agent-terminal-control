@@ -371,7 +371,7 @@
         <label for="atct">ATC tools</label>
         <label class="check">
           <input id="atct" type="checkbox" bind:checked={draft.agent.atcTools} />
-          <span class="muted">Agents in chats can draw pages in the chat, read ATC's version and logs, and work with other tabs: list and read them, and with your permission start and message agents. They ask for tokens in a private card. From the next session</span>
+          <span class="muted">Agents in chats can draw pages in the chat, read ATC's version and logs, and work with other tabs: list and read them, and with your permission start and message agents. They ask for tokens in a private card, and for single commands as administrator. From the next session</span>
         </label>
         <label for="aap">Always allow in project</label>
         <label class="check">

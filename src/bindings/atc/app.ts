@@ -356,6 +356,14 @@ export function RenameSession(file: string, name: string): $CancellablePromise<v
 }
 
 /**
+ * RunAsAdmin runs one PowerShell command as administrator after Windows' own prompt and
+ * returns what it printed. ATC itself stays as it is. The page has asked the user first.
+ */
+export function RunAsAdmin(command: string, cwd: string): $CancellablePromise<string> {
+    return $Call.ByID(1875096109, command, cwd);
+}
+
+/**
  * SaveTextFile asks where to save contents and writes them there, returning the path, or
  * null when cancelled. The page never names the path, so it can't write anywhere else (#230).
  */

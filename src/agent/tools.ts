@@ -2,7 +2,7 @@
 import { agents, askUser, send, setMode, startAgent } from './agent.svelte';
 import { childMode, lastMessages, lastReply, MODES, waitsOn } from './delegate';
 import { enabledAgents, providerName } from '../lib/agents';
-import { atcInfo, secretGive, secretList } from '../lib/ipc';
+import { atcInfo, runAsAdmin, secretGive, secretList } from '../lib/ipc';
 import { accountFor, appState, projectName } from '../lib/stores.svelte';
 import { closeTab, displayTitle, getTab, listTabs, openAgentTab, type Tab } from '../terminal/manager';
 import type { ToolAnswer } from '../../sidecar/protocol';
@@ -59,6 +59,18 @@ const TOOLS: Record<string, (key: TabKey, args: any) => string | Promise<string>
     return busy ? 'Queued. It is sent when the tab stops working.' : 'Sent.';
   },
   atc_wait: wait,
+  async run_as_admin(key, { command, reason }) {
+    // What the card shows must be what runs.
+    if (/[\p{Cc}\p{Cf}]/u.test(command.replace(/[\r\n\t]/g, ''))) refuse('The command holds invisible characters. Write it without them.');
+    const t = getTab(key)!;
+    const a = await askUser(key, null, {
+      kind: 'permission', tool: 'run_as_admin', input: command, body: command, why: reason,
+      title: `${providerName(t.provider!)} wants to run a command as administrator`,
+      note: 'Windows asks you next. The command then runs once in PowerShell with full rights to this computer, in a minimised window. Close that window to stop it.',
+    });
+    if (!a.allow) refuse(declined(a.message));
+    return runAsAdmin(command, t.cwd ?? 'C:\\');
+  },
   async request_secret(key, { name, reason }) {
     const t = getTab(key)!;
     const project = appState.index.projects.find((p) => p.key === t.projectKey)?.path ?? t.cwd ?? refuse('This chat has no folder.');

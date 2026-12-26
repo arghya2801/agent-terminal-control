@@ -140,6 +140,8 @@ export interface AgentRequest {
   /** From one of ATC's own tools: the card's heading, and what Allow covers. */
   title?: string;
   note?: string;
+  /** The agent's reason, above the input. */
+  why?: string;
   /** A value for this secret is kept for the project. */
   saved?: boolean;
 }
