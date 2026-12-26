@@ -88,6 +88,8 @@
     return [t.background, v['--accent'], t.foreground];
   }
 
+  const UPDATE_HOURS: [number, string][] = [[6, 'Every 6 hours'], [12, 'Every 12 hours'], [24, 'Every day'], [72, 'Every 3 days'], [168, 'Every week']];
+
   const clamp = (n: number, lo: number, hi: number, fallback: number) =>
     Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback;
 
@@ -99,6 +101,7 @@
         ...draft.ui,
         sessionsPerProject: clamp(draft.ui.sessionsPerProject, 1, 500, 15),
         sidebarWidth: clamp(draft.ui.sidebarWidth, 160, 800, 260),
+        updateHours: clamp(draft.ui.updateHours, 1, 8760, 24),
         toastSeconds: clamp(draft.ui.toastSeconds, 1, 60, 6),
         limitsRefreshSec: clamp(draft.ui.limitsRefreshSec, 15, 3600, 300),
         codexRefreshSec: clamp(draft.ui.codexRefreshSec, 15, 3600, 300),
@@ -829,10 +832,15 @@
           <span class="muted">Read the screen of Claude or Codex in a terminal tab for a permission prompt or question, and mark the tab as asking</span>
         </label>
         <label for="cu">Check for updates</label>
-        <label class="check">
-          <input id="cu" type="checkbox" bind:checked={draft.ui.checkUpdates} />
-          <span class="muted">Ask GitHub for a newer release on launch. Check for updates in the ⋯ menu still works when off</span>
-        </label>
+        <div class="check">
+          <select id="cu" bind:value={() => (draft!.ui.checkUpdates ? draft!.ui.updateHours : 0), (h) => ((draft!.ui.checkUpdates = h > 0), h && (draft!.ui.updateHours = h))}>
+            <option value={0}>Never</option>
+            {#each UPDATE_HOURS as [h, label] (h)}<option value={h}>{label}</option>{/each}
+            <!-- A number set in settings.json. -->
+            {#if !UPDATE_HOURS.some(([h]) => h === draft!.ui.updateHours)}<option value={draft.ui.updateHours}>Every {draft.ui.updateHours} hours</option>{/if}
+          </select>
+          <span class="muted">Ask GitHub for a newer ATC. Check for updates in the ⋯ menu works either way</span>
+        </div>
         <label for="ccl">Check the agent CLIs</label>
         <label class="check">
           <input id="ccl" type="checkbox" bind:checked={draft.ui.checkClis} />

@@ -213,6 +213,8 @@ export interface Settings {
     /** Read terminal agents' screens for a permission prompt or question. */
     blockedDetection: boolean;
     checkUpdates: boolean;
+    /** Hours between checks for a newer ATC. */
+    updateHours: number;
     /** Compare the Claude and Codex CLIs with their latest releases on launch (#362). */
     checkClis: boolean;
     /** The setup screen was opened, or its one-time offer dismissed (#363). */

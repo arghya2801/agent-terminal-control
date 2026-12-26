@@ -390,7 +390,8 @@ Every field is optional; missing ones take their default.
     "notifyAsking": true,               // notify when an agent asks a question or for permission
     "toastCorner": "bottom-right",      // or "bottom-left", "top-right", "top-left"
     "blockedDetection": true,           // read terminal agents' screens for a question
-    "checkUpdates": true,               // ask GitHub for a newer release on launch
+    "checkUpdates": true,               // ask GitHub for a newer release
+    "updateHours": 24,                  // hours between those checks
     "checkClis": true,                  // compare the Claude and Codex CLIs with npm's latest on launch
     "setupSeen": false,                 // true once setup was opened or its offer dismissed
     "rowProject": true,                 // Open view rows: the project,

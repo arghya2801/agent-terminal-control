@@ -475,7 +475,7 @@ func (a *App) Version() string { return appVersion }
 // FirstRun reports whether ATC started without a settings.json, as on a new install.
 func (a *App) FirstRun() bool { return a.firstRun }
 
-func (a *App) NewerRelease() any { return newerRelease(appVersion) }
+func (a *App) NewerRelease() (any, error) { return newerRelease(appVersion) }
 
 func (a *App) Shells() []string { return pty.Shells() }
 
@@ -928,15 +928,14 @@ func (a *App) LimitsHistory() ([]core.Object, error) { return a.history.read(a.c
 
 func (a *App) CodexUsageStop() { a.limits.stop() }
 
-// newerRelease is the latest GitHub release when it is newer than the running build, else
-// nil. Offline or rate-limited simply means no notice.
-func newerRelease(current string) any {
+// newerRelease is the latest GitHub release when it is newer than the running build, else nil.
+func newerRelease(current string) (any, error) {
 	r, e := latestRelease()
 	if e != nil || !newer(strings.TrimPrefix(r.Tag, "v"), current) || !validURL(r.URL) {
-		return nil
+		return nil, e
 	}
 	exe, _ := os.Executable()
-	return core.Object{"version": strings.TrimPrefix(r.Tag, "v"), "current": current, "url": r.URL, "installable": installKind(exe) != ""}
+	return core.Object{"version": strings.TrimPrefix(r.Tag, "v"), "current": current, "url": r.URL, "installable": installKind(exe) != ""}, nil
 }
 
 // newer compares dotted versions number by number; a missing part counts as 0. A

@@ -22,6 +22,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - HTML pages, images and CSV files open in a pane beside the chat, from a link, a Write or Edit line, or an html, csv or svg code block. A page takes its styles, scripts and images from its own folder, and the pane follows the file as it changes. (#331, #336)
 
 ### Changed
+- ATC looks for a newer version once a day, also while it stays open, not on every launch. Settings > Advanced > Check for updates sets how often, or never.
 - How full the context is shows as a ring in the message box, not as a menu. Hover it for the numbers.
 - The theme editor starts from any theme with eight named colours and a preview. The full lists are folded below. It always saves a copy and never over another theme. (#354)
 - Send now moves Claude's running command or subagent to the background after two seconds, so it reads the message soon. (#411)
@@ -31,6 +32,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Base tokens in the message box, and the two settings for them. The number is in the context details, as First request.
 
 ### Fixed
+- Check for updates says so when it can't reach GitHub. It used to say ATC was up to date.
 - A Codex subagent's permission request shows as a card in the chat. ATC used to refuse it without asking. (#423)
 - A script in a previewed HTML file could reach ATC's own functions by loading ATC's address in its frame. Previews can no longer load any address. (#331)
 
