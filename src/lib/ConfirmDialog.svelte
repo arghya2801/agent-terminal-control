@@ -27,6 +27,8 @@
     confirmButton.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      // On Cancel or a list to unfold, Enter does what it says there.
+      if (e.key === 'Enter' && document.activeElement?.closest('.cancel, summary')) return e.stopImmediatePropagation();
       // Handled here rather than by the focused button's native Enter, so one press is
       // one action, and a page underneath does not also close on Esc.
       e.preventDefault();

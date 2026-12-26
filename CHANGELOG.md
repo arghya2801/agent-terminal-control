@@ -22,6 +22,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - A right sidebar beside the chat, from the header button or Ctrl+Shift+E. Overview shows the folder, branch, changes and pull request with its checks, the session's context, cost, tokens and tool calls, your plan limits, and this computer's CPU, memory and disk. Instructions edits the project's CLAUDE.md, AGENTS.md, rules and memory. The pull request needs the GitHub CLI. (#361)
 - The sidebar's Changes tab shows everything uncommitted in the tab's folder and reads it again when the agent stops. Click a line number to comment on it, or Shift+click to take in several. Comments collect above the message box and go to the agent with their file and line numbers. (#414)
 - The sidebar's Agents tab lists a chat's subagents, nested ones too, with their model, tokens and time. Click one, or Open its chat under its line in the chat, to read its conversation while it runs. This covers Claude and Codex, also in resumed chats. (#389)
+- Settings > Storage shows what ATC, Claude Code and Codex keep on disk, with the size of each folder and file, and deletes what you select, to the Recycle Bin or for good. One button selects what is safe: caches, old installers, older Codex versions, and temporary files unchanged for a week. Settings, sign-ins, memory and plugins cannot be selected. (#436)
 - HTML pages, images and CSV files open in the right sidebar, from a link, a Write or Edit line, or an html, csv or svg code block. A page takes its styles, scripts and images from its own folder, and the preview follows the file as it changes. (#331, #336)
 
 ### Changed
@@ -36,6 +37,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ### Fixed
 - A subagent's instructions no longer show in the chat as a message of yours.
+- In a confirm dialog, Enter on Cancel cancels. It used to confirm.
 - Check for updates says so when it can't reach GitHub. It used to say ATC was up to date.
 - A Codex subagent's permission request shows as a card in the chat. ATC used to refuse it without asking. (#423)
 - A script in a previewed HTML file could reach ATC's own functions by loading ATC's address in its frame. Previews can no longer load any address. (#331)

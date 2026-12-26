@@ -225,6 +225,10 @@ results from that move.
   context window, effort, permission mode, auto-compact, memory and more
 - Right-click a project and pick Instructions and memory to edit its `CLAUDE.md`, `AGENTS.md`,
   rules, Claude's memory of it and its settings
+- Settings > Storage lists the folders ATC, Claude Code and Codex fill, `%TEMP%\claude` among
+  them, with the size of everything inside. Select files, folders or chats and move them to the
+  Recycle Bin or delete them for good. Select what is safe to delete picks caches, old
+  installers, older Codex versions, and temporary files unchanged for a week
 - Whole-application zoom, persisted
 - Sessions with no recorded working directory are shown but not launchable
 
