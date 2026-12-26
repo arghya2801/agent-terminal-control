@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, setContext } from 'svelte';
+  import { onDestroy, onMount, setContext } from 'svelte';
   import Composer from './Composer.svelte';
   import Markdown from './Markdown.svelte';
   import Said from './Said.svelte';
@@ -11,6 +11,7 @@
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import { agents, answer, queuedImages, catalog, interrupt, askBtw, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, resumeAfterLimit, rewind, send, wake, setEffort, setMode, setModel, switchProvider } from './agent.svelte';
+  import { quotesOf } from './quotes.svelte';
   import { activity, blocks, isComment, splitQuotes, STANDALONE, summarize, thoughtLine, type Block } from './work';
   import { families, keptEffort, versionOf } from './models';
   import { RESET_SLACK } from './idle';
@@ -273,7 +274,9 @@
 
   let draft = $state('');
   /** Cited text that goes in front of the draft. */
-  let quotes = $state<string[]>([]);
+  const quotes = $derived(quotesOf[tabKey] ?? []);
+  const setQuotes = (q: string[]) => void (quotesOf[tabKey] = q);
+  onDestroy(() => delete quotesOf[tabKey]);
   // Names starting `__` are the CLI's own plumbing, not something to type.
   const BTW = { name: '/btw', description: 'Ask a side question; Claude keeps working and the answer stays out of the conversation', hint: '<question>' };
   const listed = $derived((s?.ready ? s.commands : knownCommands(provider, cwd ?? '')).filter((c) => !c.name.startsWith('/__')));
@@ -334,7 +337,7 @@
   }
   function addQuote() {
     if (!cite) return;
-    quotes = [...quotes, cite.text];
+    setQuotes([...quotes, cite.text]);
     cite = null;
     getSelection()?.removeAllRanges();
     dock?.querySelector('textarea')?.focus();
@@ -357,7 +360,9 @@
     confirmLabel="Rewind"
     onConfirm={() => {
       rewind(tabKey, p);
-      ({ quotes, text: draft } = splitQuotes(p.text ?? ''));
+      const was = splitQuotes(p.text ?? '');
+      setQuotes(was.quotes);
+      draft = was.text;
       rewinding = null;
     }}
     onCancel={() => (rewinding = null)}
@@ -648,7 +653,7 @@
     {/if}
     <Composer
       bind:text={draft}
-      bind:quotes
+      bind:quotes={() => quotes, setQuotes}
       {name}
       {history}
       hints={turns.length > 0}

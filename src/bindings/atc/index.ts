@@ -9,6 +9,7 @@ export {
 export {
     Cli,
     ConfigFile,
+    Diff,
     FileFilter,
     FileView,
     Hit,

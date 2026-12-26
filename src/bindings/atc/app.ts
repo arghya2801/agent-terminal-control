@@ -183,6 +183,16 @@ export function GitChanges(dir: string): $CancellablePromise<any> {
 }
 
 /**
+ * GitDiff is null when dir is not in a git working tree. It runs nothing the repo names: no
+ * external diff, no text converter and no fsmonitor.
+ */
+export function GitDiff(dir: string): $CancellablePromise<$models.Diff | null> {
+    return $Call.ByID(4088799792, dir).then(($result: any) => {
+        return $$createType7($result);
+    });
+}
+
+/**
  * IndexScan returns the sidebar's projects and sessions; force rereads every transcript.
  */
 export function IndexScan(force: boolean): $CancellablePromise<any> {
@@ -211,25 +221,25 @@ export function KeepAwake(on: boolean): $CancellablePromise<void> {
  */
 export function LimitsHistory(): $CancellablePromise<core$0.$Object[]> {
     return $Call.ByID(3318804439).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType9($result);
     });
 }
 
 export function ListThemes(): $CancellablePromise<any[]> {
     return $Call.ByID(3487303623).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType10($result);
     });
 }
 
 export function Machine(dir: string): $CancellablePromise<$models.Machine> {
     return $Call.ByID(447296358, dir).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType11($result);
     });
 }
 
 export function ModelInputPrices(models: string[]): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(1296579212, models).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
@@ -308,7 +318,7 @@ export function PtySpawn(opts: pty$0.Options, channel: string): $CancellableProm
 
 export function PtyStats(id: string): $CancellablePromise<pty$0.Stats> {
     return $Call.ByID(2755809123, id).then(($result: any) => {
-        return $$createType10($result);
+        return $$createType12($result);
     });
 }
 
@@ -322,7 +332,7 @@ export function PtyWrite(id: string, data: string): $CancellablePromise<void> {
  */
 export function PullRequest(dir: string): $CancellablePromise<$models.PullRequest | null> {
     return $Call.ByID(3811404619, dir).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType14($result);
     });
 }
 
@@ -363,7 +373,7 @@ export function ScratchDir(): $CancellablePromise<string> {
  */
 export function SearchTranscripts(query: string): $CancellablePromise<$models.Hit[]> {
     return $Call.ByID(3911383572, query).then(($result: any) => {
-        return $$createType14($result);
+        return $$createType16($result);
     });
 }
 
@@ -379,7 +389,7 @@ export function ServesPort(pid: number): $CancellablePromise<boolean> {
  */
 export function SessionPreview(file: string): $CancellablePromise<$models.Turn[]> {
     return $Call.ByID(1692154921, file).then(($result: any) => {
-        return $$createType16($result);
+        return $$createType18($result);
     });
 }
 
@@ -393,7 +403,7 @@ export function SetWindowTheme(light: boolean): $CancellablePromise<void> {
 
 export function SettingsGet(): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(3976832780).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
@@ -403,7 +413,7 @@ export function SettingsSet(settings: any): $CancellablePromise<void> {
 
 export function Shells(): $CancellablePromise<string[]> {
     return $Call.ByID(3911918).then(($result: any) => {
-        return $$createType17($result);
+        return $$createType19($result);
     });
 }
 
@@ -423,13 +433,13 @@ export function TakeOpen(): $CancellablePromise<string> {
 
 export function UsageContext(): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(2412441907).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
 export function UsageCosts(): $CancellablePromise<any[]> {
     return $Call.ByID(1276991634).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType10($result);
     });
 }
 
@@ -446,7 +456,7 @@ export function Version(): $CancellablePromise<string> {
 
 export function ViewFile(name: string, have: number): $CancellablePromise<$models.FileView> {
     return $Call.ByID(1505665830, name, have).then(($result: any) => {
-        return $$createType18($result);
+        return $$createType20($result);
     });
 }
 
@@ -468,16 +478,18 @@ const $$createType2 = $models.Cli.createFrom;
 const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = $models.ConfigFile.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $Create.Map($Create.Any, $Create.Any);
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = $Create.Array($Create.Any);
-const $$createType9 = $models.Machine.createFrom;
-const $$createType10 = pty$0.Stats.createFrom;
-const $$createType11 = $models.PullRequest.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = $models.Hit.createFrom;
-const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = $models.Turn.createFrom;
+const $$createType6 = $models.Diff.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = $Create.Map($Create.Any, $Create.Any);
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = $Create.Array($Create.Any);
+const $$createType11 = $models.Machine.createFrom;
+const $$createType12 = pty$0.Stats.createFrom;
+const $$createType13 = $models.PullRequest.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);
+const $$createType15 = $models.Hit.createFrom;
 const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = $Create.Array($Create.Any);
-const $$createType18 = $models.FileView.createFrom;
+const $$createType17 = $models.Turn.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = $Create.Array($Create.Any);
+const $$createType20 = $models.FileView.createFrom;

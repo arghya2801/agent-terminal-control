@@ -1,7 +1,7 @@
 /** What the sidebar's preview shows: a file on disk, or text an agent wrote in the chat. */
 export type Viewed = { path: string } | { title: string; kind: 'html' | 'csv' | 'image'; text: string };
 
-export type SideTab = 'overview' | 'agents' | 'files' | 'preview';
+export type SideTab = 'overview' | 'changes' | 'agents' | 'files' | 'preview';
 const KEY = 'atc.side';
 
 /** The sidebar right of the chat: whether it is open, and what it shows. */

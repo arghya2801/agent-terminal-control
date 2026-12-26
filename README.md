@@ -152,7 +152,8 @@ results from that move.
   transcripts" section lists sessions whose prompts or replies mention it
 - A right sidebar that follows the focused tab. Overview shows its folder, branch, changes and
   pull request, the session's context, cost and tool calls, plan limits, and this computer's CPU,
-  memory and disk. Agents lists a chat's subagents, nested ones too; click one to read its
+  memory and disk. Changes shows everything uncommitted; comment on lines there and send the
+  comments to the agent in one message. Agents lists a chat's subagents, nested ones too; click one to read its
   conversation while it runs. Instructions edits the project's CLAUDE.md, AGENTS.md, rules and
   memory. The pull request needs the GitHub CLI
 - HTML pages, images and CSV files open in the right sidebar, from a link, a Write or

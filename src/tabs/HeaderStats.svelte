@@ -4,6 +4,7 @@
   import { changesText, sparkPath } from '../lib/format';
   import type { GitChanges } from '../lib/ipc';
   import { loadCosts, planState } from '../lib/limits.svelte';
+  import { side } from '../lib/viewed.svelte';
   import { outputHistory } from '../terminal/manager';
   import type { TabKey } from '../types';
 
@@ -49,7 +50,7 @@
     <span title="This session's cost at API prices: {formatTokens(stats.tokens)} tokens, {Math.round(stats.cacheShare * 100)}% of input from the prompt cache">{monetary(stats)}</span>
   {/if}
   {#if changes && (changes.files || changes.untracked)}
-    <span title="{changesText(changes)}, since the agent last stopped">{changes.files + changes.untracked} <small>{changes.files + changes.untracked === 1 ? 'file' : 'files'}</small> <ins>+{changes.insertions}</ins> <del>−{changes.deletions}</del></span>
+    <button onclick={() => side.show('changes')} title="{changesText(changes)}, since the agent last stopped. Click to see them">{changes.files + changes.untracked} <small>{changes.files + changes.untracked === 1 ? 'file' : 'files'}</small> <ins>+{changes.insertions}</ins> <del>−{changes.deletions}</del></button>
   {/if}
   {#if context}
     {@const fill = context.used / context.window}
@@ -72,6 +73,17 @@
     font-size: calc(12px * var(--ui-scale, 1));
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+  button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover {
+    color: var(--fg-bright);
   }
   .full {
     color: var(--warn);
