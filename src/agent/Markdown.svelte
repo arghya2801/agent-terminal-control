@@ -9,6 +9,7 @@
   import { openLink } from '../lib/ipc';
   import { codePath, linkTarget, localPath } from '../lib/links';
   import { appState } from '../lib/stores.svelte';
+  import { viewedCode, viewer } from '../lib/viewed.svelte';
   import Tokens from './Tokens.svelte';
 
   let { text }: { text: string } = $props();
@@ -61,7 +62,7 @@
     {@const path = linked ? null : codePath(n.value, cwd?.())}
     {#if path}<a href={n.value} title={path} data-path={path} onclick={(e) => open(e, n.value)}><code>{n.value}</code></a>{:else}<code>{n.value}</code>{/if}
   {:else if n.type === 'code'}
-    <div class="code"><pre><code><Tokens text={n.value} lang={n.lang} /></code></pre><button class="copy" onclick={(e) => copy(e, n.value)}>Copy</button></div>
+    <div class="code"><pre><code><Tokens text={n.value} lang={n.lang} /></code></pre><div class="copy">{#if viewedCode(n.lang, n.value)}<button onclick={() => (viewer.shown = viewedCode(n.lang, n.value))}>Preview</button>{/if}<button onclick={(e) => copy(e, n.value)}>Copy</button></div></div>
   {:else if n.type === 'break'}<br />
   {:else if n.type === 'thematicBreak'}<hr />
   {:else if n.type === 'blockquote'}<blockquote>{@render kids(n)}</blockquote>
@@ -162,6 +163,11 @@
     position: absolute;
     top: -10px;
     right: 10px;
+    display: flex;
+    gap: 6px;
+    opacity: 0;
+  }
+  .md :global(.code .copy button) {
     font: inherit;
     font-size: calc(11px * var(--chat-scale, 1));
     color: var(--fg-dim);
@@ -170,10 +176,9 @@
     border-radius: calc(6px * var(--radius-scale, 1));
     padding: 1px 8px;
     cursor: pointer;
-    opacity: 0;
   }
   .md :global(.code:hover .copy),
-  .md :global(.code .copy:focus-visible) {
+  .md :global(.code .copy:focus-within) {
     opacity: 1;
   }
   .md :global(blockquote) {

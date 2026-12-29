@@ -1,9 +1,28 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { applyPalette, cssVariables, isLight, parsePalette, type Palette } from './theme';
+import { applyPalette, copyName, cssVariables, isLight, parsePalette, pickSimple, UI_LABELS, type Palette } from './theme';
 import { builtinThemes, DEFAULT_THEME, findTheme } from './themes';
 
 const minimal = { background: '#1e1e2e', foreground: '#cdd6f4' };
+
+describe('theme editor helpers', () => {
+  it('names a copy after its theme, and never like one that exists', () => {
+    expect(copyName('Dracula', ['Dracula'])).toBe('Dracula copy');
+    expect(copyName('Dracula copy', ['Dracula', 'dracula copy'])).toBe('Dracula copy 2');
+  });
+
+  it('shows a picked colour even when the theme overrides the interface', () => {
+    const p = { ...parsePalette({ name: 'x', ...minimal })!, ui: { '--accent': '#111111', '--ok': '#222222' } };
+    const next = cssVariables(pickSimple(p, ['brightBlue', 'blue'], '#ff8800'));
+    expect(next['--accent']).toBe('#ff8800');
+    expect(next['--ok']).toBe('#222222');
+  });
+
+  it('labels every interface colour', () => {
+    const p = parsePalette({ name: 'x', ...minimal })!;
+    expect(Object.keys(cssVariables(p)).filter((k) => !UI_LABELS[k])).toEqual([]);
+  });
+});
 
 describe('parsePalette', () => {
   it('reads a Windows Terminal palette, including its own spellings', () => {

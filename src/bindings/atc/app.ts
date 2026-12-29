@@ -99,6 +99,13 @@ export function AppendLog(line: string): $CancellablePromise<void> {
 }
 
 /**
+ * AtcInfo is what an agent running in ATC reads about it through its atc_info tool (#348).
+ */
+export function AtcInfo(): $CancellablePromise<string> {
+    return $Call.ByID(2510823985);
+}
+
+/**
  * ClaudeUsage is the default account's plan limits. Only the ~/.claude login's go in the
  * history, so another account's readings never mix into its fill graph.
  */
@@ -138,8 +145,18 @@ export function ConfigFiles(project: string): $CancellablePromise<$models.Config
     });
 }
 
-export function CreateConfigFile(path: string): $CancellablePromise<void> {
-    return $Call.ByID(1579287097, path);
+/**
+ * CreateConfigFile makes one of the files ConfigFiles lists for project.
+ */
+export function CreateConfigFile(project: string, path: string): $CancellablePromise<void> {
+    return $Call.ByID(1579287097, project, path);
+}
+
+/**
+ * DescribeSession asks the same model what a session has been about (#353).
+ */
+export function DescribeSession(file: string): $CancellablePromise<string> {
+    return $Call.ByID(3437285036, file);
 }
 
 /**
@@ -173,6 +190,16 @@ export function GitChanges(dir: string): $CancellablePromise<any> {
 }
 
 /**
+ * GitDiff is null when dir is not in a git working tree. It runs nothing the repo names: no
+ * external diff, no text converter and no fsmonitor.
+ */
+export function GitDiff(dir: string): $CancellablePromise<$models.Diff | null> {
+    return $Call.ByID(4088799792, dir).then(($result: any) => {
+        return $$createType7($result);
+    });
+}
+
+/**
  * IndexScan returns the sidebar's projects and sessions; force rereads every transcript.
  */
 export function IndexScan(force: boolean): $CancellablePromise<any> {
@@ -188,24 +215,38 @@ export function InstallUpdate(): $CancellablePromise<void> {
 }
 
 /**
+ * KeepAwake stops Windows going to sleep by itself, until it is called with false or ATC
+ * exits. The screen may still turn off.
+ */
+export function KeepAwake(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4288663971, on);
+}
+
+/**
  * LimitsHistory is every plan-limit reading of the last 8 days, oldest first, for the
  * usage page's fill graph and forecast (#27, #161).
  */
 export function LimitsHistory(): $CancellablePromise<core$0.$Object[]> {
     return $Call.ByID(3318804439).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType9($result);
     });
 }
 
 export function ListThemes(): $CancellablePromise<any[]> {
     return $Call.ByID(3487303623).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType10($result);
+    });
+}
+
+export function Machine(dir: string): $CancellablePromise<$models.Machine> {
+    return $Call.ByID(447296358, dir).then(($result: any) => {
+        return $$createType11($result);
     });
 }
 
 export function ModelInputPrices(models: string[]): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(1296579212, models).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
@@ -284,12 +325,22 @@ export function PtySpawn(opts: pty$0.Options, channel: string): $CancellableProm
 
 export function PtyStats(id: string): $CancellablePromise<pty$0.Stats> {
     return $Call.ByID(2755809123, id).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType12($result);
     });
 }
 
 export function PtyWrite(id: string, data: string): $CancellablePromise<void> {
     return $Call.ByID(2248404703, id, data);
+}
+
+/**
+ * PullRequest is null without the GitHub CLI, a GitHub repo, a login or a pull request:
+ * there is nothing to show for any of them.
+ */
+export function PullRequest(dir: string): $CancellablePromise<$models.PullRequest | null> {
+    return $Call.ByID(3811404619, dir).then(($result: any) => {
+        return $$createType14($result);
+    });
 }
 
 export function ReadTextFile(path: string): $CancellablePromise<string> {
@@ -302,6 +353,14 @@ export function ReadTextFile(path: string): $CancellablePromise<string> {
  */
 export function RenameSession(file: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(641495045, file, name);
+}
+
+/**
+ * RunAsAdmin runs one PowerShell command as administrator after Windows' own prompt and
+ * returns what it printed. ATC itself stays as it is. The page has asked the user first.
+ */
+export function RunAsAdmin(command: string, cwd: string): $CancellablePromise<string> {
+    return $Call.ByID(1875096109, command, cwd);
 }
 
 /**
@@ -329,8 +388,43 @@ export function ScratchDir(): $CancellablePromise<string> {
  */
 export function SearchTranscripts(query: string): $CancellablePromise<$models.Hit[]> {
     return $Call.ByID(3911383572, query).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType16($result);
     });
+}
+
+/**
+ * SecretGive writes a secret to a new file only this Windows user can read and returns its
+ * path. An empty value takes the one kept for the project.
+ */
+export function SecretGive(project: string, name: string, value: string, keep: boolean): $CancellablePromise<string> {
+    return $Call.ByID(261957048, project, name, value, keep);
+}
+
+/**
+ * SecretList returns the kept secrets without their values, which never go to the page.
+ */
+export function SecretList(): $CancellablePromise<core$0.Secret[]> {
+    return $Call.ByID(3911966405).then(($result: any) => {
+        return $$createType18($result);
+    });
+}
+
+export function SecretRemove(project: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(3436397833, project, name);
+}
+
+/**
+ * SecretSave keeps a secret for a project, encrypted for this Windows user.
+ */
+export function SecretSave(project: string, name: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(3689431436, project, name, value);
+}
+
+/**
+ * ServesPort reports whether a program that process pid started listens on a port.
+ */
+export function ServesPort(pid: number): $CancellablePromise<boolean> {
+    return $Call.ByID(1726254430, pid);
 }
 
 /**
@@ -338,7 +432,7 @@ export function SearchTranscripts(query: string): $CancellablePromise<$models.Hi
  */
 export function SessionPreview(file: string): $CancellablePromise<$models.Turn[]> {
     return $Call.ByID(1692154921, file).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType20($result);
     });
 }
 
@@ -352,7 +446,7 @@ export function SetWindowTheme(light: boolean): $CancellablePromise<void> {
 
 export function SettingsGet(): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(3976832780).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
@@ -362,14 +456,50 @@ export function SettingsSet(settings: any): $CancellablePromise<void> {
 
 export function Shells(): $CancellablePromise<string[]> {
     return $Call.ByID(3911918).then(($result: any) => {
-        return $$createType14($result);
+        return $$createType21($result);
     });
 }
 
 /**
- * SuggestSessionName asks a small model for a short name for a session (#195): Claude
- * Haiku through `claude -p`, or Codex Luna through `codex exec`, with no tools and no
- * saved session of their own.
+ * StorageDelete deletes files and folders from the lists above, or moves them to the
+ * Recycle Bin. It goes on past what it cannot delete and reports it.
+ */
+export function StorageDelete(paths: string[], forGood: boolean): $CancellablePromise<$models.StorageFailure[]> {
+    return $Call.ByID(3271435961, paths, forGood).then(($result: any) => {
+        return $$createType23($result);
+    });
+}
+
+/**
+ * StorageFolder lists what is in a folder, largest first.
+ */
+export function StorageFolder(path: string): $CancellablePromise<$models.StorageEntry[]> {
+    return $Call.ByID(2677955966, path).then(($result: any) => {
+        return $$createType25($result);
+    });
+}
+
+/**
+ * StorageRoots lists the folders ATC and the agents fill, without their sizes.
+ */
+export function StorageRoots(): $CancellablePromise<$models.StorageEntry[]> {
+    return $Call.ByID(2386936011).then(($result: any) => {
+        return $$createType25($result);
+    });
+}
+
+/**
+ * StorageSuggested lists files made again when needed, and temporary ones unchanged for
+ * a week.
+ */
+export function StorageSuggested(): $CancellablePromise<$models.StorageEntry[]> {
+    return $Call.ByID(2024216965).then(($result: any) => {
+        return $$createType25($result);
+    });
+}
+
+/**
+ * SuggestSessionName asks a small model for a short name for a session (#195).
  */
 export function SuggestSessionName(file: string): $CancellablePromise<string> {
     return $Call.ByID(4012651404, file);
@@ -384,13 +514,13 @@ export function TakeOpen(): $CancellablePromise<string> {
 
 export function UsageContext(): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(2412441907).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType8($result);
     });
 }
 
 export function UsageCosts(): $CancellablePromise<any[]> {
     return $Call.ByID(1276991634).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType10($result);
     });
 }
 
@@ -403,6 +533,12 @@ export function UserCSS(): $CancellablePromise<string> {
 
 export function Version(): $CancellablePromise<string> {
     return $Call.ByID(2431199839);
+}
+
+export function ViewFile(name: string, have: number): $CancellablePromise<$models.FileView> {
+    return $Call.ByID(1505665830, name, have).then(($result: any) => {
+        return $$createType26($result);
+    });
 }
 
 /**
@@ -423,12 +559,24 @@ const $$createType2 = $models.Cli.createFrom;
 const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = $models.ConfigFile.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $Create.Map($Create.Any, $Create.Any);
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = $Create.Array($Create.Any);
-const $$createType9 = pty$0.Stats.createFrom;
-const $$createType10 = $models.Hit.createFrom;
-const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = $models.Turn.createFrom;
-const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = $Create.Array($Create.Any);
+const $$createType6 = $models.Diff.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = $Create.Map($Create.Any, $Create.Any);
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = $Create.Array($Create.Any);
+const $$createType11 = $models.Machine.createFrom;
+const $$createType12 = pty$0.Stats.createFrom;
+const $$createType13 = $models.PullRequest.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);
+const $$createType15 = $models.Hit.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = core$0.Secret.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = $models.Turn.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = $Create.Array($Create.Any);
+const $$createType22 = $models.StorageFailure.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = $models.StorageEntry.createFrom;
+const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = $models.FileView.createFrom;

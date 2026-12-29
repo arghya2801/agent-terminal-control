@@ -7,7 +7,8 @@
   import Icon from '../lib/Icon.svelte';
   import { tick } from 'svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
-  import { installUpdate, newerRelease, openUrl, type GitChanges, type Release } from '../lib/ipc';
+  import { checkRelease } from '../lib/updateCheck';
+  import { installUpdate, openUrl, type GitChanges, type Release } from '../lib/ipc';
   import { enabledAgents, providerName } from '../lib/agents';
   import { pageZoom } from '../lib/desktop';
   import { activate, focusActiveTerminal, markDone, splitWith } from '../terminal/manager';
@@ -33,6 +34,7 @@
     activeKey,
     activeSessionId,
     contextFill,
+    worktrees,
     changes,
     tabs,
     openProjectKeys,
@@ -52,6 +54,7 @@
     sessions,
     onCopySession,
     onNameSessions,
+    onProjectFiles,
     onFreshFrom,
     onNameTabs,
     namingTabs,
@@ -66,6 +69,7 @@
     activeSessionId: string | null;
     /** How full each agent tab's context window is, 0..1. */
     contextFill: Map<TabKey, number>;
+    worktrees: Map<TabKey, string>;
     /** What each tab's agent has changed in its working tree; null outside git. */
     changes: Record<TabKey, GitChanges | null>;
     tabs: TabSummary[];
@@ -90,6 +94,8 @@
     onRenameTab: (key: TabKey) => void;
     /** Rename with Haiku or Luna. */
     onNameSessions: (sessions: SessionMeta[]) => void;
+    /** Edit a project's instructions and memory. */
+    onProjectFiles: (path: string, name: string) => void;
     onFreshFrom: (p: Project, s: SessionMeta) => void;
     onNameTabs: (keys: TabKey[]) => void;
     /** Tabs whose session the rename model is naming now. */
@@ -100,23 +106,33 @@
 
   let refreshing = $state(false);
   let openRows = $state<OpenList>();
-  /** A newer release on GitHub, checked once per launch (#172). */
+  const projectOfTab = (key: TabKey) => {
+    const p = tabs.find((t) => t.key === key)?.projectKey;
+    return p ? appState.index.projects.find((x) => x.key === (appState.index.worktrees?.[p] ?? p)) : undefined;
+  };
+  /** A newer release on GitHub (#172). */
   let update = $state<Release | null>(null);
   /** The install prompt: closed, asking, or the step it is on. */
   let installing = $state<'ask' | 'busy' | string | null>(null);
   /** A check by hand that found nothing, said in the footer for a moment. */
   let upToDate = $state(false);
-  // Once settings arrive, which is after this mounts.
-  let checked = false;
+  const updateHours = $derived(appState.settings?.ui.checkUpdates ? appState.settings.ui.updateHours : 0);
   $effect(() => {
-    const ui = appState.settings?.ui;
-    if (!ui || checked) return;
-    checked = true;
-    if (ui.checkUpdates !== false) newerRelease().then((r) => (update = r), () => {});
+    const hours = updateHours;
+    if (!hours) return;
+    // Offline: the next tick tries again.
+    const check = () => void checkRelease(hours).then((r) => (update = r), () => {});
+    check();
+    const timer = setInterval(check, 15 * 60_000);
+    return () => clearInterval(timer);
   });
 
   export async function checkForUpdates() {
-    update = await newerRelease().catch(() => null);
+    try {
+      update = await checkRelease(0);
+    } catch (e) {
+      return void (appState.error = `Could not check for updates: ${e instanceof Error ? e.message : e}`);
+    }
     if (update) installing = 'ask';
     else {
       upToDate = true;
@@ -156,7 +172,7 @@
   }
 
   const view = $derived(sidebarView());
-  const working = $derived(tabs.filter((t) => tabMark(t) === 'working').length);
+  const working = $derived(tabs.filter((t) => tabMark(t) === 'working' || tabMark(t) === 'agents').length);
   const asking = $derived(tabs.filter((t) => tabMark(t) === 'blocked' && !t.shelf).length);
   const waiting = $derived(tabs.filter((t) => tabMark(t) === 'attention' && !t.shelf).length);
   const scratchSessions = $derived(
@@ -372,6 +388,7 @@
             { label: 'Rename…', icon: 'pencil', run: () => onRenameTab(key) },
             { label: `Rename with ${renameModelName()}`, icon: 'agent', disabled: namingTabs.has(key), run: () => onNameTabs([key]) },
             { label: `Rename every open session with ${renameModelName()}`, icon: 'agent', run: () => onNameTabs(tabs.map((t) => t.key)) },
+            { label: 'Instructions and memory…', icon: 'pencil', disabled: !projectOfTab(key)?.path, run: () => { const p = projectOfTab(key); if (p?.path) onProjectFiles(p.path, p.name); } },
             { label: 'Copy session id', icon: 'copy', sep: true, disabled: !sessions.has(key), run: () => onCopySession(key) },
             { label: 'Split beside the current tab', icon: 'split', disabled: key === activeKey, run: () => splitWith(key) },
             { label: 'Close tab', icon: 'close', sep: true, run: () => onCloseTab(key) },
@@ -381,7 +398,7 @@
         onLaunch();
       }}
     >
-      <OpenList bind:this={openRows} {tabs} {activeKey} {query} {contextFill} {changes} naming={namingTabs} onClose={onCloseTab} />
+      <OpenList bind:this={openRows} {tabs} {activeKey} {query} {sessions} {contextFill} {worktrees} {changes} naming={namingTabs} onClose={onCloseTab} />
     </div>
     <!-- Collapses to its header, like the Outline pane under VS Code's explorer. -->
     <section class="notes-pane" style={notesOpen ? `height: ${notesHeight}px` : undefined}>
@@ -442,6 +459,7 @@
       {onNewShell}
       {onNewAgent}
       {onNameSessions}
+      {onProjectFiles}
       {onFreshFrom}
     />
     {#if appState.settings?.ui.showScratchGroup !== false && !appState.loading && !appState.error}
@@ -457,6 +475,7 @@
         {onNewShell}
         {onNewAgent}
         {onNameSessions}
+        {onProjectFiles}
         {onFreshFrom}
       />
     {/if}
@@ -473,6 +492,7 @@
       {onNewShell}
       {onNewAgent}
       {onNameSessions}
+      {onProjectFiles}
       {onFreshFrom}
     />
   </div>

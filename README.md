@@ -117,7 +117,13 @@ results from that move.
   the turn has run. Each turn ends with its duration and cost
 - Enter sends, Shift+Enter adds a line, Esc or Stop interrupts. A message sent while the
   agent works waits above the box and goes when the turn ends; Ctrl+X Ctrl+S or Send now
-  sends it at once, without stopping the turn
+  sends it at once, without stopping the turn. In Claude tabs a command or subagent still
+  running two seconds later moves to the background, so the message is read soon
+- Ctrl+S puts a half-written message aside, with its images. Ctrl+S in an empty box brings it
+  back, or lists them when there are several. Every chat shares them, and they survive a restart
+- Select text in a reply or a plan and press Cite to quote it in the message box
+- After a turn, the empty box suggests your next message to Claude: Tab uses it, Esc hides it
+  (Settings > General)
 - `/btw` asks Claude a side question without stopping it. The answer stays out of the
   conversation
 - Paste or drop images into the message box. Rewind from one of your messages takes the
@@ -128,6 +134,9 @@ results from that move.
   permission mode
 - The footer's Compact button runs `/compact`, and its wrench button hides tool calls so the
   chat shows only the agent's text (also under Settings > Appearance)
+- When the plan limit stops a turn, the chat offers to continue once it resets
+- An agent idle for 10 minutes is stopped to free memory, and starts again with your next
+  message. Windows does not go to sleep while an agent works. Both are in Settings > General
 - The account chip runs a Claude tab as another account; see [Claude accounts](#claude-accounts)
 - Ctrl+` or Ctrl+Shift+M (or the terminal button) closes the chat and resumes the session
   in `claude` or `codex`. In a terminal tab, the same keys or the chat button in the
@@ -141,9 +150,31 @@ results from that move.
 - Filter: the search icon in the sidebar header, or start typing on a row. Matches
   project name, path, session name and branch. With three or more characters, an "In
   transcripts" section lists sessions whose prompts or replies mention it
+- A right sidebar that follows the focused tab. Overview shows its folder, branch, changes and
+  pull request, the session's context, cost and tool calls, plan limits, and this computer's CPU,
+  memory and disk. Changes shows everything uncommitted; comment on lines there and send the
+  comments to the agent in one message. Agents lists a chat's subagents, nested ones too; click one to read its
+  conversation while it runs. Instructions edits the project's CLAUDE.md, AGENTS.md, rules and
+  memory. The pull request needs the GitHub CLI
+- Claude and Codex can draw charts, diagrams and small interactive pages in the chat, and read
+  ATC's version and logs when you ask about ATC. Settings > Agents > ATC tools turns this off
+- With your permission they also start other Claude and Codex agents as tabs, up to three working
+  at a time, wait for their answers, and message other chats. A started agent may do no more than
+  the chat that started it without asking you, and stops with it
+- An agent that needs a token asks for it in a private card. The value goes to a file only your
+  Windows user can read, deleted after 24 hours and on quit, and stays out of the chat. The
+  agent's commands can read the file. Keep it for the project if you like, encrypted, and replace
+  or delete it in Settings > Secrets
+- An agent can ask to run one command as administrator. ATC shows the command and the reason in
+  every permission mode, then Windows shows its own prompt. ATC itself never runs as
+  administrator, and each command needs a new approval
+- HTML pages, images and CSV files open in the right sidebar, from a link, a Write or
+  Edit line, or a code block. The preview follows the file as an agent changes it. A page cannot
+  load anything from the web until you press Load them
 - Space on a session previews its last prompts and replies without resuming it
 - Git branch shown per session; optionally group sessions by branch, or group subfolders
   under the project containing them
+- Sessions run in a git worktree are listed under their repo, unless the worktree is pinned
 - Sessions appear as they are created, without a restart
 - Pinned projects sort first
 - A dot on every session with an open tab: pulsing while the agent works, green when it
@@ -159,12 +190,17 @@ results from that move.
 - Drag the sidebar's edge to resize it; double-click to reset
 
 **Sidebar: open** (`Ctrl+Shift+K` switches views)
-- Every open tab, under Asking, Waiting on you, Working, Shells and Done. Asking holds the
-  agents with a question or permission request; then the one that stopped most recently. Each row has a
+- Every open tab, under Asking, Waiting on you, Waiting on agents, Working, Shells and Done. Asking holds the
+  agents with a question or permission request; then the one that stopped most recently. Waiting
+  on agents holds those whose turn is over while subagents they started still run. Each row has a
   dot for its state, the tab's name, the project, how long it has been in that state,
   how full its context window is, and 5 minutes of output unless it is waiting. The time
   is highlighted once an agent has been idle for 50 minutes; Settings > Sidebar > Idle warning
   sets how long and the colour, or turns it off
+- Settings > Sidebar > Group Open by makes the sections projects instead of states. A tab in
+  a git worktree shows its branch
+- Hover a row's name to read what the thread has been about, written by Haiku or Luna every 3
+  hours if it did anything. Settings > Agents > Describe threads turns it off
 - Hover a row for Done, which moves a waiting agent to Done until it works again, and
   Queue, which types your next message in when the agent stops
 - A task box at the top: type a task and press Enter to start it in the background. The
@@ -195,7 +231,16 @@ results from that move.
   sandbox. Both start from the sidebar's New chat button, and are listed at the top of Sessions
 - Search across scrollback with match counts
 - 48 themes for the whole app, among them ATC Dark, One Dark, Dracula, GitHub, Tokyo Night,
-  Catppuccin, Rosé Pine, Gruvbox and Solarized in dark and light, plus your own
+  Catppuccin, Rosé Pine, Gruvbox and Solarized in dark and light, plus your own. The theme
+  editor in Settings > Appearance starts from any of them and saves a copy
+- Settings > Claude sets the common options of Claude Code's own `settings.json`: model and
+  context window, effort, permission mode, auto-compact, memory and more
+- Right-click a project and pick Instructions and memory to edit its `CLAUDE.md`, `AGENTS.md`,
+  rules, Claude's memory of it and its settings
+- Settings > Storage lists the folders ATC, Claude Code and Codex fill, `%TEMP%\claude` among
+  them, with the size of everything inside. Select files, folders or chats and move them to the
+  Recycle Bin or delete them for good. Select what is safe to delete picks caches, old
+  installers, older Codex versions, and temporary files unchanged for a week
 - Whole-application zoom, persisted
 - Sessions with no recorded working directory are shown but not launchable
 
@@ -246,6 +291,7 @@ removes it, Reset brings back the default, and Reset all undoes every change.
 | `Ctrl+Shift+A` | Choose an agent in the shared scratch directory |
 | `Ctrl+Shift+S` | Claude, Codex or a shell in any project or folder |
 | `Ctrl+Shift+B` | Show or hide the sidebar |
+| `Ctrl+Shift+E` | Show or hide the right sidebar |
 | `Ctrl+Shift+P` | Command palette: actions, tabs, projects and sessions |
 | `Ctrl+Shift+Y` | Change theme: arrows preview each one, Enter keeps it, Esc puts the old one back |
 | `Ctrl+Shift+K` | Switch the sidebar between sessions, open tabs and scratch |
@@ -336,6 +382,7 @@ Every field is optional; missing ones take their default.
   "ui": {
     "sidebarWidth": 260,
     "sidebarOpen": true,
+    "viewerWidth": 440,                 // the right sidebar
     "sessionsPerProject": 15,           // before "show all"
     "zoom": 1.0,
     "theme": "ATC Dark",
@@ -343,6 +390,8 @@ Every field is optional; missing ones take their default.
     "animationSpeed": 1.0,              // 2 is twice as fast, 0.5 half as fast
     "groupSubfolders": false,           // sessions from a subfolder under the project containing it
     "groupByBranch": false,             // sessions under the branch they ran on
+    "openGroup": "state",               // Open view sections: "state" or "project"
+    "describeThreads": true,            // write what each open thread is about, every 3 hours
     "notifications": true,              // notify when a background session needs you
     "restoreTabs": true,                // reopen last session's tabs on launch
     "sidebarView": "open",              // "sessions", "open" or "scratch"
@@ -364,7 +413,8 @@ Every field is optional; missing ones take their default.
     "notifyAsking": true,               // notify when an agent asks a question or for permission
     "toastCorner": "bottom-right",      // or "bottom-left", "top-right", "top-left"
     "blockedDetection": true,           // read terminal agents' screens for a question
-    "checkUpdates": true,               // ask GitHub for a newer release on launch
+    "checkUpdates": true,               // ask GitHub for a newer release
+    "updateHours": 24,                  // hours between those checks
     "checkClis": true,                  // compare the Claude and Codex CLIs with npm's latest on launch
     "setupSeen": false,                 // true once setup was opened or its offer dismissed
     "rowProject": true,                 // Open view rows: the project,

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { saveTheme } from '../lib/ipc';
-  import { previewTheme, reloadThemes } from '../lib/stores.svelte';
-  import { ANSI, applyPalette, cssVariables, parseUi, type Palette } from '../lib/theme';
+  import { previewTheme, reloadThemes, themeState } from '../lib/stores.svelte';
+  import { ANSI, applyPalette, copyName, cssVariables, parseUi, pickSimple, SIMPLE, UI_LABELS, type Palette } from '../lib/theme';
   import { fromVsCode } from '../lib/vscodeTheme';
   import { applyTheme } from '../terminal/manager';
 
@@ -18,7 +18,10 @@
     ['selection', 'Selection'],
   ] as const;
 
-  let p = $state<Palette>(untrack(() => ({ ...structuredClone($state.snapshot(base)), name: `${base.name} (custom)` })));
+  const names = () => themeState.themes.map((t) => t.name);
+  const copy = (t: Palette): Palette => ({ ...structuredClone($state.snapshot(t)), name: copyName(t.name, names()) });
+  let from = $state(untrack(() => base.name));
+  let p = $state<Palette>(untrack(() => copy(base)));
   let error = $state('');
   let importing = $state(false);
   let pasted = $state('');
@@ -71,6 +74,7 @@
   async function save() {
     const name = p.name.trim();
     if (!name) return (error = 'Name the theme');
+    if (names().some((n) => n.toLowerCase() === name.toLowerCase())) return (error = `There is already a theme named ${name}. Pick another name`);
     const out: Record<string, unknown> = { name, background: p.background, foreground: p.foreground, cursorColor: p.cursor, selectionBackground: p.selection };
     for (const a of ANSI) out[a] = p[a];
     const ui = parseUi(p.ui);
@@ -120,7 +124,32 @@
         <textarea rows="6" placeholder="Paste a VS Code colour theme's JSON" bind:value={pasted}></textarea>
         <div><button class="btn" disabled={!pasted.trim()} onclick={load}>Load</button></div>
       {/if}
+      <label class="f">
+        <span>Start from</span>
+        <select class="name" bind:value={from} onchange={() => (p = copy(themeState.themes.find((t) => t.name === from) ?? base))}>
+          {#each themeState.themes as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
+        </select>
+      </label>
       <label class="f"><span>Name</span><input class="name" bind:value={p.name} /></label>
+      <div class="simple">
+        {#each SIMPLE as c (c.label)}
+          <label class="swatch" title={c.hint}>
+            <input type="color" value={p[c.keys[0]]} oninput={(e) => (p = pickSimple($state.snapshot(p), c.keys, e.currentTarget.value))} />
+            <span><b>{c.label}</b><span class="muted">{c.hint}</span></span>
+          </label>
+        {/each}
+      </div>
+      <div class="sample" aria-label="Preview">
+        <div class="side"><i style:background="var(--accent)"></i> Finished<br /><i style:background="var(--warn)"></i> Working<br /><i style:background="var(--info)"></i> Asking</div>
+        <div class="main">
+          <p>A reply with <a href={undefined}>a link</a>, <mark>selected text</mark> and <span class="muted">a hint</span>.</p>
+          <pre><span style:color="var(--ok)">+ added line</span>
+<span style:color="var(--danger)">- removed line</span></pre>
+          <span class="btn">Button</span> <span class="btn primary">Main button</span>
+        </div>
+      </div>
+      <details>
+      <summary>Every terminal colour</summary>
       <div class="cols">
         {#each COLOURS as [k, label] (k)}
           {@render colour(label, p[k], (v) => (p[k] = v))}
@@ -129,13 +158,15 @@
           {@render colour(a, p[a], (v) => (p[a] = v))}
         {/each}
       </div>
-      <h4>Interface colours</h4>
-      <div class="muted">Unset ones follow the palette.</div>
+      </details>
+      <details>
+      <summary>Every interface colour</summary>
+      <div class="muted">Unset ones follow the colours above.</div>
       <div class="ui">
         {#each uiKeys as v (v)}
           {@const own = p.ui?.[v]}
           {@const shown = own ?? defaults[v] ?? ''}
-          <span class="mono">{v}</span>
+          <span title={v}>{UI_LABELS[v] ?? v}</span>
           {#if TEXT_ONLY.has(v)}
             <span></span>
           {:else}
@@ -145,6 +176,7 @@
           <button class="btn" disabled={own === undefined} onclick={() => clearUi(v)}>Use theme default</button>
         {/each}
       </div>
+      </details>
     </div>
     <footer>
       {#if error}<span class="err">{error}</span>{/if}
@@ -190,8 +222,7 @@
   footer .err {
     margin-right: auto;
   }
-  h3,
-  h4 {
+  h3 {
     margin: 0;
     color: var(--fg-bright);
   }
@@ -240,10 +271,78 @@
     align-items: center;
     gap: 4px 8px;
   }
-  .mono {
-    font-family: ui-monospace, monospace;
+  .simple {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 24px;
+    margin: 4px 0;
+  }
+  .swatch {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+  }
+  .swatch > span {
+    display: flex;
+    flex-direction: column;
+  }
+  .swatch b {
+    color: var(--fg-bright);
+    font-weight: 600;
+  }
+  .swatch input[type='color'] {
+    flex: none;
+    width: 40px;
+    height: 32px;
+  }
+  .sample {
+    display: flex;
+    border: 1px solid var(--border);
+    border-radius: calc(8px * var(--radius-scale, 1));
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .sample .side {
+    flex: none;
+    width: 110px;
+    padding: 10px 12px;
+    line-height: 1.8;
+    background: var(--bg-chrome);
+    border-right: 1px solid var(--border);
+  }
+  .sample i {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 5px;
+    border-radius: 50%;
+  }
+  .sample .main {
+    padding: 10px 14px;
+  }
+  .sample p,
+  .sample pre {
+    margin: 0 0 8px;
+  }
+  .sample a {
+    color: var(--accent);
+  }
+  .sample mark {
+    color: var(--on-selection);
+    background: var(--selection);
+  }
+  .sample .btn {
+    display: inline-block;
+    cursor: default;
+  }
+  summary {
+    padding: 4px 0;
+    color: var(--fg-bright);
+    cursor: pointer;
   }
   input,
+  select,
   textarea,
   .btn {
     padding: 4px 8px;

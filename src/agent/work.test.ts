@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activity, blocks, cleanCommand, isComment, relativePaths, jsonError, restoreEol, summarize, thoughtLine, toolVerb } from './work';
+import { activity, blocks, cleanCommand, isComment, relativePaths, jsonError, quoteParts, splitQuotes, withQuotes, restoreEol, summarize, thoughtLine, toolVerb } from './work';
 import type { ChatItem } from '../../sidecar/protocol';
 
 const tool = (id: string, name: string, input = '', extra: Partial<ChatItem> = {}): ChatItem => ({ id, kind: 'tool', tool: name, input, done: true, ...extra });
@@ -88,5 +88,22 @@ describe('jsonError', () => {
     expect(jsonError('')).toBe('');
     expect(jsonError('{"a":1}')).toBe('');
     expect(jsonError('{"a":')).not.toBe('');
+  });
+});
+
+describe('quotes', () => {
+  const quotes = ['one\n\ntwo', 'three'];
+  const sent = '> one\n>\n> two\n\n> three\n\nwhy?\n\n> not in front\nend';
+
+  it('go in front of the message and come back out of it', () => {
+    expect(withQuotes(quotes, 'why?\n\n> not in front\nend')).toBe(sent);
+    expect(splitQuotes(sent)).toEqual({ quotes, text: 'why?\n\n> not in front\nend' });
+    expect(splitQuotes(withQuotes(['a'], ''))).toEqual({ quotes: ['a'], text: '' });
+    expect(splitQuotes('a > b\n> c')).toEqual({ quotes: [], text: 'a > b\n> c' });
+  });
+
+  it('are told apart from the text around them', () => {
+    expect(quoteParts('look:\n> a\n\nyes >b')).toEqual([{ quote: false, text: 'look:' }, { quote: true, text: 'a' }, { quote: false, text: 'yes >b' }]);
+    expect(quoteParts('  plain\n\ntext')).toEqual([{ quote: false, text: '  plain\n\ntext' }]);
   });
 });

@@ -6,6 +6,51 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+## [0.8.5-beta] - 2026-12-29
+
+### Added
+- Ctrl+S in the message box puts a draft aside with its images; Ctrl+S in an empty box brings it back. (#420)
+- Select text in a reply or a plan and press Cite to quote it. Quotes show as blocks above the message box and in the sent message. (#413)
+- The empty message box suggests your next message to Claude: Tab uses it, Esc hides it. Settings > General turns it off. (#409)
+- When the plan limit stops a chat, resume it when the limit resets: from the note above the message box, or always, with Settings > General > Resume at limit reset. (#410)
+- Windows stays awake while an agent works. Settings > General turns it off. (#412)
+- A chat's agent stops after 10 idle minutes to free its memory, and starts again with your next message. It keeps running while it has background work or a server. Settings > General changes the time. (#422)
+- The Open view lists an agent that only waits for its own subagents under Waiting on agents, with how many are left. It says it finished once, after the last one. This covers Codex chats too, which also show their subagents above the message box. (#423)
+- Sessions run in a git worktree are listed under their repo, and stay there after the worktree is deleted. Pin a worktree to keep it a project of its own. The Open view shows the branch of a tab in a worktree, and Usage counts its spend under the repo. (#421)
+- Group the Open view by project instead of by state, in Settings > Sidebar. (#344)
+- Hover a thread to read what it has been about. The model that suggests names writes this for open threads every 3 hours, if they did anything. Settings > Agents turns it off. (#353)
+- Settings > Claude has fields for the common options of Claude Code's own settings file: model and context window, effort, permission mode, auto-compact, memory and more. (#359)
+- Right-click a project, or a tab in the Open view, and pick Instructions and memory to edit its CLAUDE.md, AGENTS.md, rules, Claude's memory of it and its settings. (#388)
+- A right sidebar beside the chat, from the header button or Ctrl+Shift+E. Overview shows the folder, branch, changes and pull request with its checks, the session's context, cost, tokens and tool calls, your plan limits, and this computer's CPU, memory and disk. Instructions edits the project's CLAUDE.md, AGENTS.md, rules and memory. The pull request needs the GitHub CLI. (#361)
+- The sidebar's Changes tab shows everything uncommitted in the tab's folder and reads it again when the agent stops. Click a line number to comment on it, or Shift+click to take in several. Comments collect above the message box and go to the agent with their file and line numbers. (#414)
+- The sidebar's Agents tab lists a chat's subagents, nested ones too, with their model, tokens and time. Click one, or Open its chat under its line in the chat, to read its conversation while it runs. This covers Claude and Codex, also in resumed chats. (#389)
+- Agents in chats can draw a page in the chat, such as a chart, a diagram or a table, in ATC's colours. A button opens it in the sidebar. Pages load nothing from the web. (#349)
+- Agents in chats know they run in ATC and can read its version, settings path and last log lines, to help with questions and problems. Settings > Agents > ATC tools turns both off. (#348)
+- Agents in chats can list and read your open tabs. With your permission they start other Claude and Codex agents as background tabs, wait for their answers, and message other chats. The Open view shows which chat started a tab. Stopping or closing that chat stops the agents it started. (#415)
+- An agent in a chat that needs a token or password asks for it in a private card. The value goes to a file only your Windows user can read, deleted after 24 hours and when ATC quits, and never into the chat. The agent's commands can read the file. (#416)
+- Keep a secret for a project from that card, encrypted for your Windows user. The next time an agent asks, you only press Allow. Settings > Secrets lists them to replace or delete. (#332)
+- An agent in a chat can ask to run one command as administrator. You see the command and the reason, then the Windows prompt, and the agent gets the output. It asks in every permission mode and for every command. ATC itself stays without administrator rights. (#341)
+- Settings > Storage shows what ATC, Claude Code and Codex keep on disk, with the size of each folder and file, and deletes what you select, to the Recycle Bin or for good. One button selects what is safe: caches, old installers, older Codex versions, and temporary files unchanged for a week. Settings, sign-ins, memory and plugins cannot be selected. (#436)
+- HTML pages, images and CSV files open in the right sidebar, from a link, a Write or Edit line, or an html, csv or svg code block. A page takes its styles, scripts and images from its own folder, and the preview follows the file as it changes. (#331, #336)
+
+### Changed
+- ATC looks for a newer version once a day, also while it stays open, not on every launch. Settings > Advanced > Check for updates sets how often, or never.
+- How full the context is shows as a ring in the message box, not as a menu. Hover it for the numbers.
+- The theme editor starts from any theme with eight named colours and a preview. The full lists are folded below. It always saves a copy and never over another theme. (#354)
+- Send now moves Claude's running command or subagent to the background after two seconds, so it reads the message soon. (#411)
+- The Claude and Codex logos are in their own colours. (#424)
+
+### Removed
+- Base tokens in the message box, and the two settings for them. The number is in the context details, as First request.
+
+### Fixed
+- Messages between agents no longer look like yours. A subagent's report, a message or task from another tab, and what a subagent is told each show as a folded line that names the sender. (#442)
+- A subagent's instructions no longer show in the chat as a message of yours.
+- In a confirm dialog, Enter on Cancel cancels. It used to confirm.
+- Check for updates says so when it can't reach GitHub. It used to say ATC was up to date.
+- A Codex subagent's permission request shows as a card in the chat. ATC used to refuse it without asking. (#423)
+- A script in a previewed HTML file could reach ATC's own functions by loading ATC's address in its frame. Previews can no longer load any address. (#331)
+
 ## [0.8.4] - 2026-12-25
 
 ### Added

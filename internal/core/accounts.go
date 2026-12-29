@@ -40,25 +40,44 @@ func (a Account) Masked() Account {
 
 func accountsPath(config string) string { return filepath.Join(config, "accounts.dat") }
 
-// LoadAccounts reads accounts.dat, which DPAPI encrypts for this Windows user.
-func LoadAccounts(config string) ([]Account, error) {
-	b, e := os.ReadFile(accountsPath(config))
+func LoadAccounts(config string) ([]Account, error) { return unseal[Account](accountsPath(config)) }
+
+func SaveAccounts(config string, accounts []Account) error {
+	return seal(accountsPath(config), accounts)
+}
+
+// Secret is a value the user keeps for the agents of one project (#332).
+type Secret struct {
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	Value   string `json:"value"`
+}
+
+func secretsPath(config string) string { return filepath.Join(config, "secrets.dat") }
+
+func LoadSecrets(config string) ([]Secret, error) { return unseal[Secret](secretsPath(config)) }
+
+func SaveSecrets(config string, secrets []Secret) error { return seal(secretsPath(config), secrets) }
+
+// unseal reads a list that DPAPI encrypts for this Windows user. No file is an empty list.
+func unseal[T any](path string) ([]T, error) {
+	b, e := os.ReadFile(path)
 	if os.IsNotExist(e) {
-		return []Account{}, nil
+		return []T{}, nil
 	}
 	if e != nil {
 		return nil, e
 	}
 	plain, e := dpapi(b, false)
 	if e != nil {
-		return nil, fmt.Errorf("accounts.dat unreadable: %w", e)
+		return nil, fmt.Errorf("%s unreadable: %w", filepath.Base(path), e)
 	}
-	out := []Account{}
+	out := []T{}
 	return out, json.Unmarshal(plain, &out)
 }
 
-func SaveAccounts(config string, accounts []Account) error {
-	b, e := json.Marshal(accounts)
+func seal[T any](path string, list []T) error {
+	b, e := json.Marshal(list)
 	if e != nil {
 		return e
 	}
@@ -66,7 +85,7 @@ func SaveAccounts(config string, accounts []Account) error {
 	if e != nil {
 		return e
 	}
-	return WriteFile(accountsPath(config), sealed)
+	return WriteFile(path, sealed)
 }
 
 func dpapi(in []byte, protect bool) ([]byte, error) {

@@ -24,6 +24,24 @@ export function relativeTime(ms: number, now: number = Date.now()): string {
 export const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 export const fullTime = (ms: number) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' });
 
+/** "42s", "3m 05s", "1h 12m". */
+export function duration(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+}
+
+/** "812 B", "4.2 MB", "143 MB", "1.7 GB". */
+export function formatBytes(n: number): string {
+  let i = 0;
+  while (n >= 999.5 && i < 4) {
+    n /= 1024;
+    i++;
+  }
+  return `${i && n < 9.95 ? n.toFixed(1) : Math.round(n)} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`;
+}
+
 /** Middle-elide a path so both the drive and the leaf stay readable in a tooltip. */
 export function shortenPath(path: string, max = 44): string {
   if (path.length <= max) return path;
@@ -54,13 +72,14 @@ export function usableTitle(title: string): string | null {
 export type Activity = 'working' | 'idle' | 'interrupted';
 
 /** A live tab's state: what the agent is doing, or just "open" before it says. */
-export type SessionMark = Activity | 'open' | 'attention' | 'blocked';
+export type SessionMark = Activity | 'open' | 'attention' | 'blocked' | 'agents';
 export type TabMark = SessionMark | 'exited';
 
 /** One rule for every place a tab's state shows, so they never disagree (#148). */
 export function markTitle(mark: TabMark, agent: string): string {
   return {
     working: `${agent} is working`,
+    agents: `${agent} is waiting for its own agents`,
     idle: `${agent} is waiting for you`,
     interrupted: `${agent} was interrupted`,
     blocked: `${agent} is asking: a question or permission waits for your answer`,
@@ -84,11 +103,27 @@ export function changesText(c: { files: number; insertions: number; deletions: n
   ].filter(Boolean).join(', ') || 'No changes';
 }
 
-export function tabMark(t: { exited: boolean; attention: boolean; asking?: boolean; activity: Activity | null }): TabMark {
-  return t.exited ? 'exited' : t.asking ? 'blocked' : t.attention ? 'attention' : (t.activity ?? 'open');
+/** `agents`: how many of its own agents a working one only waits for (#423). */
+export function tabMark(t: { exited: boolean; attention: boolean; asking?: boolean; activity: Activity | null; agents?: number }): TabMark {
+  return t.exited ? 'exited' : t.asking ? 'blocked' : t.attention ? 'attention' : t.activity === 'working' && t.agents ? 'agents' : (t.activity ?? 'open');
 }
 
 const isRule = (line: string) => /^\s*─+\s*$|^\s*─{3,}/.test(line);
+
+/** The background agents Claude's TUI says it waits for once its own turn is over: its last line
+ *  above the input box, since older ones stay on screen. */
+export function waitingAgents(screen: string): number {
+  const lines = screen.split('\n');
+  const box = lines.flatMap((l, i) => (isRule(l) ? [i] : [])).at(-2) ?? lines.length;
+  const last = lines.slice(0, box).findLast((l) => /^\S/.test(l)) ?? '';
+  return Number(/waiting for (\d+) background agents? to finish/i.exec(last)?.[1] ?? 0);
+}
+
+/** Whether Codex's TUI lists an agent as started and not yet as done. */
+export function codexAgentsRun(screen: string): boolean {
+  const last = new Map([...screen.matchAll(/^• (Started|Completed|Interrupted) `([^`]+)`/gm)].map((m) => [m[2], m[1]]));
+  return [...last.values()].includes('Started');
+}
 
 /**
  * Whether an agent's TUI shows a permission prompt or a question, from the bottom of its

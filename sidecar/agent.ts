@@ -50,9 +50,11 @@ function run(op: AgentOp) {
     case 'btw':
       return s instanceof Claude ? s.btw(op.question) : emit(op.id, { t: 'btw', question: op.question, error: 'Codex has no /btw' });
     case 'stopTask':
-      return s instanceof Claude ? s.stopTask(op.task) : undefined;
+      return s.stopTask(op.task);
     case 'answer':
       return s.answer(op.request, op.answer);
+    case 'callResult':
+      return s.calls.answer(op.call, { text: op.text, error: op.error });
     case 'mode':
       return s.mode(op.mode);
     case 'model':
@@ -66,6 +68,19 @@ function run(op: AgentOp) {
     case 'wake':
       // A Codex tab that can't load its thread says so on its next message.
       return void Promise.resolve(s.wake()).catch((e) => log(op.id, 'wake:', String(e?.message ?? e)));
+    case 'sleep':
+      return s.sleep();
+    // The page asks again while it shows them, so a failed read is only logged.
+    case 'agents':
+      return void s.subagents().then(
+        (agents) => emit(op.id, { t: 'agents', agents }),
+        (e) => log(op.id, 'agents:', String(e?.message ?? e)),
+      );
+    case 'agentChat':
+      return void s.agentChat(op.agent).then(
+        (events) => emit(op.id, { t: 'agentChat', agent: op.agent, events }),
+        (e) => log(op.id, 'agentChat:', String(e?.message ?? e)),
+      );
     case 'files':
       return void listFiles(s.cwd).then(
         (files) => emit(op.id, { t: 'files', files }),

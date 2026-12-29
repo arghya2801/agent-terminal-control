@@ -3,11 +3,13 @@
  * and closes with the tab. Its state is everything the sidecar has said, run through
  * `apply`; the manager hears only what the tab list shows.
  */
-import { agentCatalog, agentClose, agentOpen, agentSend, Channel, suggestSessionName } from '../lib/ipc';
+import { agentCatalog, agentClose, agentOpen, agentSend, Channel, servesPort, suggestSessionName } from '../lib/ipc';
 import { sessionKey } from '../lib/agents';
-import { countOutput, getTab, markDone, onClosed, queuePrompt, sendText, setAgentHooks, setAgentState } from '../terminal/manager';
-import { apply, busy, emptyState, withSentImages, type AgentState } from './apply';
-import type { AgentEvent, Answer, ChatItem, Command, Image, Model } from '../../sidecar/protocol';
+import { countOutput, getTab, listTabs, markDone, onClosed, queuePrompt, sendText, setAgentHooks, setAgentState } from '../terminal/manager';
+import { agentsOf, apply, emptyState, withSentImages, type AgentState } from './apply';
+import { runTool } from './tools';
+import { idleCli, RESET_SLACK, resumeNow, RETRIES } from './idle';
+import type { AgentEvent, AgentRequest, Answer, ChatItem, Command, Image, Model } from '../../sidecar/protocol';
 import type { AgentProvider, SessionMeta, TabKey } from '../types';
 import { accountFor, appState, refresh } from '../lib/stores.svelte';
 
@@ -15,7 +17,7 @@ import { accountFor, appState, refresh } from '../lib/stores.svelte';
  *  move to the other provider. `account`: the Claude account it runs as (#252). */
 export const agents = $state<Record<string, AgentState & { fresh: boolean; account: string }>>({});
 
-type Start = { session?: string | null; chat?: boolean; task?: string; model?: string; effort?: string; account?: string };
+type Start = { session?: string | null; chat?: boolean; task?: string; model?: string; effort?: string; account?: string; resumeAt?: number };
 interface Live {
   id: string | null;
   provider: AgentProvider;
@@ -28,8 +30,17 @@ interface Live {
   images: string[];
   /** Images of sent messages, for their echoes, which carry only a count. */
   sent: string[][];
+  /** The CLI's process, and when the session last did or was asked anything. */
+  pid?: number;
+  at: number;
+  /** ATC sent the turn now running, or last run, to go on after a plan limit, and how many
+   *  such turns were refused in a row without a new reset time. */
+  continued: boolean;
+  tries: number;
   /** A new session, titled by the rename model once its first turn ends. */
   unnamed: boolean;
+  /** What the user let this chat's agent do with other tabs (#415). */
+  granted: Set<string>;
 }
 const live = new Map<TabKey, Live>();
 
@@ -45,6 +56,10 @@ const store = (k: string, v: unknown) => {
     localStorage.setItem(k, JSON.stringify(v));
   } catch {}
 };
+/** How long after its last subagent an agent may take to start its closing turn, in ms. Codex
+ *  starts none. */
+const CLOSING = 3000;
+const doing = (s: AgentState) => (s.working ? { activity: 'working' as const } : agentsOf(s) ? { activity: 'working' as const, agents: agentsOf(s) } : { activity: 'idle' as const });
 const PREFS = 'atc.agentPrefs';
 const prefs = stored<Partial<Record<AgentProvider, { model?: string }>>>(PREFS, {});
 function remember(provider: AgentProvider | undefined, p: { model?: string }) {
@@ -62,9 +77,9 @@ export async function startAgent(key: TabKey, provider: AgentProvider, cwd: stri
   if (!o.session) o = { ...o, model: o.model ?? prefs[provider]?.model };
   o = { ...o, effort: o.effort ?? (appState.settings?.[provider].defaultEffort || undefined) };
   if (provider === 'claude') o = { ...o, account: o.account ?? accountFor(o.session ? `claude:${o.session}` : null) };
-  agents[key] = { ...emptyState(), fresh: !o.session && !o.task, account: o.account ?? '' };
+  agents[key] = { ...emptyState(), fresh: !o.session && !o.task, account: o.account ?? '', resumeAt: o.resumeAt ?? null };
   const channel = new Channel<AgentEvent>();
-  const l: Live = { id: null, provider, cwd, chat: !!o.chat, channel, queued: o.task ? [{ text: o.task, images: [] }] : [], images: [], sent: [], unnamed: !o.session };
+  const l: Live = { id: null, provider, cwd, chat: !!o.chat, channel, queued: o.task ? [{ text: o.task, images: [] }] : [], images: [], sent: [], at: Date.now(), continued: false, tries: 0, unnamed: !o.session, granted: new Set() };
   live.set(key, l);
   channel.onmessage = (ev) => receive(key, ev);
   try {
@@ -116,6 +131,7 @@ function receive(key: TabKey, ev: AgentEvent) {
   const l = live.get(key);
   if (!s || !l) return;
   apply(s, withSentImages(ev, s.items, l.sent));
+  if (ev.t !== 'agents' && ev.t !== 'agentChat') l.at = Date.now();
   switch (ev.t) {
     case 'delta':
     case 'output':
@@ -124,20 +140,28 @@ function receive(key: TabKey, ev: AgentEvent) {
     case 'ready':
     case 'dormant':
       if (ev.t === 'ready') store(COMMANDS, Object.assign(commandCache, { [`${l.provider}:${l.cwd}`]: ev.commands, [l.provider]: ev.commands }));
-      setAgentState(key, { activity: s.working ? 'working' : 'idle' });
+      setAgentState(key, doing(s));
       for (const q of l.queued.splice(0)) send(key, q.text, q.images);
       break;
+    case 'process':
+      l.pid = ev.pid;
+      break;
+    case 'limited': {
+      const again = l.continued && !s.limit?.at;
+      if (s.limit?.at) l.tries = 0;
+      if (l.continued || appState.settings?.agent.resumeAtReset) {
+        if (s.limit?.at) resumeAfterLimit(key, s.limit.at + RESET_SLACK);
+        else if (again && l.tries < RETRIES.length) resumeAfterLimit(key, Date.now() + RETRIES[l.tries++] * 60_000);
+      }
+      break;
+    }
     case 'session':
       setAgentState(key, { session: `${l.provider}:${ev.id}` });
       break;
     case 'working': {
-      setAgentState(key, { activity: busy(s) ? 'working' : 'idle' });
-      // Subagents keep the tab working, but the agent itself can take the queued message.
-      const queued = !ev.on && busy(s) && getTab(key)?.queued;
-      if (queued) {
-        queuePrompt(key, null);
-        sendText(key, queued);
-      }
+      if (!ev.on) dropAsks(key);
+      // A subagent's question outlasts the turn.
+      if (!s.requests.length) setAgentState(key, doing(s));
       if (!ev.on && l.unnamed && s.sessionId) {
         l.unnamed = false;
         if (appState.settings?.ui.autoName !== false) void autoName(key, `${l.provider}:${s.sessionId}`);
@@ -145,19 +169,25 @@ function receive(key: TabKey, ev: AgentEvent) {
       break;
     }
     case 'background': {
-      const now = getTab(key)?.activity;
-      const next = busy(s) ? 'working' : 'idle';
-      // Quiet: the agent goes on with what its subagents found, and finishes then.
-      if (now && now !== next && !s.requests.length) setAgentState(key, { activity: next, quiet: true });
+      const was = getTab(key)?.agents ?? 0;
+      const waits = () => live.get(key) === l && !s.working && !s.exited && !s.requests.length;
+      if (!waits() || was === agentsOf(s)) break;
+      if (agentsOf(s)) setAgentState(key, doing(s));
+      // The agent goes on with what its last subagent found, and finishes then.
+      else setTimeout(() => waits() && getTab(key)?.agents && setAgentState(key, doing(s)), CLOSING);
       break;
     }
+    case 'call':
+      void runTool(key, ev.tool, ev.args).then((a) => live.get(key) === l && op(key, { op: 'callResult', call: ev.call, ...a }));
+      break;
     case 'request':
       setAgentState(key, { waiting: true });
       break;
     case 'resolved':
-      if (!s.requests.length) setAgentState(key, busy(s) ? { activity: 'working' } : { waiting: false });
+      if (!s.requests.length) setAgentState(key, s.working || agentsOf(s) ? doing(s) : { waiting: false });
       break;
     case 'exit':
+      dropAsks(key);
       setAgentState(key, { exited: true, activity: null });
       l.channel.dispose();
       break;
@@ -168,6 +198,7 @@ function receive(key: TabKey, ev: AgentEvent) {
 const op = (key: TabKey, o: Record<string, unknown>, sent?: string[]) => {
   const l = live.get(key);
   if (!l?.id) return;
+  l.at = Date.now();
   void agentSend(l.id, o).catch((e) => {
     if (live.get(key) !== l) return;
     if (sent) l.sent = l.sent.filter((x) => x !== sent);
@@ -197,6 +228,7 @@ export function send(key: TabKey, text: string, images: string[] = []) {
   if (!l || (!text.trim() && !images.length)) return;
   if (agents[key]) agents[key].fresh = false;
   if (getTab(key)?.done) markDone(key, false);
+  l.continued = false;
   if (!l.id || !(agents[key]?.ready || agents[key]?.dormant)) l.queued.push({ text, images });
   else if (agents[key].working) {
     const had = getTab(key)?.queued;
@@ -213,7 +245,14 @@ const toImage = (url: string): Image => ({ mediaType: url.slice(5, url.indexOf('
 export const queuedImages = (key: TabKey) => live.get(key)?.images.length ?? 0;
 /** The queue's text for a message of only images, which the queue shows. */
 const IMAGES = '(images)';
-export const interrupt = (key: TabKey) => op(key, { op: 'interrupt' });
+export function interrupt(key: TabKey) {
+  op(key, { op: 'interrupt' });
+  stopStarted(key);
+}
+/** The agents a chat started stop with it. */
+function stopStarted(key: TabKey) {
+  for (const t of listTabs()) if (t.startedBy?.key === key && agents[t.key]?.working) interrupt(t.key);
+}
 /** Force send (Ctrl+X Ctrl+S). The agent gets the queue, with `text` added, without stopping
  *  the turn: Claude at its next step (`priority: 'next'`; `'now'` ended the turn without
  *  marking the next one working), Codex through `turn/steer`. */
@@ -235,18 +274,82 @@ export function sendNow(key: TabKey, text = '', images: string[] = []) {
 }
 export const stopTask = (key: TabKey, task: string) => op(key, { op: 'stopTask', task });
 export const askBtw = (key: TabKey, question: string) => op(key, { op: 'btw', question });
-export const answer = (key: TabKey, request: string, a: Answer) => op(key, { op: 'answer', request, answer: a });
+/** Cards ATC itself put up, for a tool of its own. */
+const asks = new Map<string, { key: TabKey; grant: string | null; done: (a: Answer) => void }>();
+let asked = 0;
+/** Asks the user in the chat, once per `grant`: an Allow covers it from then on. */
+export function askUser(key: TabKey, grant: string | null, request: Omit<AgentRequest, 'id'>): Promise<Answer> {
+  if (grant && live.get(key)?.granted.has(grant)) return Promise.resolve({ allow: true });
+  return new Promise((done) => {
+    const id = `atc-${++asked}`;
+    asks.set(id, { key, grant, done });
+    receive(key, { t: 'request', request: { ...request, id } });
+  });
+}
+function answerAsk(id: string, a: Answer) {
+  const { key, grant, done } = asks.get(id)!;
+  asks.delete(id);
+  receive(key, { t: 'resolved', id });
+  done(a);
+  if (!a.allow || !grant) return;
+  live.get(key)?.granted.add(grant);
+  for (const [other, x] of [...asks]) if (x.key === key && x.grant === grant) answerAsk(other, a);
+}
+/** The turn that asked is over. */
+function dropAsks(key: TabKey) {
+  for (const [id, x] of [...asks]) if (x.key === key) answerAsk(id, { allow: false, message: 'the turn ended' });
+}
+export const answer = (key: TabKey, request: string, a: Answer) => (asks.has(request) ? answerAsk(request, a) : op(key, { op: 'answer', request, answer: a }));
 export const setMode = (key: TabKey, mode: string) => op(key, { op: 'mode', mode });
 export const setModel = (key: TabKey, model: string) => (remember(live.get(key)?.provider, { model }), op(key, { op: 'model', model }));
 export const setEffort = (key: TabKey, effort: string | null) => op(key, { op: 'effort', effort });
 export const listFiles = (key: TabKey) => op(key, { op: 'files' });
+/** Not through `op`: reading along does not keep an idle CLI running. */
+export const readAgents = (key: TabKey, agent?: string) => {
+  const id = live.get(key)?.id;
+  if (id) void agentSend(id, agent ? { op: 'agentChat', agent } : { op: 'agents' }).catch(() => {});
+};
 /** Start a dormant session's CLI ahead of the first message, so its commands are listed. */
 export function wake(key: TabKey) {
+  const l = live.get(key);
+  if (l) l.at = Date.now();
   if (!agents[key]?.dormant) return;
   // Once is enough: Codex sends nothing that clears it, and its tab is already ready.
   agents[key].dormant = false;
   op(key, { op: 'wake' });
 }
+/** Send "Continue" at `at`, once the plan limit has reset; null takes it back (#410). */
+export function resumeAfterLimit(key: TabKey, at: number | null) {
+  if (!agents[key]) return;
+  agents[key].resumeAt = at;
+  // So the saved tabs carry it.
+  setAgentState(key, {});
+}
+
+/** Every 10 s: go on in tabs whose plan limit has reset, and stop CLIs idle for a while. */
+function tick(now = Date.now()) {
+  const idle = appState.settings?.agent.idleStopMinutes ?? 0;
+  for (const [key, l] of live) {
+    const s = agents[key];
+    if (!s || !l.id) continue;
+    if (s.resumeAt && now >= s.resumeAt && (s.ready || s.dormant)) {
+      const go = resumeNow(s, now);
+      resumeAfterLimit(key, null);
+      if (go) {
+        send(key, 'Continue where you left off.');
+        l.continued = true;
+      }
+    } else if (idleCli(s, l.at, now, idle) && !getTab(key)?.queued) {
+      l.at = now;
+      // Its server, such as a dev server, would stop with it.
+      void servesPort(l.pid ?? 0).then((serving) => {
+        if (!serving && live.get(key) === l && idleCli(s, 0, now, idle)) void agentSend(l.id!, { op: 'sleep' }).catch(() => {});
+      }, () => {});
+    }
+  }
+}
+setInterval(tick, 10_000);
+
 /** Back to before `prompt`: Claude by its id, Codex by the turn it started. */
 export const rewind = (key: TabKey, prompt: ChatItem) => op(key, { op: 'rewind', to: prompt.turn ?? prompt.id });
 
@@ -283,6 +386,7 @@ export const whenClosed = (key: TabKey) => closing.get(key) ?? Promise.resolve()
 function end(key: TabKey) {
   const l = live.get(key);
   if (!l) return;
+  dropAsks(key);
   live.delete(key);
   l.channel.dispose();
   if (l.id) {
@@ -291,7 +395,10 @@ function end(key: TabKey) {
   }
   delete agents[key];
 }
-onClosed(end);
+onClosed((key) => {
+  stopStarted(key);
+  end(key);
+});
 
 setAgentHooks({
   send: (key, text) => {

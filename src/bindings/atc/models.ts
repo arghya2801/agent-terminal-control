@@ -54,7 +54,12 @@ export class ConfigFile {
     "label": string;
     "path": string;
     "exists": boolean;
+
+    /**
+     * Global: offered even when missing, with Create.
+     */
     "global": boolean;
+    "project": boolean;
 
     /** Creates a new ConfigFile instance. */
     constructor($$source: Partial<ConfigFile> = {}) {
@@ -70,6 +75,9 @@ export class ConfigFile {
         if (!("global" in $$source)) {
             this["global"] = false;
         }
+        if (!("project" in $$source)) {
+            this["project"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -80,6 +88,38 @@ export class ConfigFile {
     static createFrom($$source: any = {}): ConfigFile {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new ConfigFile($$parsedSource as Partial<ConfigFile>);
+    }
+}
+
+/**
+ * Diff is a working tree's uncommitted changes, new files included, as one git patch (#414).
+ */
+export class Diff {
+    "text": string;
+
+    /**
+     * Files past the size limit were left out.
+     */
+    "truncated": boolean;
+
+    /** Creates a new Diff instance. */
+    constructor($$source: Partial<Diff> = {}) {
+        if (!("text" in $$source)) {
+            this["text"] = "";
+        }
+        if (!("truncated" in $$source)) {
+            this["truncated"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Diff instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Diff {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Diff($$parsedSource as Partial<Diff>);
     }
 }
 
@@ -109,6 +149,45 @@ export class FileFilter {
             $$parsedSource["extensions"] = $$createField1_0($$parsedSource["extensions"]);
         }
         return new FileFilter($$parsedSource as Partial<FileFilter>);
+    }
+}
+
+/**
+ * FileView is a file as the viewer beside the chat shows it (#331, #336).
+ */
+export class FileView {
+    /**
+     * html, csv, or image, whose text is a data URL.
+     */
+    "kind": string;
+    "text": string;
+
+    /**
+     * When the file last changed. Equal to the caller's: nothing new, and no text.
+     */
+    "modified": number;
+
+    /** Creates a new FileView instance. */
+    constructor($$source: Partial<FileView> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("text" in $$source)) {
+            this["text"] = "";
+        }
+        if (!("modified" in $$source)) {
+            this["modified"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FileView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FileView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FileView($$parsedSource as Partial<FileView>);
     }
 }
 
@@ -148,6 +227,198 @@ export class Hit {
     static createFrom($$source: any = {}): Hit {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Hit($$parsedSource as Partial<Hit>);
+    }
+}
+
+/**
+ * Machine is how busy this computer is, for the sidebar beside the chat (#361).
+ */
+export class Machine {
+    /**
+     * Percent since the last call; 0 on the first.
+     */
+    "cpu": number;
+    "memoryUsed": number;
+    "memoryTotal": number;
+
+    /**
+     * The drive that holds the folder asked about.
+     */
+    "drive": string;
+    "diskUsed": number;
+    "diskTotal": number;
+
+    /** Creates a new Machine instance. */
+    constructor($$source: Partial<Machine> = {}) {
+        if (!("cpu" in $$source)) {
+            this["cpu"] = 0;
+        }
+        if (!("memoryUsed" in $$source)) {
+            this["memoryUsed"] = 0;
+        }
+        if (!("memoryTotal" in $$source)) {
+            this["memoryTotal"] = 0;
+        }
+        if (!("drive" in $$source)) {
+            this["drive"] = "";
+        }
+        if (!("diskUsed" in $$source)) {
+            this["diskUsed"] = 0;
+        }
+        if (!("diskTotal" in $$source)) {
+            this["diskTotal"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Machine instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Machine {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Machine($$parsedSource as Partial<Machine>);
+    }
+}
+
+/**
+ * PullRequest is the pull request of dir's branch, as the GitHub CLI reports it.
+ */
+export class PullRequest {
+    "number": number;
+    "title": string;
+    "url": string;
+    "state": string;
+    "isDraft": boolean;
+    "baseRefName": string;
+    "passed": number;
+    "failed": number;
+    "pending": number;
+
+    /** Creates a new PullRequest instance. */
+    constructor($$source: Partial<PullRequest> = {}) {
+        if (!("number" in $$source)) {
+            this["number"] = 0;
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("url" in $$source)) {
+            this["url"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("isDraft" in $$source)) {
+            this["isDraft"] = false;
+        }
+        if (!("baseRefName" in $$source)) {
+            this["baseRefName"] = "";
+        }
+        if (!("passed" in $$source)) {
+            this["passed"] = 0;
+        }
+        if (!("failed" in $$source)) {
+            this["failed"] = 0;
+        }
+        if (!("pending" in $$source)) {
+            this["pending"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PullRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PullRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PullRequest($$parsedSource as Partial<PullRequest>);
+    }
+}
+
+/**
+ * StorageEntry is a file or folder in Settings > Storage (#436).
+ */
+export class StorageEntry {
+    "name": string;
+    "path": string;
+    "dir": boolean;
+    "size": number;
+    "files": number;
+    "modified": number;
+
+    /**
+     * safe: made again when needed. temp: an agent's temporary files. chats and yours:
+     * gone for good. Empty: the app needs it, so it cannot be deleted.
+     */
+    "kind": string;
+    "note": string;
+
+    /** Creates a new StorageEntry instance. */
+    constructor($$source: Partial<StorageEntry> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("dir" in $$source)) {
+            this["dir"] = false;
+        }
+        if (!("size" in $$source)) {
+            this["size"] = 0;
+        }
+        if (!("files" in $$source)) {
+            this["files"] = 0;
+        }
+        if (!("modified" in $$source)) {
+            this["modified"] = 0;
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("note" in $$source)) {
+            this["note"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StorageEntry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StorageEntry {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StorageEntry($$parsedSource as Partial<StorageEntry>);
+    }
+}
+
+/**
+ * StorageFailure is what StorageDelete could not delete.
+ */
+export class StorageFailure {
+    "path": string;
+    "error": string;
+
+    /** Creates a new StorageFailure instance. */
+    constructor($$source: Partial<StorageFailure> = {}) {
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("error" in $$source)) {
+            this["error"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StorageFailure instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StorageFailure {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new StorageFailure($$parsedSource as Partial<StorageFailure>);
     }
 }
 

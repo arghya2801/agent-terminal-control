@@ -11,6 +11,9 @@
   import ProviderIcon from './lib/ProviderIcon.svelte';
   import StatusDot from './lib/StatusDot.svelte';
   import DebugOverlay from './debug/DebugOverlay.svelte';
+  import ProjectFiles from './sidebar/ProjectFiles.svelte';
+  import RightSidebar from './side/RightSidebar.svelte';
+  import { side, viewable } from './lib/viewed.svelte';
   import Sidebar from './sidebar/Sidebar.svelte';
   import FindBar from './terminal/FindBar.svelte';
   import SettingsPanel from './settings/SettingsPanel.svelte';
@@ -41,7 +44,9 @@
     initStores,
     nameSessions,
     naming,
+    projectName,
     previewTheme,
+    refresh,
     refreshMs,
     rememberAccount,
     saveSettings,
@@ -105,13 +110,14 @@
   import type { IconName } from './lib/Icon.svelte';
   import { relativeTime } from './lib/format';
   import { parseSavedTabs, type SavedTab } from './lib/restore';
-  import { agentCommand, appendLog, firstRun, gitChanges, openLink, openPath, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
+  import { agentCommand, appendLog, firstRun, gitChanges, keepAwake, openLink, openPath, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
   import { projectKey } from './lib/paths';
   import { handoffPrompt, resolveSessions, type TabRef } from './lib/sessions';
   import { zoomLabel } from './lib/zoom';
   import type { Account, AgentProvider, Project, SessionMeta, TabKey, TabSummary } from './types';
+  import { describeThreads } from './lib/about.svelte';
   import { markTitle, tabMark, type SessionMark } from './lib/format';
-  import { nextWaiting, stateWord, triageOrder } from './lib/triage';
+  import { groupByProject, nextWaiting, stateWord, triageOrder } from './lib/triage';
 
   let wrapper: HTMLDivElement;
   let tabs = $state<TabSummary[]>([]);
@@ -169,7 +175,7 @@
    * default the setting) the CLI's own TUI in a terminal. `session` resumes one; `task` is
    * the first message.
    */
-  async function openAgent(key: TabKey, title: string, cwd: string, projectKey: string | null, provider: AgentProvider, o: { session?: string | null; chat?: boolean; task?: string; terminal?: boolean; account?: string; model?: string } = {}) {
+  async function openAgent(key: TabKey, title: string, cwd: string, projectKey: string | null, provider: AgentProvider, o: { session?: string | null; chat?: boolean; task?: string; terminal?: boolean; account?: string; model?: string; resumeAt?: number } = {}) {
     if (o.chat) chatTabs.add(key);
     const account = provider === 'claude' ? (o.account ?? accountFor(o.session ? `claude:${o.session}` : null)) : '';
     if (o.terminal ?? appState.settings?.ui.agentView === 'terminal') {
@@ -298,9 +304,9 @@
         ...(t.provider && t.term ? { terminal: true as const } : {}),
         ...(t.account ? { account: t.account } : {}),
       };
-      const done = { ...(t.done ? { done: true as const } : {}), ...(t.stoppedAt ? { since: t.stoppedAt } : {}) };
+      const done = { ...(t.done ? { done: true as const } : {}), ...(t.stoppedAt ? { since: t.stoppedAt } : {}), ...(t.startedBy ? { startedBy: t.startedBy.title } : {}) };
       const sessionId = sessionIdOf(t);
-      if (sessionId && t.cwd) return { kind: 'session', provider: t.provider ?? 'claude', sessionId, cwd: t.cwd, ...common, ...done };
+      if (sessionId && t.cwd) return { kind: 'session', provider: t.provider ?? 'claude', sessionId, cwd: t.cwd, ...common, ...done, ...(agents[t.key]?.resumeAt ? { resumeAt: agents[t.key].resumeAt! } : {}) };
       if (t.provider && t.cwd) return { kind: 'agent', provider: t.provider, cwd: t.cwd, ...common, ...done };
       return { kind: 'shell', cwd: t.cwd, project: t.key.startsWith('project:'), projectKey: t.projectKey, customTitle: t.customTitle };
     });
@@ -335,7 +341,7 @@
         const label = appState.index.projects
           .flatMap((p) => p.sessions)
           .find((s) => s.id === t.sessionId && s.provider === t.provider)?.label;
-        await openAgent(key, label ?? providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { session: t.sessionId, chat: t.chat, terminal: !!t.terminal, account: t.account });
+        await openAgent(key, label ?? providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { session: t.sessionId, chat: t.chat, terminal: !!t.terminal, account: t.account, resumeAt: t.resumeAt });
       } else if (t.kind === 'agent') {
         counter += 1;
         key = t.chat ? `agent:${t.provider}:chat-${counter}` : `agent:${t.provider}:${counter}`;
@@ -351,6 +357,7 @@
         await guard(() => openTab(key, `pwsh ${counter}`, { cwd: t.cwd }, t.projectKey));
       }
       if (t.customTitle) renameTab(key, t.customTitle);
+      if (t.kind !== 'shell' && t.startedBy && getTab(key)) getTab(key)!.startedBy = { key: null, title: t.startedBy };
       if (t.kind !== 'shell' && t.done) markDone(key);
       if (t.kind !== 'shell' && t.since) restoreStopped(key, t.since);
       keys.push(key);
@@ -361,10 +368,24 @@
   }
   let showDebug = $state(false);
   let showFind = $state(false);
-  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup';
+  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup' | 'files';
   let page = $state<PageName | null>(null);
+  let settingsAt = $state<string | undefined>();
+  function openStorage() {
+    settingsAt = 's-storage';
+    page = 'settings';
+  }
+  $effect(() => {
+    if (page !== 'settings') settingsAt = undefined;
+  });
   /** Settings, setup and shortcuts open over the whole app, which waits behind them. */
-  const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup');
+  const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup' || page === 'files');
+  /** Whose instructions and memory the `files` page shows. */
+  let filesOf = $state<{ path: string; name: string } | null>(null);
+  function openFiles(path: string, name: string) {
+    filesOf = { path, name };
+    page = 'files';
+  }
   let renamingTab = $state<TabKey | null>(null);
   /** A busy tab waiting on the close confirmation. */
   let closing = $state<{ key: TabKey; title: string; what: string } | null>(null);
@@ -392,23 +413,37 @@
     void saveSettings({ ...appState.settings, ui: { ...appState.settings.ui, sidebarWidth: w } });
   }
 
+  let viewerDrag = $state<number | null>(null);
+  const viewerWidth = $derived(viewerDrag ?? appState.settings?.ui.viewerWidth ?? 440);
+  const toggleSide = () => (side.open ? side.close() : side.show());
+  function startViewerResize(e: PointerEvent) {
+    const from = viewerWidth;
+    dragEdge(e, (dx) => (viewerDrag = Math.min(1600, Math.max(280, from - dx))), () => {
+      if (appState.settings && viewerDrag !== null) void saveSettings({ ...appState.settings, ui: { ...appState.settings.ui, viewerWidth: viewerDrag } });
+      viewerDrag = null;
+    });
+  }
+
   function startResize(e: PointerEvent) {
+    const from = width;
+    dragEdge(e, (dx) => (dragWidth = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, from + (right ? -dx : dx)))), () => {
+      if (dragWidth !== null) saveSidebarWidth(dragWidth);
+      dragWidth = null;
+    });
+  }
+
+  function dragEdge(e: PointerEvent, onMove: (dx: number) => void, onEnd: () => void) {
     if (e.button !== 0) return;
     e.preventDefault();
     const handle = e.currentTarget as HTMLElement;
     handle.setPointerCapture(e.pointerId);
     const startX = e.clientX;
-    const startWidth = width;
-    const move = (ev: PointerEvent) => {
-      const w = Math.round(startWidth + (right ? startX - ev.clientX : ev.clientX - startX) / pageZoom());
-      dragWidth = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w));
-    };
+    const move = (ev: PointerEvent) => onMove(Math.round((ev.clientX - startX) / pageZoom()));
     const end = () => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', end);
       handle.removeEventListener('pointercancel', end);
-      if (dragWidth !== null) saveSidebarWidth(dragWidth);
-      dragWidth = null;
+      onEnd();
     };
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', end);
@@ -445,9 +480,11 @@
       attention: t.attention,
       asking: t.asking,
       done: t.done,
+      startedBy: t.startedBy?.title,
       queued: t.queued,
       cwd: t.cwd,
       activity: t.activity,
+      agents: t.agents,
       projectKey: t.projectKey,
       since: t.markSince,
       terminal: !!t.provider && !!t.term,
@@ -468,7 +505,7 @@
       boundSession: t.boundSession,
       existingSessions: t.existingSessions,
       startedAt: t.startedAt,
-      activity: t.asking ? 'blocked' : t.attention ? 'attention' : (t.activity ?? 'open'),
+      activity: tabMark({ ...t, exited: false }) as SessionMark,
       exited: t.exited,
     }));
     saveTabs(all);
@@ -659,10 +696,11 @@
       // Read now: a streaming reply can replace the anchor while the menu is open.
       const href = link.getAttribute('href')!;
       const path = link.dataset.path;
-      const open = () => (path ? openPath(path) : openLink(href)).catch((err) => (appState.error = String(err)));
+      const open = () => openLink(path ?? href).catch((err) => (appState.error = String(err)));
       const copy = () => navigator.clipboard.writeText(path ?? href).catch(() => (appState.error = 'Could not copy to the clipboard'));
       const items: MenuItem[] = [
         { label: 'Open', run: () => void open() },
+        ...(path && viewable(path) ? [{ label: 'Open in its own app', run: () => void openPath(path).catch((err) => (appState.error = String(err))) }] : []),
         { label: 'Copy link', icon: 'copy', run: () => void copy() },
       ];
       if (field) items.push(...editItems(field).map((item, i) => (i ? item : { ...item, sep: true })));
@@ -726,6 +764,10 @@
     }
   });
   const sessionMtimes = $derived(new Map(appState.index.projects.flatMap((p) => p.sessions.map((x) => [sessionKey(x), x.mtimeMs] as const))));
+  const worktrees = $derived.by(() => {
+    const branch = new Map(allSessions.flatMap((s) => (s.worktree ? [[sessionKey(s), s.worktree] as const] : [])));
+    return new Map([...tabToSession].flatMap(([tab, s]) => (branch.has(s) ? [[tab, branch.get(s)!] as const] : [])));
+  });
   /** How full each agent tab's context window is, 0..1. */
   const contextFill = $derived(
     new Map(tabs.flatMap((t) => {
@@ -734,7 +776,7 @@
     })),
   );
   const shownState = $derived.by(() => {
-    const state = shown ? stateWord(tabMark(shown)) : '';
+    const state = shown ? stateWord(tabMark(shown), shown.agents) : '';
     return state && `${state} ${relativeTime(shown!.since, now)}`;
   });
 
@@ -870,7 +912,7 @@
     }));
   }
   const ACTION_ICONS: Partial<Record<Action, IconName>> = {
-    newTab: 'plus', closeTab: 'close', renameTab: 'pencil', toggleSplit: 'split', toggleSidebar: 'sidebar',
+    newTab: 'plus', closeTab: 'close', renameTab: 'pencil', toggleSplit: 'split', toggleSidebar: 'sidebar', toggleSide: 'sideRight',
     openSettings: 'settings', openUsage: 'usage', showShortcuts: 'keyboard', find: 'search', focusSearch: 'search',
     askAgent: 'agent', openAgentHere: 'agent', openShellHere: 'terminal', toggleDebug: 'pulse', pickTheme: 'sparkle', launcher: 'folder',
   };
@@ -897,6 +939,8 @@
     const pages: Command[] = [
       { id: 'g:usage', label: 'Usage and spend', icon: 'usage', chord: chordFor('openUsage'), run: openUsage },
       { id: 'g:settings', label: 'Settings', icon: 'settings', chord: chordFor('openSettings'), run: () => (page = 'settings') },
+      { id: 'g:storage', label: 'Free disk space', detail: 'What ATC, Claude Code and Codex keep on disk', icon: 'folder', run: openStorage },
+      ...(activeProject()?.path ? [{ id: 'g:files', label: `Instructions and memory of ${activeProject()!.name}`, icon: 'pencil' as const, run: () => openFiles(activeProject()!.path!, activeProject()!.name) }] : []),
       { id: 'g:shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', chord: chordFor('showShortcuts'), run: () => (page = 'shortcuts') },
     ];
     // The pages are listed above, so their actions are not listed twice.
@@ -1016,13 +1060,17 @@
   /** With the tab bar hidden (the default), Ctrl+Tab walks the Open view's order (#204). */
   function visibleOrder(): TabKey[] | undefined {
     if (appState.settings?.ui.showTabBar) return undefined;
-    return triageOrder(threads.map((t) => ({ ...t, mark: tabMark(t) }))).map((t) => t.key);
+    const rows = triageOrder(threads.map((t) => ({ ...t, mark: tabMark(t), group: '' })));
+    return (appState.settings?.ui.openGroup === 'project' ? groupByProject(rows, (t) => projectName(t.projectKey)) : rows).map((t) => t.key);
   }
 
   function runAction(action: Action) {
     switch (action) {
       case 'toggleSidebar':
         void toggleSidebar();
+        break;
+      case 'toggleSide':
+        toggleSide();
         break;
       case 'newTab':
         void newTab();
@@ -1205,6 +1253,21 @@
     };
   });
 
+  // Settings > Describe threads (#353).
+  $effect(() => {
+    if (appState.settings?.ui.describeThreads === false) return;
+    // Refreshed first: the host leaves out updates that only change a session's time.
+    const timer = setInterval(() => void refresh().then(() => {
+      const open = new Set(tabToSession.values());
+      return describeThreads(allSessions.filter((s) => open.has(sessionKey(s))));
+    }), 5 * 60_000);
+    return () => clearInterval(timer);
+  });
+
+  // Settings > Keep Windows awake (#412): a tab waiting on you does not count as working.
+  const agentsWorking = $derived(appState.settings?.ui.keepAwake !== false && tabs.some((t) => t.activity === 'working' && !t.asking && !t.exited));
+  $effect(() => void keepAwake(agentsWorking).catch(() => {}));
+
   // Settings > Stop at weekly reset (#280): every working agent stops just before Claude's
   // weekly limit resets, so a run meant to use up this week does not eat into the next.
   // ponytail: 3 minutes early, because a hidden WebView runs timers up to a minute late.
@@ -1259,6 +1322,8 @@
   // refit's own debounce leaves the terminal clipped at its old width, then jumping.
   $effect(() => {
     void width;
+    void viewerWidth;
+    void side.open;
     refit();
   });
 
@@ -1302,10 +1367,11 @@
     <button class="bar-btn" onclick={() => requestSwitch(shown.key)} title="{label} ({chord('toggleAgentView') ?? 'no shortcut'})" aria-label={label}><Icon name={shown.terminal ? 'chat' : 'terminal'} size={14} /></button>
   {/if}
   {@render actions?.()}
+  <button class="bar-btn" class:on={side.open} onclick={toggleSide} title="Right sidebar: overview, changes, agents and instructions ({chord('toggleSide') ?? 'no shortcut'})" aria-label="Toggle right sidebar" aria-pressed={side.open}><Icon name="sideRight" /></button>
   <button class="bar-btn more" onclick={moreMenu} title="Usage, settings and shortcuts" aria-label="More"><Icon name="more" /></button>
 {/snippet}
 
-<div class="app" style="--panel: {open ? width : 0}px">
+<div class="app" style="--panel: {open ? width : 0}px; --viewer: {side.open ? `min(${viewerWidth}px, calc(100vw - ${(open ? width : 0) + 300}px))` : '0px'}">
 
   <aside class="panel" inert={popup}>
     {#if open}
@@ -1329,6 +1395,7 @@
         {activeKey}
         {activeSessionId}
         {contextFill}
+        {worktrees}
         {changes}
         {openProjectKeys}
         {sessionMarks}
@@ -1349,6 +1416,7 @@
         sessions={tabToSession}
         onCopySession={copySessionId}
         onNameSessions={nameSessionsAndTabs}
+        onProjectFiles={openFiles}
         onFreshFrom={freshFrom}
         onNameTabs={nameTabs}
         {namingTabs}
@@ -1517,13 +1585,22 @@
     </div>
   </section>
 
+  {#if side.open}
+    <aside class="viewer" aria-label="Right sidebar" inert={popup}>
+      <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the right sidebar" title="Drag to resize" onpointerdown={startViewerResize}></div>
+      <RightSidebar tab={shown} session={shownSession} project={activeProject()?.path ?? shown?.cwd ?? ''} changes={shown ? changes[shown.key] : null} onUsage={openUsage} onStorage={openStorage} />
+    </aside>
+  {/if}
+
   <!-- Popups, outside everything they make inert. -->
   {#if page === 'settings'}
-    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} project={activeProject()?.path ?? ''} />
+    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} project={activeProject()?.path ?? ''} section={settingsAt} openIds={tabs.flatMap((t) => tabToSession.get(t.key)?.split(':')[1] ?? [])} />
   {:else if page === 'setup'}
     <SetupPanel onClose={() => (page = null)} onSettings={() => (page = 'settings')} />
   {:else if page === 'shortcuts'}
     <ShortcutsPanel onClose={() => (page = null)} />
+  {:else if page === 'files' && filesOf}
+    <ProjectFiles {...filesOf} onClose={() => (page = null)} />
   {/if}
 </div>
 <Tooltip />
@@ -1532,7 +1609,7 @@
   .app {
     display: grid;
     height: 100%;
-    grid-template-columns: var(--panel) 1fr;
+    grid-template-columns: var(--panel) minmax(0, 1fr) var(--viewer);
   }
   /* The drawer is not clipped to its column: sliding out, it overlays the terminal that
      has already taken the column back, and leaves by the window's edge. */
@@ -1540,7 +1617,7 @@
     position: relative;
   }
   :global([data-sidebar-right]) .app {
-    grid-template-columns: 1fr var(--panel);
+    grid-template-columns: minmax(0, 1fr) var(--viewer) var(--panel);
   }
   :global([data-sidebar-right]) .panel {
     order: 1;
@@ -1549,11 +1626,22 @@
     right: 0;
     left: auto;
   }
+  .viewer {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    border-left: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .viewer .resize,
   :global([data-sidebar-right]) .resize {
     right: auto;
     left: -4px;
   }
   .bar {
+    container: bar / inline-size;
     display: flex;
     flex: none;
     align-items: center;
@@ -1565,6 +1653,13 @@
   }
   .grow {
     flex: 1;
+  }
+  @container bar (max-width: 720px) {
+    .where,
+    .sep,
+    .shown .bar-btn {
+      display: none;
+    }
   }
   .shown {
     display: flex;

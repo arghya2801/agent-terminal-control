@@ -3,11 +3,15 @@
   import Icon from '../lib/Icon.svelte';
   import { markUsed, matchCommands, typedCommand, type Sigil } from './commands';
   import { appState } from '../lib/stores.svelte';
+  import { putAside, stash, takeOut, type Attached } from './stash.svelte';
+  import { splitQuotes, withQuotes } from './work';
   import type { Command } from '../../sidecar/protocol';
 
-  let { text = $bindable(''), name, history, hints = true, sigils, commands, ready = true, working, waiting = false, disabled, onSend, onSendNow, onStop, onFiles, onInput, onCycleMode, toolbar }: {
+  let { text = $bindable(''), quotes = $bindable([]), name, history, hints = true, sigils, commands, ready = true, working, waiting = false, disabled, suggestion = null, onDismiss, onSend, onSendNow, onStop, onFiles, onInput, onCycleMode, toolbar }: {
     /** What is in the box; a rewind puts its prompt back here. */
     text?: string;
+    /** Cited text, shown above the box and sent in front of the message. */
+    quotes?: string[];
     name: string;
     /** Earlier prompts, oldest first: Up and Down walk them from an empty box. */
     history: string[];
@@ -22,6 +26,9 @@
     /** A card above waits for an answer. */
     waiting?: boolean;
     disabled: boolean;
+    /** What Claude expects you to say next, shown in the empty box: Tab takes it, Esc drops it. */
+    suggestion?: string | null;
+    onDismiss?: () => void;
     /** Images as data URLs. */
     onSend: (text: string, images: string[]) => void;
     /** Ctrl+X Ctrl+S: the queued message, and what is in the box, go now. */
@@ -43,6 +50,10 @@
   let pick = $state(0);
   let dismissed = $state(false);
   let chordAt = 0;
+
+  /** One copy each, as a data URL: it shows here and in the chat, and is sent as is. */
+  let images = $state<Attached[]>([]);
+  const filled = $derived(!!text.trim() || quotes.length > 0 || images.length > 0);
 
   const typed = $derived(typedCommand(text, caret, sigils));
   const atFiles = $derived(typed?.sigil === '@');
@@ -75,8 +86,49 @@
     box.focus();
   }
 
+  /** Ctrl+S: the draft goes aside; from an empty box the only one comes back, or a list opens. */
+  let picking = $state(false);
+  let picked = $state(0);
+  const listing = $derived(picking && stash.list.length > 0);
+  const rows: HTMLElement[] = $state([]);
+  $effect(() => {
+    if (listing) rows[picked]?.scrollIntoView({ block: 'nearest' });
+  });
+  function stashKey() {
+    if (filled) {
+      putAside(withQuotes(quotes, text), images);
+      clear();
+    } else if (stash.list.length === 1) restore(stash.list[0].id);
+    else toggleStash();
+  }
+  function toggleStash() {
+    picking = !listing;
+    picked = 0;
+    box?.focus();
+  }
+  function restore(id: number) {
+    const back = takeOut(id);
+    if (!back) return;
+    // Picked from the list over a draft: they swap, so neither is lost.
+    if (filled) putAside(withQuotes(quotes, text), images);
+    clear();
+    ({ quotes, text } = splitQuotes(back.text));
+    images = back.images;
+    onInput?.();
+    box?.focus();
+    queueMicrotask(() => box?.setSelectionRange(text.length, text.length));
+  }
+  function clear() {
+    text = '';
+    quotes = [];
+    images = [];
+    problem = '';
+    recall = -1;
+    picking = false;
+  }
+
   function send(now = false) {
-    if ((!now && !text.trim() && !images.length) || disabled) return;
+    if ((!now && !filled) || disabled) return;
     const first = text.trim().split(/\s/)[0];
     if (!first.startsWith('@') && commands.some((c) => c.name === first)) {
       recent = markUsed(recent, first);
@@ -84,16 +136,11 @@
         localStorage.setItem(RECENT, JSON.stringify(recent));
       } catch {}
     }
-    (now && onSendNow ? onSendNow : onSend)(text.trim(), images.map((i) => i.url));
-    text = '';
-    images = [];
-    problem = '';
-    recall = -1;
+    (now && onSendNow ? onSendNow : onSend)(withQuotes(quotes, text.trim()), images.map((i) => i.url));
+    clear();
   }
 
   /** Pictures to send with the message: pasted, or dropped on the box. */
-  /** One copy each, as a data URL: it shows here and in the chat, and is sent as is. */
-  let images = $state<{ url: string; name: string }[]>([]);
   let problem = $state('');
   let dragging = $state(false);
   let picker = $state<HTMLInputElement>();
@@ -136,13 +183,13 @@
   /** Which earlier prompt the box shows, counting back from the newest; -1 is none. */
   let recall = $state(-1);
   function step(by: 1 | -1): boolean {
-    if (!text) recall = -1;
+    if (!text && !quotes.length) recall = -1;
     const next = recall + by;
     // An edited recall is a draft now: arrows move in it rather than replace it.
-    const shown = recall === -1 ? '' : history[history.length - 1 - recall];
-    if (next < -1 || next >= history.length || text !== shown) return false;
+    const at = (n: number) => splitQuotes(n === -1 ? '' : history[history.length - 1 - n]);
+    if (next < -1 || next >= history.length || withQuotes(quotes, text) !== withQuotes(at(recall).quotes, at(recall).text)) return false;
     recall = next;
-    text = next === -1 ? '' : history[history.length - 1 - next];
+    ({ quotes, text } = at(next));
     queueMicrotask(() => box?.setSelectionRange(text.length, text.length));
     return true;
   }
@@ -161,6 +208,44 @@
       e.preventDefault();
       chordAt = 0;
       send(true);
+      return;
+    }
+    if (ctrl && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      stashKey();
+      return;
+    }
+    if (listing) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        picked = (picked + (e.key === 'ArrowDown' ? 1 : stash.list.length - 1)) % stash.list.length;
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        restore(stash.list[picked].id);
+        return;
+      }
+      if (e.key === 'Delete') {
+        e.preventDefault();
+        takeOut(stash.list[picked].id);
+        picked = Math.max(0, Math.min(picked, stash.list.length - 1));
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        picking = false;
+        return;
+      }
+    }
+    if (offered && !e.shiftKey && !e.ctrlKey && !e.altKey && (e.key === 'Tab' || e.key === 'Escape')) {
+      e.preventDefault();
+      if (e.key === 'Tab') {
+        text = offered;
+        onInput?.();
+        queueMicrotask(() => box?.setSelectionRange(text.length, text.length));
+      }
+      onDismiss?.();
       return;
     }
     if (menu.length) {
@@ -200,6 +285,7 @@
       send();
     }
   }
+  const offered = $derived(!filled && !working && !waiting && !disabled ? suggestion : null);
   const track = () => {
     caret = box?.selectionStart ?? 0;
     if (!typed) dismissed = false;
@@ -216,6 +302,13 @@
   ondragleave={() => (dragging = false)}
   ondrop={onDrop}
 >
+  {#if quotes.length}
+    <ul class="quotes" aria-label="Quotes to send">
+      {#each quotes as q, i}
+        <li><span title={q}>{q}</span><button onclick={() => ((quotes = quotes.filter((_, j) => j !== i)), box?.focus())} aria-label="Remove this quote" title="Remove"><Icon name="close" size={12} /></button></li>
+      {/each}
+    </ul>
+  {/if}
   {#if images.length || problem}
     <div class="attachments">
       <!-- Unkeyed: the same image pasted twice has the same URL. -->
@@ -228,7 +321,22 @@
       {#if problem}<span class="problem">{problem}</span>{/if}
     </div>
   {/if}
-  {#if menu.length}
+  {#if listing}
+    <div class="menu">
+      <ul class="stash" aria-label="Stashed prompts">
+        {#each stash.list as st, i (st.id)}
+          <li bind:this={rows[i]}>
+            <button class:on={i === picked} onmousedown={(e) => e.preventDefault()} onclick={() => restore(st.id)} onmouseenter={() => (picked = i)} title={st.text}>
+              <span class="desc">{st.text.trim().split('\n')[0] || 'No text'}</span>
+              {#if st.images.length}<span class="source">{st.images.length} image{st.images.length > 1 ? 's' : ''}</span>{/if}
+            </button>
+            <button class="drop" onmousedown={(e) => e.preventDefault()} onclick={() => takeOut(st.id)} title="Delete" aria-label="Delete this stashed prompt">×</button>
+          </li>
+        {/each}
+      </ul>
+      <div class="keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to bring back <kbd>Del</kbd> to delete <kbd>Esc</kbd> to close</div>
+    </div>
+  {:else if menu.length}
     <div class="menu">
       <ul role="listbox" id="{uid}-menu" aria-label="Commands and skills">
         {#each menu as c, i (c.name)}
@@ -254,14 +362,14 @@
   <textarea
     bind:this={box}
     bind:value={text}
-    oninput={() => (track(), onInput?.())}
+    oninput={() => ((picking = false), track(), onInput?.())}
     onkeyup={track}
     onclick={track}
     onkeydown={onKey}
     onpaste={onPaste}
     rows="1"
     {disabled}
-    placeholder={disabled ? 'Resume the session to keep going' : waiting ? `Answer ${name} above, or type a message to send after this turn` : working ? 'Enter queues a message for when this turn ends; Ctrl+X Ctrl+S sends it now' : !hints ? `Ask ${name}` : sigils.includes('$') ? `Ask ${name}: / for commands, $ for skills, @ for files` : `Ask ${name}: / for commands and skills, @ for files`}
+    placeholder={offered ? `${offered} (Tab)` : disabled ? 'Resume the session to keep going' : waiting ? `Answer ${name} above, or type a message to send after this turn` : working ? 'Enter queues a message for when this turn ends; Ctrl+X Ctrl+S sends it now' : !hints ? `Ask ${name}` : sigils.includes('$') ? `Ask ${name}: / for commands, $ for skills, @ for files` : `Ask ${name}: / for commands and skills, @ for files`}
     aria-label="Message {name}"
     role="combobox"
     aria-autocomplete="list"
@@ -272,11 +380,12 @@
   <div class="bar">
     <button class="attach" onclick={() => picker?.click()} {disabled} title="Attach images (or paste or drop them)" aria-label="Attach images"><Icon name="image" size={15} /></button>
     <input type="file" accept={TYPES.join(',')} multiple hidden bind:this={picker} onchange={(e) => (void attach([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
+    {#if stash.list.length}<button class="stashed" onmousedown={(e) => e.preventDefault()} onclick={toggleStash} {disabled} aria-expanded={listing} title="Stashed prompts (Ctrl+S in an empty box)">{stash.list.length} stashed</button>{/if}
     {@render toolbar?.()}
     <div class="grow"></div>
     <div class="ends">
     {#if working}<button class="round stop" onclick={onStop} title="Stop the turn (Esc)" aria-label="Stop"><Icon name="stop" size={13} /></button>{/if}
-    <button class="round send" onclick={() => send()} disabled={disabled || (!text.trim() && !images.length)} title={working ? 'Queue: sends when this turn ends (Enter)' : 'Send (Enter)'} aria-label={working ? 'Queue' : 'Send'}><Icon name="up" size={16} /></button>
+    <button class="round send" onclick={() => send()} disabled={disabled || !filled} title={working ? 'Queue: sends when this turn ends (Enter)' : 'Send (Enter)'} aria-label={working ? 'Queue' : 'Send'}><Icon name="up" size={16} /></button>
     </div>
   </div>
 </div>
@@ -293,6 +402,55 @@
   .console.dragging {
     border-color: var(--accent);
     border-style: dashed;
+  }
+  .quotes {
+    display: grid;
+    gap: 6px;
+    max-height: 30vh;
+    margin: 0;
+    padding: 12px 12px 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .quotes li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 6px 6px 12px;
+    border-left: 3px solid var(--accent);
+    border-radius: calc(4px * var(--radius-scale, 1));
+    background: var(--bg-surface);
+    color: var(--fg-dim);
+    font-size: calc(13px * var(--chat-scale, 1));
+    line-height: 1.45;
+  }
+  .quotes span {
+    display: -webkit-box;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .quotes button {
+    display: grid;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    place-items: center;
+    border: none;
+    border-radius: calc(5px * var(--radius-scale, 1));
+    background: none;
+    color: var(--fg-faint);
+    cursor: pointer;
+  }
+  .quotes button:hover {
+    background: var(--bg-hover);
+    color: var(--fg-bright);
   }
   .attachments {
     display: flex;
@@ -404,6 +562,36 @@
     background: var(--bg-hover);
     color: var(--fg-bright);
   }
+  .stashed {
+    all: unset;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: calc(8px * var(--radius-scale, 1));
+    color: var(--fg-dim);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .stashed:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--fg-bright);
+  }
+  .stash li {
+    display: flex;
+    align-items: center;
+  }
+  .stash li > button:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .menu .drop {
+    flex: none;
+    width: 30px;
+    justify-content: center;
+    color: var(--fg-faint);
+  }
+  .menu .drop:hover {
+    color: var(--danger);
+  }
   .round {
     display: grid;
     place-items: center;
@@ -437,6 +625,8 @@
     color: var(--danger);
   }
   .attach:focus-visible,
+  .stashed:focus-visible,
+  .drop:focus-visible,
   .round:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
     outline-offset: 1px;

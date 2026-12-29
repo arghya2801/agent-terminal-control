@@ -22,9 +22,10 @@
   import Tokens from './Tokens.svelte';
   import { cleanCommand, relativePaths, toolVerb } from './work';
   import FileEditor from '../lib/FileEditor.svelte';
-  import { readTextFile } from '../lib/ipc';
+  import { side, viewable, viewer } from '../lib/viewed.svelte';
   import { clippedLines } from '../../sidecar/clip';
   import { formatTokens } from '../lib/costs';
+  import HtmlCard from './HtmlCard.svelte';
   import Markdown from './Markdown.svelte';
   import ToolLine from './ToolLine.svelte';
 
@@ -62,28 +63,12 @@
   const why = $derived(item.declined && first ? `You declined: “${first}”` : item.declined ? 'You declined this' : first);
 
   const path = $derived(/^(Edit|MultiEdit|Write)$/.test(item.tool ?? '') && status === 'done' && !(item.input ?? '').includes(', ') ? (item.input ?? '').trim() : '');
-  const previewable = $derived(/\.(html?|svg)$/i.test(path));
   let editing = $state(false);
-  let preview = $state<string | null>(null);
-  let wide = $state(false);
-  let fileError = $state('');
-
-  async function load(): Promise<string | null> {
-    fileError = '';
-    try {
-      return await readTextFile(path);
-    } catch (e) {
-      fileError = String(e);
-      return null;
-    }
-  }
-  async function togglePreview() {
-    if (preview !== null) return (preview = null);
-    const text = await load();
-    if (text !== null) preview = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'">${text}`;
-  }
 </script>
 
+{#if item.tool === 'show_html' && status === 'done' && item.body}
+<HtmlCard title={item.input ?? ''} html={item.body} />
+{:else}
 <div class="tool {status}" class:open class:declined={item.declined}>
   <!-- Nothing to open: a plain row, not a button that does nothing. -->
   <svelte:element this={expandable ? 'button' : 'div'} class="line" role={expandable ? undefined : 'group'} onclick={() => expandable && (open = !open)} aria-expanded={expandable ? open : undefined} title={item.input} class:static={!expandable}>
@@ -112,6 +97,7 @@
       {/each}
     </details>
   {/if}
+  {#if toolAction(item.tool) === 'agent' && !item.declined}<button class="open-chat" onclick={() => side.showAgent(item.agentId ?? item.id)} title="Read along in the sidebar">Open its chat</button>{/if}
   {#if status === 'failed' && !open && why}<p class="why">{why}</p>{/if}
   {#if open}
     <div class="detail">
@@ -121,27 +107,36 @@
       {#if item.output}<pre class="output" class:error={item.error}>{item.output}</pre>{/if}
       {#if path}
         {#if editing}
-          <div class="editing"><FileEditor {path} onClose={() => ((editing = false), (preview = null))} /></div>
+          <div class="editing"><FileEditor {path} onClose={() => (editing = false)} /></div>
         {:else}
           <div class="file">
             <button class="btn" onclick={() => (editing = true)}>Edit file</button>
-            {#if previewable}<button class="btn" onclick={togglePreview}>{preview === null ? 'Preview' : 'Hide preview'}</button>{/if}
-            {#if fileError}<span class="ferr">{fileError}</span>{/if}
+            {#if viewable(path)}<button class="btn" onclick={() => (viewer.shown = { path })}>Preview</button>{/if}
           </div>
-        {/if}
-        {#if preview !== null}
-          <iframe title="Preview" sandbox="allow-scripts" srcdoc={preview} class:wide></iframe>
-          <button class="btn" onclick={() => (wide = !wide)}>{wide ? 'Shrink' : 'Expand'}</button>
         {/if}
       {/if}
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
   .tool {
     color: var(--fg-dim);
     font-size: calc(13px * var(--chat-scale, 1));
+  }
+  .open-chat {
+    margin: 0 0 4px 22px;
+    padding: 2px 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: calc(12px * var(--chat-scale, 1));
+    cursor: pointer;
+  }
+  .open-chat:hover {
+    text-decoration: underline;
   }
   .line {
     all: unset;
@@ -316,20 +311,6 @@
   .btn.primary:hover:not(:disabled) {
     background: color-mix(in srgb, var(--accent) 85%, var(--fg-bright));
     color: var(--on-accent);
-  }
-  .ferr {
-    color: var(--danger);
-  }
-  iframe {
-    display: block;
-    width: 100%;
-    height: 60vh;
-    border: 0;
-    border-top: 1px solid var(--border);
-    background: #fff;
-  }
-  iframe.wide {
-    height: 90vh;
   }
   .tail {
     margin: 0 0 4px 7px;

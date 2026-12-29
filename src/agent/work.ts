@@ -19,7 +19,7 @@ export function toolAction(tool = ''): Action {
 }
 
 /** Calls the user acts on or reads as conversation; never folded into a group. */
-export const STANDALONE = /^(AskUserQuestion|ExitPlanMode|TodoWrite|Question|Compact)$/;
+export const STANDALONE = /^(AskUserQuestion|ExitPlanMode|TodoWrite|Question|Compact|show_html)$/;
 
 /** What a call did, then what it is doing: "Ran npm test", "Running npm test". */
 const VERBS: Record<string, [string, string]> = {
@@ -38,6 +38,22 @@ const VERBS: Record<string, [string, string]> = {
   Skill: ['Used the skill', 'Using the skill'],
   ToolSearch: ['Loaded tools', 'Loading tools'],
   Compact: ['Compacted', 'Compacting'],
+  show_html: ['Drew', 'Drawing'],
+  atc_info: ['Read about ATC', 'Reading about ATC'],
+  atc_tabs: ['Listed the open tabs', 'Listing the open tabs'],
+  atc_read: ['Read the chat in', 'Reading the chat in'],
+  atc_start: ['Started an agent', 'Starting an agent'],
+  atc_send: ['Messaged a tab', 'Messaging a tab'],
+  atc_wait: ['Waited for tabs', 'Waiting for tabs'],
+  request_secret: ['Asked for the secret', 'Asking for the secret'],
+  run_as_admin: ['Ran as administrator', 'Running as administrator'],
+  // Codex, with its subagents.
+  wait: ['Waited for subagents', 'Waiting for subagents'],
+  sendInput: ['Wrote to a subagent', 'Writing to a subagent'],
+  sendMessage: ['Wrote to a subagent', 'Writing to a subagent'],
+  followupTask: ['Gave a subagent more to do', 'Giving a subagent more to do'],
+  resumeAgent: ['Resumed a subagent', 'Resuming a subagent'],
+  closeAgent: ['Closed a subagent', 'Closing a subagent'],
 };
 const ACTION_VERBS: Partial<Record<Action, [string, string]>> = {
   read: ['Read', 'Reading'],
@@ -143,6 +159,29 @@ export function activity(steps: ChatItem[], cwd: string | null): string {
   if (last.kind === 'thinking') return 'Thinking';
   if (last.kind === 'assistant') return 'Writing';
   return 'Working';
+}
+
+/** A message as it is sent: the quotes in front as Markdown, then the text (#413). */
+export const withQuotes = (quotes: string[], text: string): string =>
+  [...quotes.map((q) => q.trim().split(/\r?\n/).map((l) => `> ${l}`.trimEnd()).join('\n')), text].filter(Boolean).join('\n\n');
+
+/** A message in order, its quotes apart from the rest and without their `>`. */
+export function quoteParts(message: string): { quote: boolean; text: string }[] {
+  const parts: { quote: boolean; lines: string[] }[] = [];
+  for (const line of message.split(/\r?\n/)) {
+    const quote = /^>( |$)/.test(line);
+    if (parts.at(-1)?.quote !== quote) parts.push({ quote, lines: [] });
+    parts.at(-1)!.lines.push(quote ? line.slice(2) : line);
+  }
+  return parts.map((p) => ({ quote: p.quote, text: p.lines.join('\n').replace(/^\n+|\s+$/g, '') })).filter((p) => p.text);
+}
+
+/** A sent message back in the box: the quotes it starts with, and the rest as it was. */
+export function splitQuotes(message: string): { quotes: string[]; text: string } {
+  const quotes: string[] = [];
+  let text = message;
+  for (let m; (m = /^(?:>(?: .*)?(?:\r?\n|$))+(?:\r?\n)*/.exec(text)); text = text.slice(m[0].length)) quotes.push(quoteParts(m[0])[0]?.text ?? '');
+  return { quotes: quotes.filter(Boolean), text };
 }
 
 /** A thought short enough to show whole, as the agent's running comments are (#338). */

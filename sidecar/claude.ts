@@ -1,8 +1,11 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { relative } from 'node:path';
-import { getSessionMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { getSessionMessages, getSubagentMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { clip, emit, Inbox, log, summarize, textOf } from './events.ts';
-import type { AgentEvent, AgentRequest, Answer, BackgroundTask, Image, Model, Step } from './protocol.ts';
+import type { AgentEvent, AgentRequest, Answer, BackgroundTask, Image, Model, Step, SubAgent } from './protocol.ts';
+import { claudeSubagents } from './subagents.ts';
+import { ALLOWED, bareName, Calls } from './tools.ts';
 
 /** How a Claude process starts, from settings: the CLI, its arguments, extra environment. */
 type Launch = { cwd: string; exe: string; args: string[]; env?: Record<string, string> };
@@ -47,6 +50,8 @@ export async function claudeCatalog(id: string, o: Launch): Promise<Model[]> {
 type Out = (ev: AgentEvent) => void;
 type Block = Record<string, any>;
 
+/** How long Send now waits for a running command to finish by itself, in ms. */
+const GRACE = 2000;
 const MODES = ['default', 'acceptEdits', 'plan', 'auto'];
 /** How a refused call's result starts: ATC's own denial, or the CLI's. History has no other mark. */
 const DECLINED = /^(The user declined this|The user doesn't want to proceed)/;
@@ -79,7 +84,7 @@ export function promptOf(text: string): AgentEvent | null {
   if (text.startsWith('This session is being continued from a previous conversation')) return { t: 'item', item: { id: '', kind: 'tool', tool: 'Compact', input: 'Summary of the earlier conversation', body: text, done: true } };
   if (text.startsWith('[Request interrupted')) return { t: 'item', item: { id: '', kind: 'notice', text: 'Interrupted' } };
   // A skill's body arrives as a user message; history leaves it out (#256).
-  if (!text.trim() || text.trimStart().startsWith('<') || text.startsWith('Caveat:') || text.startsWith('Base directory for this skill:')) return null;
+  if (!text.trim() || text.trimStart().startsWith('<') || text.startsWith('Caveat:') || text.startsWith('[SYSTEM NOTIFICATION') || text.startsWith('Base directory for this skill:')) return null;
   return { t: 'item', item: { id: '', kind: 'user', text } };
 }
 
@@ -121,7 +126,7 @@ export function timedHistory<M extends { type: string; message?: unknown }>(mess
  *  and session files as in a terminal, without the TUI. */
 export class Claude {
   private id: string;
-  private o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean };
+  private o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean };
   private inbox!: Inbox<SDKUserMessage>;
   private q?: Query;
   private session = '';
@@ -137,7 +142,21 @@ export class Claude {
   /** The message streaming now, per subagent (null is the main thread). */
   private streaming = new Map<string | null, string>();
   private bg = new Map<string, BackgroundTask>();
+  /** The main thread's calls without a result yet. */
+  private running = new Set<string>();
   private n = 0;
+  /** The CLI ran and was stopped for being idle, so the next one resumes this session. */
+  private slept = false;
+  /** A wakeup or cron the agent set lives in its CLI, which then must not be stopped. */
+  private scheduled = false;
+  /** "Allow for session" answers, which a new CLI would not know. */
+  private allowed: string[] = [];
+  private dirs: string[] = [];
+  /** The end of the CLI's stderr, for the error when it fails. */
+  private stderr = '';
+  /** The plan limit refused this turn, and when that limit resets. */
+  private refused = false;
+  private resetsAt?: number;
   private closing = false;
   /** The current query's loop has finished and said exit. */
   private ended = false;
@@ -148,7 +167,7 @@ export class Claude {
   /** The CLI's cost so far: its results carry the running total, not the turn's. */
   private spent = 0;
 
-  constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean }) {
+  constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean }) {
     this.id = id;
     this.o = { ...o };
     this.session = o.resume ?? '';
@@ -174,9 +193,23 @@ export class Claude {
         systemPrompt: { type: 'preset', preset: 'claude_code' },
         includePartialMessages: true,
         forwardSubagentText: !!this.o.subagents,
+        promptSuggestions: !!this.o.suggestions,
         enableFileCheckpointing: true,
         // The CLI leaves its task list out of SDK sessions; this puts it back.
-        allowedTools: ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'],
+        allowedTools: ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', ...(this.o.tools ? ALLOWED : []), ...this.allowed],
+        ...(this.o.tools ? { mcpServers: { atc: this.calls.claude() } } : {}),
+        additionalDirectories: this.dirs,
+        // As the SDK starts it, but it says which process it is.
+        spawnClaudeCodeProcess: (s) => {
+          const p = spawn(s.command, s.args, { cwd: s.cwd, env: s.env as NodeJS.ProcessEnv, signal: s.signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+          this.stderr = '';
+          p.stderr.on('data', (d) => {
+            this.stderr = (this.stderr + d).slice(-2000);
+            log(this.id, 'claude:', String(d).trimEnd());
+          });
+          if (p.pid) this.live({ t: 'process', pid: p.pid });
+          return p;
+        },
         canUseTool: (tool, input, { signal, suggestions, toolUseID }) => this.ask(tool, input, suggestions, signal, toolUseID),
       },
     });
@@ -187,6 +220,7 @@ export class Claude {
   }
 
   private live: Out = (ev) => emit(this.id, ev);
+  readonly calls = new Calls((ev) => this.live(ev));
 
   private task(b: Block, out: Out) {
     const input = b.input ?? {};
@@ -223,7 +257,7 @@ export class Claude {
   /** Start the CLI, once. */
   wake(): Query | undefined {
     if (this.q || this.closing) return this.q;
-    const q = (this.q = this.open(this.o.resume));
+    const q = (this.q = this.slept ? this.open(this.last ? this.session : undefined, undefined, this.current) : this.open(this.o.resume));
     void q
       .initializationResult()
       .then((init) =>
@@ -243,13 +277,24 @@ export class Claude {
     return q;
   }
 
-  /** Only the current query speaks: one a rewind replaced ends quietly. */
+  /** Stop the CLI, which holds about 370 MB; the next message resumes the session (#422). */
+  sleep() {
+    const q = this.q;
+    if (!q || this.ended || this.closing || this.rewinding || this.scheduled || this.waiting.size || this.bg.size || this.running.size) return;
+    this.q = undefined;
+    this.slept = true;
+    this.inbox.end();
+    q.close();
+    this.live({ t: 'dormant' });
+  }
+
+  /** Only the current query speaks: one a rewind replaced, or `sleep` stopped, ends quietly. */
   private async run(q: Query) {
     try {
       for await (const m of q) if (q === this.q) this.handle(m, this.live);
       if (q === this.q) this.live({ t: 'exit' });
     } catch (e) {
-      if (q === this.q) this.live({ t: 'exit', message: this.closing ? undefined : String((e as Error)?.message ?? e) });
+      if (q === this.q) this.live({ t: 'exit', message: this.closing ? undefined : [String((e as Error)?.message ?? e), this.stderr.trim()].filter(Boolean).join('\n') });
     }
     if (q === this.q) this.ended = true;
   }
@@ -295,7 +340,7 @@ export class Claude {
           const b = e.content_block;
           const id = `${this.streaming.get(parent)}:${e.index}`;
           if (b.type === 'text' || b.type === 'thinking') out({ t: 'item', item: { id, kind: b.type === 'text' ? 'assistant' : 'thinking', text: '', parent } });
-          else if (b.type === 'tool_use' || b.type === 'server_tool_use') out({ t: 'item', item: { id: b.id, kind: 'tool', tool: b.name, input: '', parent } });
+          else if (b.type === 'tool_use' || b.type === 'server_tool_use') out({ t: 'item', item: { id: b.id, kind: 'tool', tool: bareName(b.name), input: '', parent } });
         } else if (e.type === 'content_block_delta') {
           const id = `${this.streaming.get(parent)}:${e.index}`;
           if (e.delta.type === 'text_delta') out({ t: 'delta', id, kind: 'assistant', text: e.delta.text, parent });
@@ -311,11 +356,18 @@ export class Claude {
           const id = `${mid}:${k}`;
           if (b.type === 'text') out({ t: 'item', item: { id, kind: 'assistant', text: b.text, parent } });
           else if (b.type === 'thinking' && b.thinking) out({ t: 'item', item: { id, kind: 'thinking', text: b.thinking, parent } });
+          // How a subagent gives its report to the agent that started it.
+          else if (b.name === 'SubagentHandback') out({ t: 'item', item: { id: b.id, kind: 'assistant', text: String(b.input?.message ?? ''), parent } });
           else if (b.type === 'tool_use' || b.type === 'server_tool_use') {
-            out({ t: 'item', item: { id: b.id, kind: 'tool', tool: b.name, ...summarize(b.name, b.input ?? {}), parent } });
-            if (!parent) this.task(b, out);
+            out({ t: 'item', item: { id: b.id, kind: 'tool', tool: bareName(b.name), ...summarize(bareName(b.name), b.input ?? {}), parent } });
+            if (/^(CronCreate|ScheduleWakeup)$/.test(b.name) && out === this.live) this.scheduled = true;
+            if (!parent) {
+              this.running.add(b.id);
+              this.task(b, out);
+            }
           }
         }
+        if (m.error === 'rate_limit' && !parent) this.refused = true;
         if (m.error) out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error: ${m.error}` } });
         if (parent && m.message.model) out({ t: 'item', item: { id: parent, kind: 'tool', agentModel: m.message.model } });
         this.chain(m.uuid, parent);
@@ -332,6 +384,7 @@ export class Claude {
         const blocks = content as Block[];
         for (const b of blocks) {
           if (b.type !== 'tool_result') continue;
+          this.running.delete(b.tool_use_id);
           out({ t: 'result', id: b.tool_use_id, output: clip(textOf(b.content)), error: !!b.is_error, declined: this.denied.has(b.tool_use_id) || DECLINED.test(textOf(b.content)) || undefined });
           const subject = this.creating.get(b.tool_use_id);
           const n = subject !== undefined && /Task #(\d+) created/.exec(textOf(b.content));
@@ -348,7 +401,14 @@ export class Claude {
         this.chain(m.uuid, parent, ev?.t === 'item' && ev.item.kind === 'user');
         return;
       }
+      case 'rate_limit_event':
+        if (m.rate_limit_info.status === 'rejected') this.resetsAt = m.rate_limit_info.resetsAt;
+        return;
+      case 'prompt_suggestion':
+        out({ t: 'suggestion', text: m.suggestion });
+        return;
       case 'result':
+        this.running.clear();
         out({ t: 'working', on: false });
         if (m.num_turns) {
           const u = m.usage;
@@ -357,6 +417,9 @@ export class Claude {
         }
         this.spent = m.total_cost_usd;
         if (m.subtype !== 'success') out({ t: 'item', item: { id: `${m.uuid}:e`, kind: 'notice', text: m.errors.join('\n') || m.subtype } });
+        if (this.refused) out({ t: 'limited', resetsAt: this.resetsAt && this.resetsAt * 1000 });
+        this.refused = false;
+        this.resetsAt = undefined;
         return;
       case 'tool_progress':
         out({ t: 'progress', id: m.tool_use_id, seconds: m.elapsed_time_seconds });
@@ -401,7 +464,15 @@ export class Claude {
     // An approved plan ends plan mode, back to the mode before it; the CLI says nothing.
     if (kind === 'plan') this.live({ t: 'mode', mode: this.beforePlan });
     const rules = answer.project ? suggestions?.map((s) => ({ ...s, destination: 'localSettings' as const })) : answer.always ? suggestions : undefined;
+    if (rules && !answer.project) this.remember(rules);
     return { behavior: 'allow', updatedInput: input, ...(rules ? { updatedPermissions: rules } : {}) };
+  }
+
+  private remember(updates: PermissionUpdate[]) {
+    for (const u of updates) {
+      if (u.type === 'addRules' && u.behavior === 'allow') this.allowed.push(...u.rules.map((r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)));
+      else if (u.type === 'addDirectories') this.dirs.push(...u.directories);
+    }
   }
 
   send(text: string, images: Image[] = [], priority?: 'next') {
@@ -421,6 +492,18 @@ export class Claude {
       ? [...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), ...(text ? [{ type: 'text', text }] : [])]
       : text;
     this.inbox.push({ type: 'user', uuid, message: { role: 'user', content }, parent_tool_use_id: null, session_id: '', ...(priority ? { priority } : {}) } as SDKUserMessage);
+    if (priority) this.unblock();
+  }
+
+  /** Send now: the message lands at the next step, which a long command or subagent holds up,
+   *  so those still running after a moment go to the background, as Ctrl+B does (#411). */
+  private unblock() {
+    const q = this.q;
+    const held = [...this.running];
+    setTimeout(() => {
+      if (q !== this.q || this.closing) return;
+      for (const call of held) if (this.running.has(call)) void q?.backgroundTasks(call).catch((e) => log(this.id, 'background:', String(e?.message ?? e)));
+    }, GRACE);
   }
 
   /** Files go back to how they were before prompt `to`, as Esc Esc does, then the session
@@ -485,6 +568,29 @@ export class Claude {
 
   stopTask(task: string) {
     void this.q?.stopTask(task).catch((e) => this.live({ t: 'error', message: `Can't stop the task: ${e?.message ?? e}` }));
+  }
+
+  subagents(): Promise<SubAgent[]> {
+    return this.session ? claudeSubagents(this.session, new Set([...this.bg.keys(), ...this.running])) : Promise.resolve([]);
+  }
+
+  /** A subagent's conversation, from its own transcript. */
+  async agentChat(agent: string): Promise<AgentEvent[]> {
+    const messages = await getSubagentMessages(this.session, agent);
+    // As its messages come in while it runs: `parent` keeps them out of this chat's own
+    // state, and the block numbers start over.
+    const blocks = this.blocks;
+    this.blocks = new Map();
+    try {
+      return timedHistory(messages, (m, out) =>
+        this.handle({ ...m, parent_tool_use_id: agent } as unknown as SDKMessage, (ev) => {
+          if (ev.t === 'item' && ev.item.id === agent) return;
+          out(ev.t === 'item' ? { t: 'item', item: { ...ev.item, parent: null } } : ev);
+        }),
+      );
+    } finally {
+      this.blocks = blocks;
+    }
   }
 
   mode(mode: string) {

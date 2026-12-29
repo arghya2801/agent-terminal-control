@@ -60,11 +60,15 @@ export interface SessionMeta {
   createdAtMs?: number | null;
   activity?: 'working' | 'idle' | 'interrupted' | null;
   activitySequence?: number;
+  /** Codex agents it spawned that are in a turn. */
+  agents?: number;
   id: string;
   file: string;
   /** Authoritative cwd from the transcript. Null when the head budget found none. */
   cwd: string | null;
   gitBranch: string | null;
+  /** The branch of the git worktree it runs in. */
+  worktree?: string;
   label: string;
   labelSource: LabelSource;
   mtimeMs: number;
@@ -97,12 +101,16 @@ export interface TabSummary {
   asking: boolean;
   /** Marked done in the Open view; back to waiting once the agent works again. */
   done: boolean;
+  /** The title of the chat whose agent started it (#415). */
+  startedBy?: string;
   /** Sent when the agent next stops working. */
   queued: string | null;
   /** The directory the shell started in; null for the default. */
   cwd: string | null;
   /** Claude's or Codex's state; null for a plain shell. */
   activity: 'working' | 'idle' | 'interrupted' | null;
+  /** While working: how many of its own agents it waits for, its own turn over. */
+  agents: number;
   /** An agent tab showing the CLI's own TUI rather than the chat. */
   terminal: boolean;
   projectKey: string | null;
@@ -117,6 +125,8 @@ export interface TabSummary {
 export interface IndexSnapshot {
   projects: Project[];
   sessionCount: number;
+  /** The project key each worktree folder's sessions are listed under, by the folder's own key. */
+  worktrees?: Record<string, string>;
 }
 
 export interface Settings {
@@ -139,6 +149,8 @@ export interface Settings {
   };
   ui: {
     sidebarWidth: number;
+    /** The right sidebar. */
+    viewerWidth: number;
     sidebarOpen: boolean;
     sessionsPerProject: number;
     zoom: number;
@@ -164,6 +176,8 @@ export interface Settings {
     hideToolCalls: boolean;
     /** Send Claude a greeting when the 5-hour limit resets, so the next window starts (#310). */
     warmAtReset: boolean;
+    /** Hold off Windows' sleep while an agent works (#412). */
+    keepAwake: boolean;
     /** Tabs across the top as well as in the sidebar's Open view. */
     showTabBar: boolean;
     outputGraph: boolean;
@@ -201,6 +215,8 @@ export interface Settings {
     /** Read terminal agents' screens for a permission prompt or question. */
     blockedDetection: boolean;
     checkUpdates: boolean;
+    /** Hours between checks for a newer ATC. */
+    updateHours: number;
     /** Compare the Claude and Codex CLIs with their latest releases on launch (#362). */
     checkClis: boolean;
     /** The setup screen was opened, or its one-time offer dismissed (#363). */
@@ -225,6 +241,10 @@ export interface Settings {
     showScratchGroup: boolean;
     /** Title a new session with the rename model after its first turn. */
     autoName: boolean;
+    /** Every 3 hours, have the rename model say what each open thread is about, for its tooltip. */
+    describeThreads: boolean;
+    /** What the Open view's sections are. */
+    openGroup: 'state' | 'project';
     sidebarDensity: 'compact' | 'comfortable';
     /** The app's font; '' keeps Segoe UI. */
     fontFamily: string;
@@ -254,7 +274,7 @@ export interface Settings {
     profiles: Record<string, Partial<Settings['ui']>>;
   };
   /** `runtime`: what runs the agent sidecar: auto (Bun on PATH, else ATC's own Bun, else Node), bun, node, or a path. */
-  agent: { alwaysAllowProject: boolean; showSubagents: boolean; runtime: string };
+  agent: { alwaysAllowProject: boolean; showSubagents: boolean; suggestions: boolean; atcTools: boolean; resumeAtReset: boolean; idleStopMinutes: number; runtime: string };
   terminal: TerminalSettings;
   /** `extraFiles`: more files for Settings to edit, by absolute path. */
   config: { extraFiles: string[] };
@@ -280,8 +300,6 @@ export interface CostSettings {
   compactAbove: number;
   /** Subagents' model: 'inherit' or an alias. */
   subagentModel: string;
-  showBaseline: boolean;
-  baselineAbove: number;
 }
 
 
@@ -289,7 +307,9 @@ export interface ConfigFile {
   label: string;
   path: string;
   exists: boolean;
+  /** Offered even when missing. */
   global: boolean;
+  project: boolean;
 }
 
 export interface TerminalSettings {

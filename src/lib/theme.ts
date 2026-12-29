@@ -50,6 +50,47 @@ export function parseUi(raw: unknown): Record<string, string> | undefined {
   return Object.keys(ui).length ? ui : undefined;
 }
 
+/** The theme editor's first screen: what each colour is seen as, and the palette entries it sets. */
+export const SIMPLE: { label: string; hint: string; keys: (AnsiName | 'background' | 'foreground' | 'cursor' | 'selection')[] }[] = [
+  { label: 'Background', hint: 'The terminal and chat; panels and borders are mixed from it', keys: ['background'] },
+  { label: 'Text', hint: 'All text; dimmed text is mixed from it', keys: ['foreground', 'cursor'] },
+  { label: 'Accent', hint: 'Buttons, links, and agents that finished', keys: ['brightBlue', 'blue'] },
+  { label: 'Selection', hint: 'Selected text and rows', keys: ['selection'] },
+  { label: 'Working', hint: 'Working agents and warnings', keys: ['brightYellow', 'yellow'] },
+  { label: 'Good', hint: 'Added lines and success', keys: ['brightGreen', 'green'] },
+  { label: 'Bad', hint: 'Removed lines and errors', keys: ['brightRed', 'red'] },
+  { label: 'Asking', hint: 'Agents with a question', keys: ['brightMagenta', 'magenta'] },
+];
+
+/** The palette with one of `SIMPLE`'s colours changed. Interface overrides that would hide the
+ *  change go: an imported theme sets its own accent, and picking another must show. */
+export function pickSimple(p: Palette, keys: (typeof SIMPLE)[number]['keys'], value: string): Palette {
+  const next: Palette = { ...p, ...Object.fromEntries(keys.map((k) => [k, value])) };
+  const before = cssVariables({ ...p, ui: undefined });
+  const after = cssVariables({ ...next, ui: undefined });
+  next.ui = Object.fromEntries(Object.entries(p.ui ?? {}).filter(([k]) => before[k] === after[k]));
+  return next;
+}
+
+/** What the interface's CSS variables colour, for the theme editor. */
+export const UI_LABELS: Record<string, string> = {
+  '--bg': 'Background', '--fg': 'Text', '--bg-chrome': 'Sidebar and header', '--bg-surface': 'Cards and buttons', '--bg-hover': 'Hovered rows',
+  '--border': 'Borders', '--fg-bright': 'Headings', '--fg-dim': 'Secondary text', '--fg-faint': 'Hints', '--accent': 'Accent', '--accent-strong': 'Accent, stronger',
+  '--on-accent': 'Text on accent', '--danger': 'Errors', '--danger-strong': 'Errors, stronger', '--warn': 'Working and warnings', '--ok': 'Success', '--info': 'Questions',
+  '--selection': 'Selection', '--on-selection': 'Selected text', '--claude': 'Claude logo', '--codex': 'Codex logo', '--chart-1': 'Chart 1', '--chart-2': 'Chart 2',
+  '--chart-3': 'Chart 3', '--chart-4': 'Chart 4', '--chart-5': 'Chart 5', '--shadow-pop': 'Shadow of menus', '--ui-font': 'App font',
+};
+
+/** "Dracula copy", "Dracula copy 2": a name no theme has yet. */
+export function copyName(name: string, taken: string[]): string {
+  const base = `${name.replace(/ copy(?: \d+)?$/, '')} copy`;
+  const has = (n: string) => taken.some((t) => t.toLowerCase() === n.toLowerCase());
+  for (let i = 1; ; i++) {
+    const n = i === 1 ? base : `${base} ${i}`;
+    if (!has(n)) return n;
+  }
+}
+
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 /**

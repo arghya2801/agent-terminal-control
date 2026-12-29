@@ -7,9 +7,11 @@ import (
 	"os/exec"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -448,6 +450,32 @@ func (s *Session) Busy() any {
 		}
 	}
 	return nil
+}
+
+// Serves reports whether a program pid started, at any depth, listens on a TCP port.
+func Serves(pid uint32) bool {
+	parents := map[uint32]uint32{}
+	for _, p := range Children() {
+		parents[p.ProcessID] = p.ParentProcessID
+	}
+	cmd := exec.Command("netstat", "-ano")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	out, _ := cmd.Output()
+	for _, line := range strings.Split(string(out), "\n") {
+		// The state's name is translated, but a listener's far end is always port 0.
+		f := strings.Fields(line)
+		if len(f) != 5 || f[0] != "TCP" || !strings.HasSuffix(f[2], ":0") {
+			continue
+		}
+		id, _ := strconv.ParseUint(f[4], 10, 32)
+		// Bounded: Windows reuses process ids, so parents can form a loop.
+		for p, depth := parents[uint32(id)], 0; p != 0 && depth < 64; p, depth = parents[p], depth+1 {
+			if p == pid {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ChildEnv is ATC's environment for a program it starts, without drop and without the

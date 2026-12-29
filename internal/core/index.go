@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -46,8 +47,12 @@ func Text(v any) string {
 	}
 	return strings.TrimSpace(strings.Join(texts, " "))
 }
+
+// fromTab is how a message from another ATC tab starts (src/agent/sender.ts).
+var fromTab = regexp.MustCompile(`^\[From the agent in the ATC tab ".*?"\] `)
+
 func Tidy(s string, ellipsis bool) string {
-	r := []rune(strings.Join(strings.Fields(s), " "))
+	r := []rune(fromTab.ReplaceAllString(strings.Join(strings.Fields(s), " "), ""))
 	if len(r) > 72 {
 		if ellipsis {
 			return strings.TrimSpace(string(r[:71])) + "…"
@@ -227,6 +232,13 @@ func (r *codexReader) update(path string, st os.FileInfo) {
 			r.Archived = Bool(p["archived"])
 			r.Meta = baseSession(path, "codex", id, st)
 			r.Meta["cwd"] = Nullable(Str(p["cwd"]))
+			if r.Child {
+				parent := Str(p["parent_thread_id"])
+				if parent == "" {
+					parent = Str(Obj(Obj(Obj(p["source"])["subagent"])["thread_spawn"])["parent_thread_id"])
+				}
+				r.Meta["parent"] = parent
+			}
 			branch := Str(Obj(p["git"])["branch"])
 			if branch == "" {
 				branch = Str(p["git_branch"])
@@ -363,6 +375,7 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 		}
 	})
 	sessions := []Object{}
+	agents := map[string]int{}
 	seen := map[string]bool{}
 	for provider, files := range map[string][]string{"claude": ClaudeFiles(c), "codex": Files(filepath.Join(x, "sessions"), true)} {
 		for _, path := range files {
@@ -413,6 +426,10 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 			if entry.Codex != nil {
 				meta = entry.Codex.Meta
 			}
+			// An agent killed mid-turn never records its end, so one silent for an hour is over.
+			if meta != nil && entry.Codex != nil && entry.Codex.Child && meta["activity"] == "working" && time.Since(st.ModTime()) < time.Hour {
+				agents[Str(meta["parent"])]++
+			}
 			if meta == nil || entry.Codex != nil && (entry.Codex.Child || entry.Codex.Archived) {
 				continue
 			}
@@ -443,6 +460,9 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 		k := Str(s["provider"]) + ":" + Str(s["id"])
 		if !ids[k] {
 			ids[k] = true
+			if n := agents[Str(s["id"])]; n > 0 && s["provider"] == "codex" {
+				s["agents"] = n
+			}
 			unique = append(unique, s)
 		}
 	}
@@ -462,18 +482,25 @@ func newerFirst(a, b Object) bool {
 func BuildProjects(sessions []Object, settings Object) Object {
 	projects := map[string]Object{}
 	order := map[string]int64{}
-	resolved := map[string]string{}
+	type place struct{ path, branch string }
+	resolved := map[string]place{}
+	worktrees := Object{}
+	find := func(cwd string) place {
+		r, ok := resolved[cwd]
+		if !ok && cwd != "" {
+			r.path, r.branch = project(cwd, settings)
+			resolved[cwd] = r
+			if from := PathKey(Resolve(cwd)); from != PathKey(r.path) {
+				worktrees[from] = PathKey(r.path)
+			}
+		}
+		return r
+	}
 	add := func(path string) Object {
 		k := "\x00unknown"
 		name := "Unknown"
 		var p any
 		if path != "" {
-			r, ok := resolved[path]
-			if !ok {
-				r = Resolve(path)
-				resolved[path] = r
-			}
-			path = r
 			k = PathKey(path)
 			name = filepath.Base(path)
 			p = path
@@ -486,7 +513,11 @@ func BuildProjects(sessions []Object, settings Object) Object {
 	cfg := Obj(settings["projects"])
 	renames := Obj(cfg["sessionNames"])
 	for _, s := range sessions {
-		p := add(Str(s["cwd"]))
+		at := find(Str(s["cwd"]))
+		p := add(at.path)
+		if at.branch != "" {
+			s["worktree"] = at.branch
+		}
 		id := Str(s["id"])
 		n := Str(renames[Str(s["provider"])+":"+id])
 		if n == "" && s["provider"] == "claude" {
@@ -507,7 +538,7 @@ func BuildProjects(sessions []Object, settings Object) Object {
 		if strings.TrimSpace(path) == "" {
 			continue
 		}
-		p := add(path)
+		p := add(Resolve(path))
 		p["pinned"] = true
 		if n := strings.TrimSpace(Str(pin["displayName"])); n != "" {
 			p["name"] = n
@@ -550,5 +581,9 @@ func BuildProjects(sessions []Object, settings Object) Object {
 		}
 		return strings.ToLower(Str(a["name"])) < strings.ToLower(Str(b["name"]))
 	})
-	return Object{"projects": out, "sessionCount": len(sessions)}
+	snap := Object{"projects": out, "sessionCount": len(sessions)}
+	if len(worktrees) > 0 {
+		snap["worktrees"] = worktrees
+	}
+	return snap
 }

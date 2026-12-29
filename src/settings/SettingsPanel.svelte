@@ -4,14 +4,17 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { enabledAgents, sessionKey, setAgent } from '../lib/agents';
   import { fuzzyScore } from '../lib/fuzzy';
   import Page from '../lib/Page.svelte';
   import SectionNav from '../lib/SectionNav.svelte';
   import AccountsSection from './AccountsSection.svelte';
+  import ClaudeSection from './ClaudeSection.svelte';
   import ConfigSection from './ConfigSection.svelte';
   import KeysSection from './KeysSection.svelte';
+  import SecretsSection from './SecretsSection.svelte';
+  import StorageSection from './StorageSection.svelte';
   import ProfilesRow from './ProfilesRow.svelte';
   import ThemeEditor from './ThemeEditor.svelte';
   import { findTheme } from '../lib/themes';
@@ -23,21 +26,24 @@
   import { cssVariables } from '../lib/theme';
   import type { Account, AgentProvider, Settings } from '../types';
 
-  let { onClose, onSetup, onSignIn, project = '' }: { onClose: () => void; onSetup: () => void; onSignIn: (a: Account) => void; project?: string } = $props();
+  let { onClose, onSetup, onSignIn, project = '', section, openIds = [] }: { onClose: () => void; onSetup: () => void; onSignIn: (a: Account) => void; project?: string; /** Opens on this section. */ section?: string; /** The sessions open in tabs. */ openIds?: string[] } = $props();
 
   const SECTIONS = [
     { id: 's-general', label: 'General' },
     { id: 's-accounts', label: 'Accounts' },
+    { id: 's-secrets', label: 'Secrets' },
     { id: 's-appearance', label: 'Appearance' },
     { id: 's-chat', label: 'Chat' },
     { id: 's-show', label: 'Show' },
     { id: 's-terminal', label: 'Terminal' },
     { id: 's-sidebar', label: 'Sidebar' },
     { id: 's-agents', label: 'Agents' },
+    { id: 's-claude', label: 'Claude' },
     { id: 's-cost', label: 'Cost' },
     { id: 's-config', label: 'Config' },
     { id: 's-names', label: 'Names' },
     { id: 's-keys', label: 'Keyboard' },
+    { id: 's-storage', label: 'Storage' },
     { id: 's-advanced', label: 'Advanced' },
     { id: 's-about', label: 'About' },
   ];
@@ -86,6 +92,8 @@
     return [t.background, v['--accent'], t.foreground];
   }
 
+  const UPDATE_HOURS: [number, string][] = [[6, 'Every 6 hours'], [12, 'Every 12 hours'], [24, 'Every day'], [72, 'Every 3 days'], [168, 'Every week']];
+
   const clamp = (n: number, lo: number, hi: number, fallback: number) =>
     Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback;
 
@@ -97,6 +105,7 @@
         ...draft.ui,
         sessionsPerProject: clamp(draft.ui.sessionsPerProject, 1, 500, 15),
         sidebarWidth: clamp(draft.ui.sidebarWidth, 160, 800, 260),
+        updateHours: clamp(draft.ui.updateHours, 1, 8760, 24),
         toastSeconds: clamp(draft.ui.toastSeconds, 1, 60, 6),
         limitsRefreshSec: clamp(draft.ui.limitsRefreshSec, 15, 3600, 300),
         codexRefreshSec: clamp(draft.ui.codexRefreshSec, 15, 3600, 300),
@@ -106,6 +115,7 @@
         chatLineHeight: Number.isFinite(draft.ui.chatLineHeight) ? Math.min(2.2, Math.max(1.2, draft.ui.chatLineHeight)) : 1.6,
         userBubbleWidth: clamp(draft.ui.userBubbleWidth, 30, 100, 85),
       },
+      agent: { ...draft.agent, idleStopMinutes: clamp(draft.agent.idleStopMinutes, 0, 1440, 10) },
       terminal: {
         ...draft.terminal,
         fontSize: clamp(draft.terminal.fontSize, 6, 48, 13),
@@ -194,7 +204,7 @@
    * two per row (three in Agents, under a header row of its own).
    */
   // Back from Get a token, the new account waits in the Accounts tab.
-  let tab = $state(accountState.draft ? 's-accounts' : lastTab);
+  let tab = $state(accountState.draft ? 's-accounts' : untrack(() => section ?? lastTab));
   let query = $state('');
   function pick(id: string) {
     tab = lastTab = id;
@@ -328,6 +338,21 @@
           <input id="war" type="checkbox" bind:checked={draft.ui.warmAtReset} />
           <span class="muted">Send Claude a greeting just after the 5-hour limit resets, so the next window is already running</span>
         </label>
+        <label for="rar">Resume at limit reset</label>
+        <label class="check">
+          <input id="rar" type="checkbox" bind:checked={draft.agent.resumeAtReset} />
+          <span class="muted">When the plan limit stops a chat, tell the agent to continue once it resets. Off, the chat offers it instead</span>
+        </label>
+        <label for="kaw">Keep Windows awake</label>
+        <label class="check">
+          <input id="kaw" type="checkbox" bind:checked={draft.ui.keepAwake} />
+          <span class="muted">Windows does not go to sleep by itself while an agent works, on battery too. The screen still turns off</span>
+        </label>
+        <label for="ism">Stop idle agents after</label>
+        <div>
+          <input id="ism" type="number" min="0" max="1440" bind:value={draft.agent.idleStopMinutes} />
+          <span class="muted hint">minutes, to free memory. The chat stays open and its next message starts the agent again. 0 never stops them</span>
+        </div>
         <label for="slf">Slash focuses chat</label>
         <label class="check">
           <input id="slf" type="checkbox" bind:checked={draft.ui.slashFocus} />
@@ -338,6 +363,16 @@
           <input id="srf" type="checkbox" bind:checked={draft.ui.slashRecentFirst} />
           <span class="muted">The / menu lists the commands you used last at the top</span>
         </label>
+        <label for="sug">Suggest the next message</label>
+        <label class="check">
+          <input id="sug" type="checkbox" bind:checked={draft.agent.suggestions} />
+          <span class="muted">After a turn, the empty chat box shows what Claude expects you to say next. Uses a few tokens. From the next session</span>
+        </label>
+        <label for="atct">ATC tools</label>
+        <label class="check">
+          <input id="atct" type="checkbox" bind:checked={draft.agent.atcTools} />
+          <span class="muted">Agents in chats can draw pages in the chat, read ATC's version and logs, and work with other tabs: list and read them, and with your permission start and message agents. They ask for tokens in a private card, and for single commands as administrator. From the next session</span>
+        </label>
         <label for="aap">Always allow in project</label>
         <label class="check">
           <input id="aap" type="checkbox" bind:checked={draft.agent.alwaysAllowProject} />
@@ -347,6 +382,9 @@
 
       <h2 id="s-accounts">Claude accounts</h2>
       <AccountsSection bind:account={draft.claude.account} {onSignIn} />
+
+      <h2 id="s-secrets">Secrets</h2>
+      <SecretsSection />
 
       <h2 id="s-appearance">Appearance</h2>
       <div class="grid">
@@ -571,6 +609,11 @@
           <option value="open">Open tabs</option>
           <option value="sessions">Sessions</option>
         </select>
+        <label for="ogr">Group Open by</label>
+        <select id="ogr" bind:value={draft.ui.openGroup}>
+          <option value="state">State</option>
+          <option value="project">Project</option>
+        </select>
         <label for="den">Density</label>
         <select id="den" bind:value={draft.ui.sidebarDensity}>
           <option value="comfortable">Comfortable</option>
@@ -672,6 +715,9 @@
       </div>
       <p class="muted hint">Empty fields use the default. A new projects directory is watched after a restart.</p>
 
+      <h2 id="s-claude">Claude</h2>
+      <ClaudeSection />
+
       <h2 id="s-cost">Cost</h2>
       <div class="grid">
         <label for="csh">Switch cost hint</label>
@@ -707,16 +753,6 @@
           </select>
           <span class="muted">Claude's subagents. Sets <code>CLAUDE_CODE_SUBAGENT_MODEL</code> from the next session; agents that name a model keep it</span>
         </div>
-        <label for="csb">Show baseline</label>
-        <label class="check">
-          <input id="csb" type="checkbox" bind:checked={draft.cost.showBaseline} />
-          <span class="muted">The first request's tokens (system prompt, CLAUDE.md, skills, MCP tools) in the chat toolbar</span>
-        </label>
-        <label for="cba">Flag baseline above</label>
-        <div class="check">
-          <input id="cba" type="number" min="0" step="5000" bind:value={draft.cost.baselineAbove} />
-          <span class="muted">tokens. 0 never flags</span>
-        </div>
       </div>
 
       <h2 id="s-config">Config</h2>
@@ -736,6 +772,11 @@
         <label class="check">
           <input id="anm" type="checkbox" bind:checked={draft.ui.autoName} />
           <span class="muted">After a new chat tab's first turn, name its session with the model above, unless it already has a name</span>
+        </label>
+        <label for="dth">Describe threads</label>
+        <label class="check">
+          <input id="dth" type="checkbox" bind:checked={draft.ui.describeThreads} />
+          <span class="muted">Hover a thread to read what it is about. The model above writes this for open threads every 3 hours, if they did anything</span>
         </label>
       </div>
       {#each Object.keys(draft.projects.names) as path (path)}
@@ -758,6 +799,15 @@
 
       <h2 id="s-keys">Keyboard</h2>
       <KeysSection bind:keys={draft.ui.keys} />
+
+      <h2 id="s-storage">Storage</h2>
+      {#if query.trim()}
+        <div class="grid">
+          <span>Free disk space</span>
+          <div class="check"><button class="btn" onclick={() => pick('s-storage')}>Show folders</button><span class="muted">Clean up what ATC, Claude Code and Codex keep on disk</span></div>
+        </div>
+      {/if}
+      <StorageSection active={tab === 's-storage' && !query.trim()} {openIds} />
 
       <h2 id="s-advanced">Advanced</h2>
       <div class="grid">
@@ -803,10 +853,15 @@
           <span class="muted">Read the screen of Claude or Codex in a terminal tab for a permission prompt or question, and mark the tab as asking</span>
         </label>
         <label for="cu">Check for updates</label>
-        <label class="check">
-          <input id="cu" type="checkbox" bind:checked={draft.ui.checkUpdates} />
-          <span class="muted">Ask GitHub for a newer release on launch. Check for updates in the ⋯ menu still works when off</span>
-        </label>
+        <div class="check">
+          <select id="cu" bind:value={() => (draft!.ui.checkUpdates ? draft!.ui.updateHours : 0), (h) => ((draft!.ui.checkUpdates = h > 0), h && (draft!.ui.updateHours = h))}>
+            <option value={0}>Never</option>
+            {#each UPDATE_HOURS as [h, label] (h)}<option value={h}>{label}</option>{/each}
+            <!-- A number set in settings.json. -->
+            {#if !UPDATE_HOURS.some(([h]) => h === draft!.ui.updateHours)}<option value={draft.ui.updateHours}>Every {draft.ui.updateHours} hours</option>{/if}
+          </select>
+          <span class="muted">Ask GitHub for a newer ATC. Check for updates in the ⋯ menu works either way</span>
+        </div>
         <label for="ccl">Check the agent CLIs</label>
         <label class="check">
           <input id="ccl" type="checkbox" bind:checked={draft.ui.checkClis} />

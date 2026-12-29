@@ -32,6 +32,7 @@
     onNewShell,
     onNewAgent,
     onNameSessions,
+    onProjectFiles,
     onFreshFrom,
     onOpenFolder,
     onAsk,
@@ -54,6 +55,8 @@
     onNewShell: (p: Project) => void;
     onNewAgent: (p: Project, provider: AgentProvider, chat?: boolean, account?: string) => void;
     onNameSessions: (sessions: SessionMeta[]) => void;
+    /** Edit a project's instructions and memory. */
+    onProjectFiles: (path: string, name: string) => void;
     /** A new session that starts from a short handoff of this one (#294). */
     onFreshFrom: (p: Project, s: SessionMeta) => void;
   } = $props();
@@ -229,6 +232,7 @@
           run: () => path && void openInExplorer(path),
         },
         { label: 'Copy path', icon: 'copy', disabled: !path, run: () => path && void copy(path) },
+        { label: 'Instructions and memory…', icon: 'pencil', disabled: !path || !p.exists, run: () => path && onProjectFiles(path, p.name) },
         { label: 'Project theme…', icon: 'pencil', disabled: !path, run: () => (themed = p) },
         {
           label: 'Archive old sessions…',

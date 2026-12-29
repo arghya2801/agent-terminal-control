@@ -315,9 +315,7 @@ func snippet(text string, i, n int) string {
 
 func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
 
-// SuggestSessionName asks a small model for a short name for a session (#195): Claude
-// Haiku through `claude -p`, or Codex Luna through `codex exec`, with no tools and no
-// saved session of their own.
+// SuggestSessionName asks a small model for a short name for a session (#195).
 func (a *App) SuggestSessionName(file string) (string, error) {
 	s := a.getSettings()
 	if e := transcript(s, file); e != nil {
@@ -345,31 +343,7 @@ func (a *App) SuggestSessionName(file string) (string, error) {
 	if users == 0 {
 		return "", fmt.Errorf("the session has no prompts to name it by")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	model := core.Str(core.Obj(s["ui"])["renameModel"])
-	var cmd *exec.Cmd
-	var answer string
-	if model == "luna" {
-		out := filepath.Join(os.TempDir(), fmt.Sprintf("atc-name-%d.txt", time.Now().UnixNano()))
-		defer os.Remove(out)
-		// A ChatGPT sign-in cannot use gpt-6.1-luna yet; gpt-6-luna is the same tier.
-		for _, m := range []string{"gpt-6.1-luna", "gpt-6-luna"} {
-			cmd, e = agentCmd(ctx, core.Str(core.Obj(s["codex"])["command"]), "exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-m", m, "-o", out, "-")
-			if e != nil {
-				break
-			}
-			_, home := core.Roots(s)
-			cmd.Env = append(os.Environ(), "CODEX_HOME="+home)
-			if e = run(cmd, b.String()); e == nil || !strings.Contains(e.Error(), "not supported") {
-				break
-			}
-		}
-		text, _ := os.ReadFile(out)
-		answer = string(text)
-	} else {
-		answer, e = a.haiku(ctx, b.String())
-	}
+	answer, e := a.askSmall(b.String())
 	if e != nil {
 		return "", e
 	}
@@ -383,6 +357,75 @@ func (a *App) SuggestSessionName(file string) (string, error) {
 		return "", fmt.Errorf("the model gave no name")
 	}
 	return clip(name, 60), nil
+}
+
+// askSmall asks the model Settings picks for names: Claude Haiku through `claude -p`, or Codex
+// Luna through `codex exec`, with no tools and no saved session of their own.
+func (a *App) askSmall(prompt string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	s := a.getSettings()
+	model := core.Str(core.Obj(s["ui"])["renameModel"])
+	var cmd *exec.Cmd
+	var answer string
+	var e error
+	if model == "luna" {
+		out := filepath.Join(os.TempDir(), fmt.Sprintf("atc-name-%d.txt", time.Now().UnixNano()))
+		defer os.Remove(out)
+		// A ChatGPT sign-in cannot use gpt-6.1-luna yet; gpt-6-luna is the same tier.
+		for _, m := range []string{"gpt-6.1-luna", "gpt-6-luna"} {
+			cmd, e = agentCmd(ctx, core.Str(core.Obj(s["codex"])["command"]), "exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-m", m, "-o", out, "-")
+			if e != nil {
+				break
+			}
+			_, home := core.Roots(s)
+			cmd.Env = append(os.Environ(), "CODEX_HOME="+home)
+			if e = run(cmd, prompt); e == nil || !strings.Contains(e.Error(), "not supported") {
+				break
+			}
+		}
+		text, _ := os.ReadFile(out)
+		answer = string(text)
+	} else {
+		answer, e = a.haiku(ctx, prompt)
+	}
+	return answer, e
+}
+
+// DescribeSession asks the same model what a session has been about (#353).
+func (a *App) DescribeSession(file string) (string, error) {
+	if e := transcript(a.getSettings(), file); e != nil {
+		return "", e
+	}
+	turns, e := transcriptTurns(file, 8<<20)
+	if e != nil {
+		return "", e
+	}
+	var users []string
+	reply := ""
+	for _, t := range turns {
+		if t.Role == "user" {
+			users = append(users, "User: "+clip(t.Text, 400))
+		} else if t.Role == "assistant" {
+			reply = clip(t.Text, 800)
+		}
+	}
+	if len(users) == 0 {
+		return "", fmt.Errorf("the session has no prompts to describe it by")
+	}
+	// The first says what it is for, the last ones where it got to.
+	if len(users) > 13 {
+		users = append(users[:1:1], users[len(users)-12:]...)
+	}
+	answer, e := a.askSmall("Below are excerpts from a coding-agent session. Reply with only a description of what it has been about and where it stands: one or two plain sentences, 40 words at most, no preamble.\n\n" + strings.Join(users, "\n\n") + "\n\nLatest reply: " + reply + "\n")
+	if e != nil {
+		return "", e
+	}
+	answer = strings.Join(strings.Fields(answer), " ")
+	if answer == "" {
+		return "", fmt.Errorf("the model gave no description")
+	}
+	return clip(answer, 400), nil
 }
 
 // haiku sends prompt to Claude Haiku through `claude -p`, with no tools and no saved session.

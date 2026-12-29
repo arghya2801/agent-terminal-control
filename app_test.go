@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -251,7 +252,7 @@ func TestGitChangesCountsTheDiffAndUntrackedFiles(t *testing.T) {
 			t.Fatal(string(out))
 		}
 	}
-	run("init", "-q")
+	run("init", "-q", "-b", "work")
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0600)
 	run("add", ".")
 	run("commit", "-qm", "first")
@@ -259,7 +260,7 @@ func TestGitChangesCountsTheDiffAndUntrackedFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "new file.txt"), []byte("x"), 0600)
 	c, e := a.GitChanges(dir)
 	got := core.Obj(c)
-	if got["files"] != int64(1) || got["insertions"] != int64(2) || got["deletions"] != int64(1) || got["untracked"] != int64(1) || e != nil {
+	if got["files"] != int64(1) || got["insertions"] != int64(2) || got["deletions"] != int64(1) || got["untracked"] != int64(1) || got["branch"] != "work" || e != nil {
 		t.Fatal(got, e)
 	}
 }
@@ -431,17 +432,26 @@ func TestConfigFiles(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", claude)
 	a := NewApp(t.TempDir())
 	os.WriteFile(filepath.Join(proj, "CLAUDE.md"), nil, 0600)
+	memory := filepath.Join(claude, "projects", regexp.MustCompile("[^A-Za-z0-9]").ReplaceAllString(proj, "-"), "memory")
+	os.MkdirAll(memory, 0700)
+	os.WriteFile(filepath.Join(memory, "MEMORY.md"), nil, 0600)
 	got := a.ConfigFiles(proj)
-	if len(got) != 6 || got[0].Path != filepath.Join(claude, "settings.json") || got[0].Exists || got[4].Label != "ATC styles" || got[5].Path != filepath.Join(proj, "CLAUDE.md") || !got[5].Exists {
+	if last := got[len(got)-1]; last.Label != "Memory: MEMORY" || !last.Project || got[0].Project {
+		t.Error(got)
+	}
+	if len(got) != 9 || got[0].Path != filepath.Join(claude, "settings.json") || got[0].Exists || got[4].Label != "ATC styles" || got[5].Path != filepath.Join(proj, "CLAUDE.md") || !got[5].Exists {
 		t.Fatal(got)
 	}
-	if e := a.CreateConfigFile(got[0].Path); e != nil {
+	if e := a.CreateConfigFile("", got[0].Path); e != nil {
 		t.Fatal(e)
 	}
-	if e := a.CreateConfigFile(got[0].Path); e == nil {
+	if e := a.CreateConfigFile("", got[0].Path); e == nil {
 		t.Error("create overwrote")
 	}
-	if e := a.CreateConfigFile(filepath.Join(proj, "x.txt")); e == nil {
+	if e := a.CreateConfigFile(proj, filepath.Join(proj, "AGENTS.md")); e != nil {
+		t.Error(e)
+	}
+	if e := a.CreateConfigFile(proj, filepath.Join(proj, "x.txt")); e == nil {
 		t.Error("created a non-config file")
 	}
 }

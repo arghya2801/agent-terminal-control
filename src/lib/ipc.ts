@@ -8,6 +8,7 @@ import { Account as AccountModel } from '../bindings/atc/internal/core/models';
 import { Options } from '../bindings/atc/internal/pty/models';
 import { Channel } from './desktop';
 import { localPath } from './links';
+import { viewable, viewer } from './viewed.svelte';
 import type { Account, AgentProvider, Cli, ConfigFile, CostRow, IndexSnapshot, PtyEvent, Settings, SpawnOpts, StatsSnapshot } from '../types';
 import type { AgentEvent } from '../../sidecar/protocol';
 
@@ -23,6 +24,14 @@ export function accountList(): Promise<Account[]> { return App.AccountList() as 
 export function accountSecret(id: string): Promise<string> { return App.AccountSecret(id); }
 export function accountSave(a: Account): Promise<Account> { return App.AccountSave(AccountModel.createFrom(a)) as Promise<Account>; }
 export function accountRemove(id: string): Promise<void> { return App.AccountRemove(id); }
+/** Runs one PowerShell command elevated, after the Windows prompt (#341). */
+export function runAsAdmin(command: string, cwd: string): Promise<string> { return App.RunAsAdmin(command, cwd); }
+/** Secrets kept per project (#332), without their values. */
+export async function secretList(): Promise<{ project: string; name: string }[]> { return (await App.SecretList()) ?? []; }
+export function secretSave(project: string, name: string, value: string): Promise<void> { return App.SecretSave(project, name, value); }
+export function secretRemove(project: string, name: string): Promise<void> { return App.SecretRemove(project, name); }
+/** The path of a new file with the secret; an empty value takes the kept one. */
+export function secretGive(project: string, name: string, value: string, keep: boolean): Promise<string> { return App.SecretGive(project, name, value, keep); }
 
 export function ptyWrite(id: string, data: string): Promise<void> { return App.PtyWrite(id, data); }
 
@@ -39,6 +48,12 @@ export function agentCatalog(provider: AgentProvider, events: Channel<AgentEvent
 }
 
 export function agentSend(id: string, op: Record<string, unknown>): Promise<void> { return App.AgentSend(id, op); }
+
+/** Whether anything `pid` started listens on a port. */
+export function servesPort(pid: number): Promise<boolean> { return App.ServesPort(pid); }
+
+/** Hold off Windows' sleep, or stop holding it off. */
+export function keepAwake(on: boolean): Promise<void> { return App.KeepAwake(on); }
 
 export function agentClose(id: string): Promise<void> { return App.AgentClose(id); }
 
@@ -70,9 +85,12 @@ export function openInExplorer(path: string): Promise<void> { return App.OpenInE
 
 export function configFiles(project: string): Promise<ConfigFile[]> { return App.ConfigFiles(project); }
 
-export function createConfigFile(path: string): Promise<void> { return App.CreateConfigFile(path); }
+export function createConfigFile(path: string, project = ''): Promise<void> { return App.CreateConfigFile(project, path); }
 
 export function readTextFile(path: string): Promise<string> { return App.ReadTextFile(path); }
+
+/** A page, image or table for the viewer. `have`: the version shown, which is not sent again. */
+export function viewFile(path: string, have: number): Promise<{ kind: string; text: string; modified: number }> { return App.ViewFile(path, have); }
 
 export function writeTextFile(path: string, contents: string): Promise<void> { return App.WriteTextFile(path, contents); }
 
@@ -95,9 +113,11 @@ export function firstRun(): Promise<boolean> { return App.FirstRun(); }
 export function appVersion(): Promise<string> { return App.Version(); }
 export function openUrl(url: string): Promise<void> { return App.OpenURL(url); }
 export function openPath(path: string): Promise<void> { return App.OpenPath(path); }
-/** A link from rendered text: a local path opens with its default app, anything else in the browser. */
-export function openLink(url: string, cwd?: string | null): Promise<void> {
+/** A link from rendered text: a page, image or table opens beside the chat, another local path
+ *  with its default app, anything else in the browser. */
+export async function openLink(url: string, cwd?: string | null): Promise<void> {
   const path = localPath(url, cwd);
+  if (path && viewable(path)) return void (viewer.shown = { path });
   return path ? openPath(path) : openUrl(url);
 }
 
@@ -135,6 +155,9 @@ export function userCss(): Promise<string> { return App.UserCSS(); }
 /** Plan limits as `/usage` shows them. Shape belongs to the API, so kept loose. */
 export function claudeUsage(): Promise<Record<string, unknown>> { return App.ClaudeUsage(); }
 
+/** ATC's version, its settings and log paths and last log lines, for an agent. */
+export function atcInfo(): Promise<string> { return App.AtcInfo(); }
+
 /** One line in atc.log in the config folder. */
 export function appendLog(line: string): Promise<void> { return App.AppendLog(line); }
 
@@ -144,10 +167,32 @@ export function shells(): Promise<string[]> { return App.Shells(); }
 /** With `chat`, the agent starts with the chat arguments from settings: no tools for Claude, a read-only sandbox for Codex. */
 export function agentCommand(provider: AgentProvider, sessionId: string | null = null, chat = false): Promise<string> { return App.AgentCommand(provider, sessionId ?? '', chat); }
 
-export interface GitChanges { files: number; insertions: number; deletions: number; untracked: number }
+export interface GitChanges { files: number; insertions: number; deletions: number; untracked: number; /** The commit, when no branch is checked out. */ branch: string }
 
 /** What changed in a working tree since HEAD; null outside git. */
 export function gitChanges(dir: string): Promise<GitChanges | null> { return orNull(App.GitChanges(dir)); }
+
+/** Everything uncommitted in `dir`'s repository, as a git patch; null outside git. */
+export function gitDiff(dir: string): Promise<{ text: string; truncated: boolean } | null> { return orNull(App.GitDiff(dir)); }
+
+export interface Machine { cpu: number; memoryUsed: number; memoryTotal: number; drive: string; diskUsed: number; diskTotal: number }
+/** How busy this computer is, and how full the drive that holds `dir`. */
+export function machine(dir: string): Promise<Machine> { return App.Machine(dir); }
+
+/** A file or folder in Settings > Storage. An empty `kind` cannot be deleted; storage.go lists the rest. */
+export interface StorageEntry { name: string; path: string; dir: boolean; size: number; files: number; modified: number; kind: string; note: string }
+/** The folders ATC and the agents fill, without their sizes. */
+export async function storageRoots(): Promise<StorageEntry[]> { return (await App.StorageRoots()) ?? []; }
+/** What is in a folder, largest first. */
+export async function storageFolder(path: string): Promise<StorageEntry[]> { return (await App.StorageFolder(path)) ?? []; }
+/** Files made again when needed, and temporary ones unchanged for a week. */
+export async function storageSuggested(): Promise<StorageEntry[]> { return (await App.StorageSuggested()) ?? []; }
+/** Answers with what could not be deleted. */
+export async function storageDelete(paths: string[], forGood: boolean): Promise<{ path: string; error: string }[]> { return (await App.StorageDelete(paths, forGood)) ?? []; }
+
+export interface PullRequest { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; passed: number; failed: number; pending: number }
+/** The pull request of `dir`'s branch, through the GitHub CLI; null when there is none to show. */
+export function pullRequest(dir: string): Promise<PullRequest | null> { return orNull(App.PullRequest(dir)); }
 
 /** The last turns of a session's transcript, read without starting it. */
 export function sessionPreview(file: string): Promise<{ role: 'user' | 'assistant' | 'tool'; text: string }[]> { return App.SessionPreview(file) as never; }
@@ -156,6 +201,7 @@ export function sessionPreview(file: string): Promise<{ role: 'user' | 'assistan
 export function searchTranscripts(query: string): Promise<{ session: string; role: string; snippet: string; time: string }[]> { return App.SearchTranscripts(query); }
 
 /** A short name for a session from the model chosen in settings. */
+export function describeSession(file: string): Promise<string> { return App.DescribeSession(file); }
 export function suggestSessionName(file: string): Promise<string> { return App.SuggestSessionName(file); }
 
 /** Titles a Claude session as /rename does, in its transcript (#295). */

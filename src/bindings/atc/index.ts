@@ -9,7 +9,13 @@ export {
 export {
     Cli,
     ConfigFile,
+    Diff,
     FileFilter,
+    FileView,
     Hit,
+    Machine,
+    PullRequest,
+    StorageEntry,
+    StorageFailure,
     Turn
 } from "./models.js";

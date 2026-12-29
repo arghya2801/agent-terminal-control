@@ -45,7 +45,10 @@ func (a *App) AgentOpen(provider, cwd, session string, chat bool, model, effort,
 		return "", e
 	}
 	op["op"], op["resume"], op["model"], op["effort"] = "open", session, model, effort
-	op["subagents"] = core.Obj(a.getSettings()["agent"])["showSubagents"] != false
+	agent := core.Obj(a.getSettings()["agent"])
+	op["subagents"], op["suggestions"] = agent["showSubagents"] != false, agent["suggestions"] != false
+	// A chat start asks for an agent without tools.
+	op["tools"] = agent["atcTools"] != false && !chat
 	return a.agents.send(a, op, channel)
 }
 
@@ -129,7 +132,7 @@ func (s *sidecar) send(a *App, op core.Object, channel string) (string, error) {
 // effort.
 func (a *App) AgentSend(id string, op core.Object) error {
 	switch core.Str(op["op"]) {
-	case "send", "interrupt", "stopTask", "btw", "answer", "mode", "model", "effort", "rewind", "files", "wake", "rename":
+	case "send", "interrupt", "stopTask", "btw", "answer", "mode", "model", "effort", "rewind", "files", "agents", "agentChat", "wake", "sleep", "rename", "callResult":
 	default:
 		return fmt.Errorf("unknown agent operation: %v", op["op"])
 	}

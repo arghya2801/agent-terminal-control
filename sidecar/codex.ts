@@ -1,7 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { clip, emit, firstLine, log, textOf } from './events.ts';
-import type { AgentEvent, AgentRequest, Answer, ChatItem, Image, Model, Tokens } from './protocol.ts';
+import { clip, emit, firstLine, log, summarize, textOf } from './events.ts';
+import type { AgentEvent, AgentRequest, Answer, BackgroundTask, ChatItem, Image, Model, SubAgent, Tokens } from './protocol.ts';
+import { Calls, codexTools } from './tools.ts';
 
 type Out = (ev: AgentEvent) => void;
 type Obj = Record<string, any>;
@@ -60,6 +61,8 @@ function threadOptions(args: string[]): { thread: Obj; server: string[] } {
   return { thread, server };
 }
 
+const agentName = (path: unknown) => String(path ?? '').split('/').at(-1) || 'Subagent';
+
 /** A Codex thread item as a chat item, or null for kinds the chat does not show. */
 function itemOf(it: Obj): ChatItem | null {
   const done = it.status !== 'inProgress';
@@ -87,15 +90,17 @@ function itemOf(it: Obj): ChatItem | null {
     case 'mcpToolCall':
       return { id: it.id, kind: 'tool', tool: `${it.server}.${it.tool}`, input: firstLine(JSON.stringify(it.arguments ?? {})), body: clip(JSON.stringify(it.arguments ?? {}, null, 2)), output: clip(it.error?.message ?? textOf(it.result?.content)), done, error: !!it.error };
     case 'dynamicToolCall':
-      return { id: it.id, kind: 'tool', tool: it.namespace ? `${it.namespace}.${it.tool}` : it.tool, input: firstLine(JSON.stringify(it.arguments ?? {})), done, error: it.success === false };
+      return { id: it.id, kind: 'tool', tool: it.namespace ? `${it.namespace}.${it.tool}` : it.tool, ...summarize(it.tool, it.arguments ?? {}), output: clip((it.contentItems ?? []).map((c: Obj) => c.text ?? '').join('\n')), done, error: it.success === false };
     case 'webSearch':
       return { id: it.id, kind: 'tool', tool: 'WebSearch', input: it.query, done: true };
     case 'contextCompaction':
       return { id: it.id, kind: 'notice', text: 'Conversation compacted' };
     case 'collabAgentToolCall': {
       const states = Object.values(it.agentsStates ?? {}) as Obj[];
-      return { id: it.id, kind: 'tool', tool: 'Agent', input: firstLine(it.prompt ?? it.tool ?? ''), body: clip(it.prompt ?? ''), output: states.map((s) => [s.status, s.message].filter(Boolean).join(': ')).join('\n'), done, error: it.status === 'failed', agentModel: [it.model, it.reasoningEffort].filter(Boolean).join(' ') || undefined };
+      return { id: it.id, kind: 'tool', tool: it.tool === 'spawnAgent' ? 'Agent' : it.tool, input: firstLine(it.prompt ?? ''), body: clip(it.prompt ?? ''), output: states.map((s) => [s.status, s.message].filter(Boolean).join(': ')).join('\n'), done, error: it.status === 'failed', agentModel: [it.model, it.reasoningEffort].filter(Boolean).join(' ') || undefined, agentId: it.receiverThreadIds?.[0] };
     }
+    case 'subAgentActivity':
+      return it.kind === 'started' ? { id: it.id, kind: 'tool', tool: 'Agent', input: agentName(it.agentPath), done: true, agentModel: [it.model, it.reasoningEffort].filter(Boolean).join(' ') || undefined, agentId: it.agentThreadId } : null;
   }
   return null;
 }
@@ -184,6 +189,10 @@ class Server {
     return s;
   }
 
+  get pid() {
+    return this.proc.pid;
+  }
+
   write(v: Obj) {
     this.proc.stdin.write(JSON.stringify(v) + '\n');
   }
@@ -206,6 +215,11 @@ class Server {
     return thread ? this.threads.get(thread) : this.sessions.size === 1 ? [...this.sessions][0] : undefined;
   }
 
+  /** The tab of a thread that is not its own: an agent its thread spawned. */
+  private parent(): Codex | undefined {
+    return this.key ? undefined : [...this.sessions][0];
+  }
+
   private receive(m: Obj) {
     if (m.id !== undefined && m.method === undefined) {
       const c = this.calls.get(m.id);
@@ -213,10 +227,14 @@ class Server {
       if (m.error) c?.reject(new Error(m.error.message ?? JSON.stringify(m.error)));
       else c?.resolve(m.result);
     } else if (m.id !== undefined) {
-      const s = this.route(m.params ?? {});
+      const s = this.route(m.params ?? {}) ?? this.parent();
       if (s) s.request(m.id, m.method, m.params ?? {});
       else this.write({ id: m.id, error: { code: -32601, message: 'No ATC tab holds this thread' } });
-    } else this.route(m.params ?? {})?.notify(m.method, m.params ?? {});
+    } else {
+      const s = this.route(m.params ?? {});
+      if (s) s.notify(m.method, m.params ?? {});
+      else this.parent()?.child(m.method, m.params ?? {});
+    }
   }
 
   /** A dead reader fails its pending calls, which stops only the tabs still starting; the
@@ -252,7 +270,7 @@ class Server {
  *  extensions use. Config, approvals and session files are the CLI's own. */
 export class Codex {
   private id: string;
-  private o: Launch & { resume?: string };
+  private o: Launch & { resume?: string; tools?: boolean };
   /** The app-server flags, and the thread settings from the TUI flags. */
   private args: string[];
   private options: Obj;
@@ -260,8 +278,16 @@ export class Codex {
   /** This tab's own app-server, once it has something to send. */
   private server?: Server;
   private waking?: Promise<Server>;
+  /** The app-server `sleep` stopped has let go of the thread. */
+  private freed?: Promise<void>;
   private listed: Obj[] = [];
   private requests = new Map<string, { rpc: number | string; method: string; params: Obj }>();
+  /** The agents this thread spawned that are in a turn, by their threads, and what each is called. */
+  private agents = new Map<string, BackgroundTask & { turn: string }>();
+  private names = new Map<string, string>();
+  private spent = new Map<string, number>();
+  /** What each of them is doing now. Codex writes a step to its transcript when it ends. */
+  private doing = new Map<string, Map<string, ChatItem>>();
   private n = 0;
   private thread = '';
   private turn = '';
@@ -285,7 +311,7 @@ export class Codex {
   /** Set when the user picks a preset; until then turns keep the thread's own config. */
   private preset: string | null = null;
 
-  constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string }) {
+  constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string; tools?: boolean }) {
     this.id = id;
     this.o = o;
     this.cwd = o.cwd;
@@ -302,6 +328,8 @@ export class Codex {
   }
 
   private live: Out = (ev) => emit(this.id, ev);
+  readonly calls = new Calls((ev) => this.live(ev));
+  private tools = () => (this.o.tools ? { dynamicTools: codexTools() } : {});
 
   private write(v: Obj) {
     this.server?.write(v);
@@ -367,10 +395,12 @@ export class Codex {
   wake(): Promise<Server> {
     if (this.closing) return Promise.reject(new Error('The tab closed'));
     this.waking ??= (async () => {
+      await this.freed;
       const s = (this.server = new Server('', this.o, this.args));
       s.sessions.add(this);
+      if (s.pid) this.live({ t: 'process', pid: s.pid });
       const o = { cwd: this.o.cwd, ...this.options };
-      const r = this.thread ? await s.call('thread/resume', { threadId: this.thread, ...o }) : await s.call('thread/start', o);
+      const r = this.thread ? await s.call('thread/resume', { threadId: this.thread, ...o }) : await s.call('thread/start', { ...o, ...this.tools() });
       if (!this.thread) this.live({ t: 'session', id: r.thread.id });
       this.own(r.thread.id);
       if (r.thread.turns?.length) this.turns = r.thread.turns.map((t: Obj) => t.id);
@@ -387,6 +417,53 @@ export class Codex {
     return this.waking;
   }
 
+  /** Stop this tab's own app-server; the next message starts another (#422). */
+  sleep() {
+    if (!this.server || !this.turns.length || this.turn || this.requests.size || this.agents.size || this.closing) return;
+    this.freed = this.server.release(this);
+    this.server = this.waking = this.starting = undefined;
+    this.live({ t: 'dormant' });
+  }
+
+  /** The plan limit ran out: say when the fullest window resets (#410). */
+  private async limited() {
+    const r = await this.call('account/rateLimits/read').catch(() => null);
+    const full = [r?.rateLimits?.primary, r?.rateLimits?.secondary].filter((w: Obj | null) => w && w.usedPercent >= 100 && w.resetsAt) as Obj[];
+    this.live({ t: 'limited', resetsAt: full.length ? Math.max(...full.map((w) => w.resetsAt)) * 1000 : undefined });
+  }
+
+  /** An event of a thread this one spawned. They run on after its turn (#423). */
+  child(method: string, p: Obj) {
+    if (method === 'turn/started') this.agents.set(p.threadId, { id: p.threadId, kind: 'local_agent', description: this.names.get(p.threadId) ?? 'Subagent', since: Date.now(), turn: p.turn.id });
+    else if (method === 'turn/completed') {
+      this.agents.delete(p.threadId);
+      this.doing.delete(p.threadId);
+      this.drop(p.threadId);
+    } else if (method === 'serverRequest/resolved') return this.notify(method, p);
+    else if (method === 'thread/tokenUsage/updated') return void this.spent.set(p.threadId, p.tokenUsage?.total?.totalTokens ?? 0);
+    else if (method === 'item/completed') return void this.doing.get(p.threadId)?.delete(p.item?.id);
+    else if (method === 'item/started') {
+      const item = itemOf(p.item ?? {});
+      if (item) this.doing.set(p.threadId, (this.doing.get(p.threadId) ?? new Map()).set(item.id, item));
+      return;
+    }
+    else return;
+    this.live({ t: 'background', tasks: [...this.agents.values()] });
+  }
+
+  /** Codex drops a turn's open approvals with it. */
+  private drop(thread: string) {
+    for (const [id, r] of this.requests) if ((r.params.threadId ?? this.thread) === thread) {
+      this.requests.delete(id);
+      this.live({ t: 'resolved', id });
+    }
+  }
+
+  stopTask(thread: string) {
+    const turn = this.agents.get(thread)?.turn;
+    if (turn) void this.call('turn/interrupt', { threadId: thread, turnId: turn }).catch((e) => this.live({ t: 'error', message: `Can't stop the agent: ${e?.message ?? e}` }));
+  }
+
   notify(method: string, p: Obj) {
     switch (method) {
       case 'turn/started':
@@ -401,12 +478,11 @@ export class Codex {
         this.stop = false;
         this.echoes = [];
         for (const go of this.idle.splice(0)) go();
-        // Codex drops a turn's open approvals with it.
-        for (const id of this.requests.keys()) this.live({ t: 'resolved', id });
-        this.requests.clear();
+        this.drop(this.thread);
         this.live({ t: 'working', on: false });
         if (p.turn.status === 'interrupted') this.live({ t: 'item', item: { id: `int:${p.turn.id}`, kind: 'notice', text: 'Interrupted' } });
         if (p.turn.status === 'failed') this.live({ t: 'item', item: { id: `err:${p.turn.id}`, kind: 'notice', text: p.turn.error?.message ?? 'The turn failed' } });
+        if (p.turn.error?.codexErrorInfo === 'usageLimitExceeded') void this.limited();
         this.live({ t: 'item', item: { id: `turn:${p.turn.id}`, kind: 'turn', durationMs: p.turn.durationMs ?? undefined, ...(this.used.input + this.used.output ? { tokens: this.used } : {}) } });
         return;
       case 'thread/tokenUsage/updated': {
@@ -418,6 +494,7 @@ export class Codex {
       }
       case 'item/started':
       case 'item/completed': {
+        if (p.item?.type === 'subAgentActivity') this.names.set(p.item.agentThreadId, agentName(p.item.agentPath));
         const item = itemOf(p.item);
         // The page sent this message's images and still holds them; only their count comes back.
         const { images, ...rest } = item ?? {};
@@ -476,6 +553,11 @@ export class Codex {
   request(rpc: number | string, method: string, p: Obj) {
     // Not the params: a command can hold a secret.
     log(this.id, 'codex asks', method, rpc);
+    if (method === 'item/tool/call') {
+      // A thread keeps its tools, so one from before the setting went off still calls them.
+      const answer = this.o.tools ? this.calls.run(p.tool, p.arguments) : Promise.resolve({ text: "ATC's tools are turned off in its settings", error: true });
+      return void answer.then((a) => this.server?.write({ id: rpc, result: { contentItems: [{ type: 'inputText', text: a.text }], success: !a.error } }));
+    }
     const id = `r${++this.n}`;
     let request: AgentRequest;
     if (method === 'item/commandExecution/requestApproval' || method === 'execCommandApproval') {
@@ -582,7 +664,7 @@ export class Codex {
         if (!last) return say('Nothing to undo');
         await this.revert(last);
       } else if (name === 'new') {
-        const r = await this.call('thread/start', { cwd: this.cwd, ...this.options, ...(this.chosen ? { model: this.chosen } : {}) });
+        const r = await this.call('thread/start', { cwd: this.cwd, ...this.options, ...this.tools(), ...(this.chosen ? { model: this.chosen } : {}) });
         this.own(r.thread.id);
         if (!this.preset) this.live({ t: 'mode', mode: presetOf(r.sandbox) });
         this.turns = [];
@@ -613,6 +695,37 @@ export class Codex {
     this.turns = (r.thread?.turns ?? []).map((t: Obj) => t.id);
     this.live({ t: 'clear' });
     this.live({ t: 'history', events: historyOf(r.thread ?? {}) });
+  }
+
+  /** The threads this one spawned, at any depth. */
+  async subagents(): Promise<SubAgent[]> {
+    if (!this.thread) return [];
+    const r = await (this.server ?? this.reader).call('thread/list', { ancestorThreadId: this.thread, sourceKinds: ['subAgent', 'subAgentThreadSpawn', 'subAgentOther'], sortDirection: 'asc', limit: 100 });
+    const all = new Map<string, Obj>((r.data ?? []).map((t: Obj) => [t.id, t]));
+    // An older Codex ignores the filter and lists every thread.
+    const mine = (t: Obj | undefined): boolean => !!t && (t.parentThreadId === this.thread || mine(all.get(t.parentThreadId)));
+    return [...all.values()].filter(mine).map((t) => ({
+      id: t.id,
+      parent: t.parentThreadId === this.thread ? null : t.parentThreadId,
+      title: this.names.get(t.id) ?? agentName(t.source?.subAgent?.thread_spawn?.agent_path ?? t.name ?? t.agentNickname),
+      role: t.agentRole ?? undefined,
+      model: t.model ?? undefined,
+      state: this.agents.has(t.id) ? 'running' : 'done',
+      tokens: this.spent.get(t.id),
+      since: t.createdAt * 1000,
+      updated: t.updatedAt * 1000,
+    }));
+  }
+
+  async agentChat(agent: string): Promise<AgentEvent[]> {
+    const r = await (this.server ?? this.reader).call('thread/read', { threadId: agent, includeTurns: true });
+    const history = historyOf(r.thread ?? {});
+    const asked = history.some((ev) => ev.t === 'item' && ev.item.kind === 'user');
+    return [
+      ...(asked ? [] : [{ t: 'item' as const, item: { id: 'task', kind: 'notice' as const, text: 'Codex encrypts the task it gives a subagent, so it is not shown.' } }]),
+      ...history,
+      ...[...(this.doing.get(agent)?.values() ?? [])].map((item) => ({ t: 'item' as const, item })),
+    ];
   }
 
   /** Codex takes effort per turn, so this applies from the next message. */

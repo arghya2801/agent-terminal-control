@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockedScreen, claudeTitle,formatMatches, relativeTime, shortenPath, tabMark, usableTitle } from './format';
+import { blockedScreen, claudeTitle, codexAgentsRun, formatBytes, formatMatches, relativeTime, shortenPath, tabMark, usableTitle, waitingAgents } from './format';
 
 const NOW = 1_700_000_000_000;
 const MIN = 60_000;
@@ -107,6 +107,27 @@ describe('tabMark', () => {
     expect(t({ attention: true, activity: 'working' })).toBe('attention');
     expect(t({ activity: 'interrupted' })).toBe('interrupted');
     expect(t({})).toBe('open');
+    expect(t({ activity: 'working', agents: 2 })).toBe('agents');
+    expect(t({ asking: true, activity: 'working', agents: 2 })).toBe('blocked');
+  });
+});
+
+describe('waitingAgents', () => {
+  const rule = '─'.repeat(40);
+  const screen = (...lines: string[]) => [...lines, '', rule, '❯ ', rule, '  ⏵⏵ auto mode on · ← 3 agents'].join('\n');
+  it('reads the count Claude shows, and not one from before it went on', () => {
+    expect(waitingAgents(screen('● launched', '✻ Waiting for 2 background agents to finish'))).toBe(2);
+    expect(waitingAgents(screen('✻ Waiting for 2 background agents to finish', '● Agent "a" finished · 11s', '✻ Waiting for 1 background agent to finish', '  ⎿  Tip: x'))).toBe(1);
+    expect(waitingAgents(screen('✻ Waiting for 1 background agent to finish', '● Agent "b" finished · 21s', '✳ Pondering… (3s)'))).toBe(0);
+  });
+});
+
+describe('codexAgentsRun', () => {
+  it('is true until every started agent is done', () => {
+    const started = '• Started `/root/a`\n• Started `/root/b`\n• launched\n• Completed `/root/a`';
+    expect(codexAgentsRun(started)).toBe(true);
+    expect(codexAgentsRun(`${started}\n• Completed \`/root/b\``)).toBe(false);
+    expect(codexAgentsRun('• launched')).toBe(false);
   });
 });
 
@@ -131,4 +152,8 @@ describe('blockedScreen', () => {
     expect(blockedScreen('› run the tests\n\nAllow command?\n  npm test', 'codex')).toBe(true);
     expect(blockedScreen('Allow command?\n  npm test\n• Ran npm test\n› ', 'codex')).toBe(false);
   });
+});
+
+it('writes sizes with two digits at least', () => {
+  expect([0, 812, 1000, 4.2 * 2 ** 20, 143 * 2 ** 20, 1.7 * 2 ** 30].map(formatBytes)).toEqual(['0 B', '812 B', '1.0 KB', '4.2 MB', '143 MB', '1.7 GB']);
 });

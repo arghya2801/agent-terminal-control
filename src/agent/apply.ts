@@ -1,4 +1,5 @@
-import type { AgentEvent, AgentRequest, BackgroundTask, ChatItem, Command, Model, Step } from '../../sidecar/protocol';
+import { fromAgent } from './sender';
+import type { SubAgent, AgentEvent, AgentRequest, BackgroundTask, ChatItem, Command, Model, Step } from '../../sidecar/protocol';
 
 /** Everything the chat view shows for one session, built only from sidecar events. */
 export interface AgentState {
@@ -23,16 +24,26 @@ export interface AgentState {
   background: BackgroundTask[];
   /** The last /btw side question, until dismissed. */
   btw: { question: string; answer?: string; error?: string } | null;
+  /** The last turn stopped at the plan limit, which resets at `at` when that is known. */
+  limit: { at: number | null } | null;
+  /** When to send "Continue", once the limit has reset (#410). */
+  resumeAt: number | null;
+  /** What Claude expects you to say next, until a turn starts or you dismiss it. */
+  suggestion: string | null;
   /** For the `@` menu, as the last `files` answer listed them. */
   files: string[];
+  /** The chat's subagents, and the conversation of the one the sidebar shows (#389). */
+  subagents: SubAgent[];
+  agentChat: { agent: string; items: ChatItem[] } | null;
 }
 
 export function emptyState(): AgentState {
-  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, files: [] };
+  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, limit: null, resumeAt: null, suggestion: null, files: [], subagents: [], agentChat: null };
 }
 
-/** Working, or waiting for its own background subagents, which start the next turn (#351). */
-export const busy = (s: Pick<AgentState, 'working' | 'background'>) => s.working || s.background.some((b) => b.kind === 'local_agent');
+/** Its own background agents, which it waits for once its turn is over (#351, #423): `local_agent`,
+ *  `local_workflow` or a teammate. Not a command, so a dev server keeps no tab busy. */
+export const agentsOf = (s: Pick<AgentState, 'background'>) => s.background.filter((b) => /agent|workflow|teammate/.test(b.kind)).length;
 
 let notices = 0;
 /** A notice, unless it repeats the last one: a failed start reports itself as a result,
@@ -79,7 +90,7 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       return;
     }
     case 'clear':
-      Object.assign(s, { items: [], requests: [], plan: [] });
+      Object.assign(s, { items: [], requests: [], plan: [], suggestion: null, subagents: [], agentChat: null });
       return;
     case 'dormant':
       s.dormant = true;
@@ -88,13 +99,16 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       const at = s.items.findIndex((i) => i.id === ev.to);
       if (at >= 0) s.items.splice(at);
       s.requests = [];
+      s.suggestion = null;
       return;
     }
     case 'item': {
-      const had = find(ev.item.id);
-      if (had) Object.assign(had, ev.item);
-      else if (ev.item.kind === 'notice') notify(s, ev.item.text ?? '', ev.item.error);
-      else s.items.push(now && (ev.item.kind === 'user' || ev.item.kind === 'turn') ? { at: now, ...ev.item } : { ...ev.item });
+      const said = ev.item.kind === 'user' ? fromAgent(ev.item.text ?? '') : null;
+      const item: ChatItem = said ? { ...ev.item, ...said, kind: 'message' } : ev.item;
+      const had = find(item.id);
+      if (had) Object.assign(had, item);
+      else if (item.kind === 'notice') notify(s, item.text ?? '', item.error);
+      else s.items.push(now && (item.kind === 'user' || item.kind === 'turn') ? { at: now, ...item } : { ...item });
       return;
     }
     case 'delta': {
@@ -122,6 +136,7 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
     }
     case 'working':
       if (ev.on && !s.working) s.since = now;
+      if (ev.on) s.suggestion = s.limit = s.resumeAt = null;
       s.working = ev.on;
       return;
     case 'request':
@@ -148,9 +163,29 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
     case 'btw':
       s.btw = { question: ev.question, answer: ev.answer, error: ev.error };
       return;
+    case 'limited':
+      // A reset time already past would resume, and fail, in a loop.
+      s.limit = { at: ev.resetsAt && ev.resetsAt > now ? ev.resetsAt : null };
+      return;
+    case 'process':
+      // Codex sends no second `ready` when a message starts its CLI again.
+      if (s.ready) s.dormant = false;
+      return;
+    case 'suggestion':
+      if (!s.working) s.suggestion = ev.text;
+      return;
     case 'files':
       s.files = ev.files;
       return;
+    case 'agents':
+      s.subagents = ev.agents;
+      return;
+    case 'agentChat': {
+      const chat = emptyState();
+      for (const e of ev.events) apply(chat, e, 0);
+      s.agentChat = { agent: ev.agent, items: chat.items };
+      return;
+    }
     case 'error':
       notify(s, ev.message, true);
       return;

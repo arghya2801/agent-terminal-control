@@ -1,21 +1,26 @@
 <script lang="ts">
-  import { onMount, setContext } from 'svelte';
+  import { onDestroy, onMount, setContext } from 'svelte';
   import Composer from './Composer.svelte';
   import Markdown from './Markdown.svelte';
+  import AgentMessage from './AgentMessage.svelte';
   import Said from './Said.svelte';
   import PromptRail from './PromptRail.svelte';
   import RequestCard from './RequestCard.svelte';
+  import { MODES } from './delegate';
   import ToolLine, { toolIcon, toolStatus } from './ToolLine.svelte';
   import ChipMenu, { type MenuSection } from './ChipMenu.svelte';
   import Icon from '../lib/Icon.svelte';
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
-  import { agents, answer, queuedImages, catalog, interrupt, askBtw, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, rewind, send, wake, setEffort, setMode, setModel, switchProvider } from './agent.svelte';
-  import { activity, blocks, isComment, STANDALONE, summarize, thoughtLine, type Block } from './work';
+  import { agents, answer, queuedImages, catalog, interrupt, askBtw, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, resumeAfterLimit, rewind, send, wake, setEffort, setMode, setModel, switchProvider } from './agent.svelte';
+  import { quotesOf } from './quotes.svelte';
+  import { activity, blocks, isComment, splitQuotes, STANDALONE, summarize, thoughtLine, type Block } from './work';
   import { families, keptEffort, versionOf } from './models';
+  import { RESET_SLACK } from './idle';
   import { getActiveKey, queuePrompt } from '../terminal/manager';
   import { enabledAgents, providerName } from '../lib/agents';
   import { clockTime, fullTime } from '../lib/format';
+  import { pageZoom } from '../lib/desktop';
   import { cacheTtl, formatTokens, switchNote } from '../lib/costs';
   import { modelInputPrices } from '../lib/ipc';
   import { accountLabel, accountState, appState, runtimeDownload, saveSettings } from '../lib/stores.svelte';
@@ -40,17 +45,6 @@
   const name = $derived(providerName(provider));
   const s = $derived(agents[tabKey]);
   const request = $derived(s?.requests[0]);
-  const MODES: Record<string, string> = {
-    default: 'Ask first',
-    acceptEdits: 'Accept edits',
-    plan: 'Plan',
-    auto: 'Auto',
-    bypassPermissions: 'Bypass',
-    dontAsk: "Don't ask",
-    'read-only': 'Read only',
-    workspace: 'Auto',
-    'full-access': 'Full access',
-  };
   // The CLI reports the full model id; the picker lists aliases that resolve to one.
   // Claude's `default` alias is shown as the family it stands for, so prefer that alias.
   const model = $derived.by(() => {
@@ -99,7 +93,6 @@
     return idle >= (ttl * 5) / 6 && idle < ttl ? Math.ceil((ttl - idle) / 60_000) : null;
   });
   let compactDismissed = $state(0);
-  const baselineHigh = $derived(!!ctx?.first && !!costs?.baselineAbove && ctx.first > costs.baselineAbove);
   function pick(value: string) {
     const at = value.indexOf(':');
     const [p, id] = [value.slice(0, at) as AgentProvider, value.slice(at + 1)];
@@ -150,7 +143,8 @@
   const turns = $derived.by(() => {
     const out: Turn[] = [];
     for (const it of s?.items ?? []) {
-      if (it.kind === 'user') {
+      // A subagent's prompt is a step of the call that started it.
+      if (it.kind === 'user' && !it.parent) {
         out.push({ prompt: it, steps: [], end: null });
         continue;
       }
@@ -179,7 +173,7 @@
    *  rather than stopped. None when it did no tool work: then all of its text is the reply. */
   function answerIds(t: Turn): Set<string> {
     const top = t.steps.filter((x) => !x.parent);
-    const last = top.findLastIndex((x) => x.kind === 'tool');
+    const last = top.findLastIndex((x) => x.kind === 'tool' && x.tool !== 'show_html');
     if (!t.end || last < 0 || interrupted(t)) return new Set();
     return new Set(top.slice(last + 1).filter((x) => x.kind === 'assistant' && x.text).map((x) => x.id));
   }
@@ -270,6 +264,10 @@
   });
 
   let draft = $state('');
+  /** Cited text that goes in front of the draft. */
+  const quotes = $derived(quotesOf[tabKey] ?? []);
+  const setQuotes = (q: string[]) => void (quotesOf[tabKey] = q);
+  onDestroy(() => delete quotesOf[tabKey]);
   // Names starting `__` are the CLI's own plumbing, not something to type.
   const BTW = { name: '/btw', description: 'Ask a side question; Claude keeps working and the answer stays out of the conversation', hint: '<question>' };
   const listed = $derived((s?.ready ? s.commands : knownCommands(provider, cwd ?? '')).filter((c) => !c.name.startsWith('/__')));
@@ -315,6 +313,27 @@
   // Codex commands such as /undo start no turn, so there is nothing to go back to.
   const canRewind = (p: ChatItem) => !!s && !s.working && !s.exited && (provider === 'claude' || !!p.turn);
 
+  /** Text selected in the agent's side or a proposed plan, and where Cite shows for it (#413). */
+  let cite = $state<{ text: string; x: number; y: number } | null>(null);
+  let root = $state<HTMLDivElement>();
+  function offerCite() {
+    const sel = getSelection();
+    const quotable = (n: Node | null) => !!n && !!root?.contains(n) && !!(n instanceof Element ? n : n.parentElement)?.closest('.work, .plan');
+    const text = sel && !sel.isCollapsed && quotable(sel.anchorNode) && quotable(sel.focusNode) ? sel.toString().trim() : '';
+    if (!text || !root || !s || s.exited) return void (cite = null);
+    const at = [...sel!.getRangeAt(0).getClientRects()].at(-1);
+    const from = root.getBoundingClientRect();
+    const zoom = pageZoom();
+    if (at) cite = { text, x: Math.min(at.right - from.left, from.width - 80 * zoom) / zoom, y: Math.min(at.bottom - from.top, from.height - 40 * zoom) / zoom };
+  }
+  function addQuote() {
+    if (!cite) return;
+    setQuotes([...quotes, cite.text]);
+    cite = null;
+    getSelection()?.removeAllRanges();
+    dock?.querySelector('textarea')?.focus();
+  }
+
   let copied = $state<string | null>(null);
   async function copy(text: string, id: string) {
     if (!(await navigator.clipboard.writeText(text).then(() => true, () => false))) {
@@ -332,7 +351,9 @@
     confirmLabel="Rewind"
     onConfirm={() => {
       rewind(tabKey, p);
-      draft = p.text ?? '';
+      const was = splitQuotes(p.text ?? '');
+      setQuotes(was.quotes);
+      draft = was.text;
       rewinding = null;
     }}
     onCancel={() => (rewinding = null)}
@@ -382,16 +403,19 @@
   {#if s && !s.fresh}<p class="locked">This conversation stays on {name}. A new tab can use {providerName(other)}.</p>{/if}
 {/snippet}
 
+<!-- The selection a click clears is still there during its pointerup. -->
+<svelte:document onpointerup={() => setTimeout(offerCite)} onkeyup={(e) => (e.shiftKey || cite) && offerCite()} />
 <!-- svelte-ignore a11y_no_static_element_interactions (keys bubbling up from the list and the box) -->
 <div
   class="agent"
+  bind:this={root}
   onkeydown={jumpPrompt}
   style:--mono={appState.settings?.ui.codeFontFamily?.trim() || appState.settings?.terminal.fontFamily}
   style:--mono-size="{Math.max(11, (appState.settings?.terminal.fontSize ?? 13) - 1)}px"
   style:--chat-scale={(appState.settings?.ui.chatFontSize || 13) / 13}
   style:font-family={appState.settings?.ui.chatFontFamily?.trim() || null}
 >
-  <div class="list" bind:this={list} onscroll={(e) => onScroll(e.currentTarget)}>
+  <div class="list" bind:this={list} onscroll={(e) => ((cite = null), onScroll(e.currentTarget))}>
     <div class="column">
       {#if (s?.ready || s?.dormant) && !turns.length}
         <div class="empty">
@@ -461,6 +485,8 @@
                     <div class="step tool" class:sub={!!it.parent}><ToolLine item={it} {live} {cwd} children={kids.get(it.id) ?? []} /></div>
                   {:else if it.kind === 'assistant'}
                     {#if it.text}<div class="step text" class:sub={!!it.parent} class:final={fin.has(it.id)}><Markdown text={it.text} /></div>{/if}
+                  {:else if it.kind === 'message'}
+                    <div class="step"><AgentMessage from={it.from ?? ''} text={it.text ?? ''} /></div>
                   {:else if it.kind === 'thinking'}
                     {#if it.text && isComment(it.text)}
                       <div class="step comment" class:sub={!!it.parent}>
@@ -511,6 +537,10 @@
     </div>
   </div>
 
+  {#if cite}
+    <button class="cite" style:left="{cite.x}px" style:top="{cite.y}px" onpointerup={(e) => e.stopPropagation()} onmousedown={(e) => e.preventDefault()} onclick={addQuote} title="Quote this in the message box">Cite</button>
+  {/if}
+
   {#if list && history.length > 1}
     <PromptRail {list} prompts={turns.map((t) => (t.prompt ? (t.prompt.text ?? '') : null))} onJump={jumpTurn} />
   {/if}
@@ -523,7 +553,7 @@
     {#if request && s}
       {#key request.id}
         <!-- Not while a draft is being typed, so the card never takes the keystrokes. -->
-        <RequestCard {request} {name} autofocus={getActiveKey() === tabKey && !draft} onAnswer={(a) => reply(request.id, a)} />
+        <RequestCard {request} {name} autofocus={getActiveKey() === tabKey && !draft && !quotes.length} onAnswer={(a) => reply(request.id, a)} />
       {/key}
       {#if s.requests.length > 1}<p class="aside">{s.requests.length - 1} more waiting</p>{/if}
     {/if}
@@ -586,6 +616,19 @@
         <button class="resume" onclick={() => resume(tabKey)}>Resume</button>
       </p>
     {/if}
+    {#if s?.resumeAt}
+      <p class="aside">
+        <span>Continues at {clockTime(s.resumeAt)}, when the plan limit has reset.</span>
+        <button class="link" onclick={() => resumeAfterLimit(tabKey, null)}>Cancel</button>
+      </p>
+    {:else if s?.limit?.at}
+      {@const at = s.limit.at + RESET_SLACK}
+      <p class="aside">
+        <span>The plan limit ran out.</span>
+        <button class="link" onclick={() => resumeAfterLimit(tabKey, at)}>Resume at {clockTime(at)}</button>
+        <button class="link" onclick={() => s && (s.limit = null)}>Dismiss</button>
+      </p>
+    {/if}
     {#if compactHint !== null && compactDismissed !== lastMs}
       <p class="aside">
         <span>Idle for a while: the prompt cache expires in about {compactHint} min. Compact now if you plan to continue.</span>
@@ -603,6 +646,7 @@
     {/if}
     <Composer
       bind:text={draft}
+      bind:quotes={() => quotes, setQuotes}
       {name}
       {history}
       hints={turns.length > 0}
@@ -615,6 +659,8 @@
       working={!!s?.working}
       waiting={!!request}
       disabled={!s || s.exited}
+      suggestion={s?.suggestion}
+      onDismiss={() => s && (s.suggestion = null)}
       onSend={(text, images) => {
         const btw = provider === 'claude' && /^\/btw\s+([\s\S]+)/.exec(text);
         if (btw) return askBtw(tabKey, btw[1].trim());
@@ -654,11 +700,15 @@
           </ChipMenu>
         {/if}
         {#if ctx}
-          <ChipMenu title="Context usage" sections={[]} value="" onPick={() => {}} footer={contextPanel} width={220}>
-            {#snippet label()}<span class="ctx" class:high={ctx.used / ctx.window >= 0.8}>{Math.round((ctx.used / ctx.window) * 100)}%</span>{/snippet}
-          </ChipMenu>
+          {@const fill = ctx.used / ctx.window}
+          <span class="ctx" class:high={fill >= 0.8}>
+            <!-- Focusable for the keyboard; a click leaves the cursor in the message box. -->
+            <button onmousedown={(e) => e.preventDefault()} aria-label="Context {Math.round(fill * 100)}% full" aria-describedby="{tabKey}-context">
+              <span class="ring" style:--fill="{Math.min(100, fill * 100)}%"></span>{Math.round(fill * 100)}%
+            </button>
+            <div class="ctx-panel" id="{tabKey}-context" role="tooltip">{@render contextPanel()}</div>
+          </span>
         {/if}
-        {#if costs?.showBaseline && ctx?.first}<span class="base" class:high={baselineHigh} title="Tokens sent on this session's first request: system prompt, CLAUDE.md, skills and MCP tools{baselineHigh ? '. Above ' + formatTokens(costs.baselineAbove) + ': trim skills, MCP servers or CLAUDE.md to cut the costs of every turn' : ''}">Base {formatTokens(ctx.first)}</span>{/if}
         {#if status}<span class="status" class:waiting={!!request}>{status}</span>{/if}
         <button class="tbtn txt" onclick={() => send(tabKey, '/compact')} disabled={!s || s.exited || s.working} title="Summarize the conversation so far to free up context (/compact)">Compact</button>
         <button class="tbtn" class:on={hideTools} onclick={toggleTools} aria-pressed={hideTools} title={hideTools ? 'Show tool calls' : 'Hide tool calls'} aria-label="Hide tool calls"><Icon name="tool" size={14} /></button>
@@ -685,6 +735,23 @@
     /* The same gutter on both sides keeps the column centred over the dock. */
     scrollbar-gutter: stable both-edges;
     padding: calc(32px * var(--chat-gap, 1)) 24px calc(16px * var(--chat-gap, 1));
+  }
+  .cite {
+    position: absolute;
+    z-index: 3;
+    margin-top: 6px;
+    padding: 4px 12px;
+    font: inherit;
+    font-size: calc(12px * var(--chat-scale, 1));
+    color: var(--fg-bright);
+    background: var(--bg-chrome);
+    border: 1px solid var(--border);
+    border-radius: calc(8px * var(--radius-scale, 1));
+    box-shadow: var(--shadow-pop);
+    cursor: pointer;
+  }
+  .cite:hover {
+    border-color: var(--accent);
   }
   .column,
   .dock {
@@ -1420,18 +1487,57 @@
     background: var(--warn);
   }
   .ctx {
+    position: relative;
     font-variant-numeric: tabular-nums;
   }
-  .ctx.high {
+  .ctx button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 4px;
+    border: none;
+    border-radius: calc(6px * var(--radius-scale, 1));
+    background: none;
+    color: var(--fg-dim);
+    font: inherit;
+    font-size: calc(12px * var(--chat-scale, 1));
+    cursor: default;
+  }
+  .ctx button:focus-visible {
+    outline: 1px solid var(--accent);
+  }
+  .ctx.high button {
     color: var(--warn);
   }
-  .base {
-    margin-left: 4px;
-    font-size: calc(11px * var(--chat-scale, 1));
-    color: var(--fg-faint);
+  .ring {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: conic-gradient(var(--accent) var(--fill), var(--border) 0);
+    mask: radial-gradient(circle closest-side, transparent 4px, #000 4.5px);
   }
-  .base.high {
-    color: var(--warn);
+  .ctx.high .ring {
+    background: conic-gradient(var(--warn) var(--fill), var(--border) 0);
+  }
+  .ctx-panel {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    z-index: 3;
+    width: 220px;
+    padding: 11px 12px 7px;
+    border: 1px solid var(--border);
+    border-radius: calc(10px * var(--radius-scale, 1));
+    background: var(--bg-chrome);
+    box-shadow: var(--shadow-pop);
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity var(--fast) var(--ease-out);
+  }
+  .ctx:hover .ctx-panel,
+  .ctx:focus-within .ctx-panel {
+    visibility: visible;
+    opacity: 1;
   }
   .status.working {
     color: var(--fg-dim);

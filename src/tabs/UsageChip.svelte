@@ -113,6 +113,12 @@
 {/if}
 
 <style>
+  @container bar (max-width: 720px) {
+    .chip .meter,
+    .chip .reset {
+      display: none;
+    }
+  }
   :global([data-hide-usage-chip]) .wrap {
     display: none;
   }

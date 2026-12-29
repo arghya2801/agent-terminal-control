@@ -43,3 +43,35 @@ export class Account {
 }
 
 export type $Object = { [_ in string]?: any };
+
+/**
+ * Secret is a value the user keeps for the agents of one project (#332).
+ */
+export class Secret {
+    "project": string;
+    "name": string;
+    "value": string;
+
+    /** Creates a new Secret instance. */
+    constructor($$source: Partial<Secret> = {}) {
+        if (!("project" in $$source)) {
+            this["project"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Secret instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Secret {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Secret($$parsedSource as Partial<Secret>);
+    }
+}

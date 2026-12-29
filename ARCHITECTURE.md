@@ -40,9 +40,11 @@ window's dark mode directly (`w32.SetTheme`).
 `ReadTextFile` and `WriteTextFile` back the Edit file button on Edit and Write calls. Both
 take an absolute local path (no UNC) to an existing regular file, not a symlink, of at most
 2 MB; read needs valid UTF-8, write never creates a file and rewrites it in place so its
-mode and ACLs stay. The page re-reads before saving and refuses if the file changed. Preview
-runs the file in an iframe with `sandbox="allow-scripts"` (never `allow-same-origin`) and a
-CSP that blocks remote loads.
+mode and ACLs stay. The page re-reads before saving and refuses if the file changed. HTML
+pages, images and CSV files open in the right sidebar (`Viewer.svelte`), which
+asks `ViewFile` every 2 s whether the file changed. A page is a sandboxed `srcdoc` frame
+(`src/lib/preview.ts`): Go puts what it loads from its own folder into it as data URLs, and
+its policy blocks the web until you press Load them.
 
 One copy runs per exe path (Wails' `SingleInstance`, keyed on a hash of the path), so
 `atc-dev` and the installed `atc.exe` run side by side. A second launch hands its arguments
@@ -64,6 +66,10 @@ failed spawn. The other events are `index://updated`, `settings://updated` and
 | `runtime.go` | What runs the sidecar: Bun on PATH, ATC's own pinned Bun (downloaded and checked), or Node |
 | `sidecar/` | Bun: `claude.ts` (Agent SDK), `codex.ts` (app-server), `protocol.ts` (the events) |
 | `limits.go` | Claude's plan-limit HTTP request and Codex's app-server limits |
+| `overview.go` | The right sidebar's CPU, memory and disk, and the branch's pull request through `gh` |
+| `storage.go` | Settings > Storage: folder sizes, and which paths may be deleted. `storageKind` lists those; a path it does not know is never offered, and links are not followed |
+| `diff.go` | The Changes tab's patch: `git diff` plus the files git does not track yet |
+| `viewer.go` | Files for the viewer: images as data URLs, pages with their own folder's styles, scripts and images put in |
 | `sessions.go` | Session preview, transcript search and Rename with Haiku or Luna |
 | `accounts.go` | Claude accounts: DPAPI storage and the env each launch gets |
 | `updates.go` | The release check and Install: download, run the installer, quit |
@@ -130,7 +136,11 @@ of an approval, whose command can hold secrets.
 A resumed tab is often only read, so it starts dormant: its history comes from disk
 (`getSessionMessages`, or Codex's `thread/read` on a shared app-server) and no CLI runs.
 The CLI starts with the first message, or `wake`, which the composer sends when you type.
-A Claude CLI holds about 370 MB and a Codex app-server about 40 MB.
+A Claude CLI holds about 370 MB and a Codex app-server about 40 MB, so `tick` in
+`agent.svelte.ts` sends a chat idle for `agent.idleStopMinutes` back to dormant (`sleep`),
+unless it has background tasks, a queued message, a scheduled wakeup, or a process that listens
+on a port (`ServesPort`). The next CLI resumes the session with the same permission mode and
+the session's "Allow for session" rules.
 
 Claude runs with setting sources user, project and local and the `claude_code` system
 prompt preset, so it reads the same settings, CLAUDE.md, hooks, skills and MCP servers as
@@ -141,8 +151,34 @@ session's history comes from `getSessionMessages`, which follows the `parentUuid
 Codex history comes from `thread/resume`, approvals are server requests, and `$name` in a
 message adds that skill as a `skill` input.
 
+ATC's own tools are listed once, in `sidecar/tools.ts`. Claude gets them as an in-process MCP
+server, Codex as `dynamicTools` on `thread/start`; a Codex thread keeps them when it resumes.
+A call the page must answer goes out as `call`, `src/agent/tools.ts` runs it, and `callResult`
+brings the answer back. `show_html` needs no answer: the call's own item carries the page, whole,
+and `HtmlCard.svelte` draws it in the viewer's sandbox. Chats started without tools and
+terminal tabs have none of this.
+
+`atc_start` and `atc_send` ask with ATC's own card (`askUser` in `agent.svelte.ts`), in every mode,
+once per chat for starting and once per tab for messages. `childMode` in `delegate.ts` picks a mode
+no looser than the parent's, and the prompt waits until the child reports it. A child has
+`Tab.startedBy` and cannot start agents. Its key is null after a restart: the title stays, and
+nothing stops the child any more.
+
+`request_secret` hands the agent a path, never the value (`secrets.go`). The page sends the value to
+Go once and cannot read it back. Files are in `secrets/` in the config folder, whose access list
+names only this Windows user. Codex's sandbox runs as another account and cannot read them, so the
+tool tells Codex to run that command outside it. Kept secrets are in `secrets.dat`, sealed like
+`accounts.dat`.
+
+`run_as_admin` (`admin.go`) starts Windows PowerShell with the verb `runas`, which brings up UAC. The
+command travels on the command line and its output comes back through a named pipe, because another
+program of the same user could swap a script or output file before the elevated process opens it.
+ATC cannot end an elevated process. `go test` runs the same path with the verb `open`; UAC itself
+needs a person.
+
 On the page, `src/agent/agent.svelte.ts` keeps one session per tab and `apply.ts` turns
-events into state. The manager's agent tabs (`openAgentTab`) have `term: null`; App
+events into state. Both CLIs hand the model an agent's message as the user's; `sender.ts` knows them
+by their wrapping and `apply.ts` makes them items of kind `message`. The manager's agent tabs (`openAgentTab`) have `term: null`; App
 portals an `AgentView` into each one's pane, so split, mosaic and zoom apply as they do to
 terminals. The manager hears only state changes (`setAgentState`) and hands queued and
 broadcast messages to the store (`setAgentHooks`). `switchView` (Ctrl+`) closes an
@@ -301,11 +337,16 @@ tab entered its mark. A queued message waits through `blocked`, so it never answ
 prompt.
 
 The Open view sorts with `triageOrder`. Asking (blocked) comes first, then Waiting on
-you (attention, interrupted and idle), whichever started waiting most recently first. Working,
+you (attention, interrupted and idle), whichever started waiting most recently first. Waiting on
+agents (`agents`: its own turn is over and its subagents still run), working,
 open and exited follow, each longest in its state first, and tabs marked done sit
 between shells and exited. Snoozed and archived threads (`shelf`) come last in sections that fold.
 Both are kept by session in settings, `projects.snoozed` and `projects.archived`; `App.svelte`
 ends snoozes that are up every 10 s, and brings a thread back when its agent works again.
+
+`BuildProjects` lists a session under its folder, or under the repo when the folder is in a git
+worktree (`internal/core/worktree.go`). It reads the worktree's `.git` file, and keeps each link in
+`worktrees.json` in the config folder for when the worktree is gone.
 
 The UI zooms with CSS `zoom` on the page. Wails v2 could not change WebView2's zoom after
 startup; v3 can, but the terminal measurements below assume CSS zoom. The terminal area undoes that zoom and scales its font, or xterm measures
@@ -380,6 +421,14 @@ Things that cost time once. Add to this list.
   waiting and notifies once. `resolved` puts it back to working.
 - A turn that ends with subagents still in the background leaves the tab working (`busy` in
   `src/agent/apply.ts`): the CLI starts another turn with their results.
+- The right sidebar (`src/side/`) reads subagents from their transcripts, so a resumed chat
+  has them without a CLI. While it is open and the chat works it asks every 2 s (`agents`,
+  `agentChat`). Claude keeps `<session>/subagents/agent-<id>.jsonl` with a `.meta.json` that
+  names the call that started it; that call sits in the parent's transcript, which gives the
+  nesting (`sidecar/subagents.ts`). Codex lists a thread's descendants (`thread/list` with
+  `ancestorThreadId`). It encrypts the task it gives a subagent, and writes a step only when
+  the step ends, so `doing` holds the running ones.
+- A Claude subagent gives its report through a `SubagentHandback` call, not as text.
 - An SDK session never shows the TUI's "trust this folder?" prompt. Resuming one writes a
   few hundred bytes of metadata to its transcript, as the TUI does.
 - Two app-servers cannot hold one Codex thread: the second gets "already has an active
@@ -434,6 +483,9 @@ Things that cost time once. Add to this list.
   folder. Delete the junction first.
 - A test that waits for a string and then counts it sees one, because the echoed command
   arrives first. Make the shell build the marker, as in `'E2E_' + 'ROUNDTRIP'`.
+- In the desktop build a plain GET to `/wails/runtime` calls a bound method, and Wails checks
+  no origin. A frame's own policy does not stop its scripts from navigating it there, so
+  `index.html` has `frame-src 'none'`. Keep it, and show pages only through `srcdoc`.
 - Git cannot store an empty directory; fixtures that need one carry a `.gitkeep`.
 
 ## Development

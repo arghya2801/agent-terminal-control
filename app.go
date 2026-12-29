@@ -54,6 +54,7 @@ type App struct {
 	agents       sidecar
 	searches     atomic.Uint64 // the latest transcript search; older ones stop scanning
 	open         string        // the folder from --open, until the page takes it
+	secretFiles  []string      // handed to agents by this run; deleted on quit
 }
 
 // TakeOpen returns the folder ATC was started with `--open`, once (#278).
@@ -121,6 +122,7 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx, a.cancel = context.WithCancel(ctx)
 	a.load()
 	_ = os.MkdirAll(a.config, 0700)
+	go a.sweepSecrets()
 	go core.RefreshPrices(a.config)
 	if on, _ := core.Obj(a.getSettings()["prices"])["litellm"].(bool); on {
 		go core.RefreshLitellm(a.config)
@@ -133,6 +135,7 @@ func (a *App) startup(ctx context.Context) {
 }
 func (a *App) shutdown() {
 	a.cancel()
+	a.dropSecrets()
 	if a.watcher != nil {
 		a.watcher.Close()
 	}
@@ -472,10 +475,30 @@ func (a *App) ModelInputPrices(models []string) core.Object {
 
 func (a *App) Version() string { return appVersion }
 
+// AtcInfo is what an agent running in ATC reads about it through its atc_info tool (#348).
+func (a *App) AtcInfo() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "ATC (Agent Terminal Control) %s, a Windows app for Claude Code and Codex sessions.\nSource and issues: https://github.com/arghya2801/agent-terminal-control\n", appVersion)
+	fmt.Fprintf(&b, "Settings: %s\n", filepath.Join(a.config, "settings.json"))
+	for _, log := range []struct{ name, what string }{{"atc.log", "the app"}, {"sidecar.log", "the process that runs the chats"}} {
+		path := filepath.Join(a.config, log.name)
+		raw, e := os.ReadFile(path)
+		if e != nil {
+			continue
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		fmt.Fprintf(&b, "\nLog of %s: %s\nIts last lines:\n", log.what, path)
+		for _, l := range lines[max(0, len(lines)-15):] {
+			fmt.Fprintf(&b, "  %.300s\n", strings.TrimSpace(l))
+		}
+	}
+	return b.String()
+}
+
 // FirstRun reports whether ATC started without a settings.json, as on a new install.
 func (a *App) FirstRun() bool { return a.firstRun }
 
-func (a *App) NewerRelease() any { return newerRelease(appVersion) }
+func (a *App) NewerRelease() (any, error) { return newerRelease(appVersion) }
 
 func (a *App) Shells() []string { return pty.Shells() }
 
@@ -730,8 +753,12 @@ type ConfigFile struct {
 	Label  string `json:"label"`
 	Path   string `json:"path"`
 	Exists bool   `json:"exists"`
-	Global bool   `json:"global"`
+	// Global: offered even when missing, with Create.
+	Global  bool `json:"global"`
+	Project bool `json:"project"`
 }
+
+var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 
 func (a *App) ConfigFiles(project string) []ConfigFile {
 	claude := os.Getenv("CLAUDE_CONFIG_DIR")
@@ -740,10 +767,17 @@ func (a *App) ConfigFiles(project string) []ConfigFile {
 	}
 	_, codex := core.Roots(a.getSettings())
 	var out []ConfigFile
+	inProject := false
 	add := func(label, path string, global bool) {
 		_, e := os.Stat(path)
 		if global || e == nil {
-			out = append(out, ConfigFile{label, path, e == nil, global})
+			out = append(out, ConfigFile{label, path, e == nil, global, inProject})
+		}
+	}
+	each := func(label, dir string) {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
+		for _, f := range files {
+			add(label+strings.TrimSuffix(filepath.Base(f), ".md"), f, false)
 		}
 	}
 	add("Claude settings", filepath.Join(claude, "settings.json"), true)
@@ -752,15 +786,22 @@ func (a *App) ConfigFiles(project string) []ConfigFile {
 	add("Codex instructions", filepath.Join(codex, "AGENTS.md"), true)
 	add("ATC styles", filepath.Join(a.config, "user.css"), true)
 	if filepath.IsAbs(project) {
+		inProject = true
+		add("Project instructions", filepath.Join(project, "CLAUDE.md"), true)
+		add("Instructions, only yours", filepath.Join(project, "CLAUDE.local.md"), true)
+		add("Codex instructions", filepath.Join(project, "AGENTS.md"), true)
+		each("Rule: ", filepath.Join(project, ".claude", "rules"))
+		// Claude names the folder after the project's path, with everything else a dash.
+		each("Memory: ", filepath.Join(claude, "projects", notAlnum.ReplaceAllString(filepath.Clean(project), "-"), "memory"))
 		add("Project settings", filepath.Join(project, ".claude", "settings.json"), false)
 		add("Project local settings", filepath.Join(project, ".claude", "settings.local.json"), false)
-		add("Project instructions", filepath.Join(project, "CLAUDE.md"), false)
 	}
 	return out
 }
 
-func (a *App) CreateConfigFile(path string) error {
-	for _, c := range a.ConfigFiles("") {
+// CreateConfigFile makes one of the files ConfigFiles lists for project.
+func (a *App) CreateConfigFile(project, path string) error {
+	for _, c := range a.ConfigFiles(project) {
 		if c.Path == path {
 			if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
 				return e
@@ -879,6 +920,11 @@ func (a *App) GitChanges(dir string) (any, error) {
 		n, _ := strconv.ParseInt(m[1], 10, 64)
 		out[map[string]string{"file": "files", "insertion": "insertions", "deletion": "deletions"}[m[2]]] = n
 	}
+	branch, e := git("branch", "--show-current")
+	if branch = strings.TrimSpace(branch); e == nil && branch == "" {
+		branch, _ = git("rev-parse", "--short", "HEAD")
+	}
+	out["branch"] = strings.TrimSpace(branch)
 	return out, nil
 }
 
@@ -910,15 +956,14 @@ func (a *App) LimitsHistory() ([]core.Object, error) { return a.history.read(a.c
 
 func (a *App) CodexUsageStop() { a.limits.stop() }
 
-// newerRelease is the latest GitHub release when it is newer than the running build, else
-// nil. Offline or rate-limited simply means no notice.
-func newerRelease(current string) any {
+// newerRelease is the latest GitHub release when it is newer than the running build, else nil.
+func newerRelease(current string) (any, error) {
 	r, e := latestRelease()
 	if e != nil || !newer(strings.TrimPrefix(r.Tag, "v"), current) || !validURL(r.URL) {
-		return nil
+		return nil, e
 	}
 	exe, _ := os.Executable()
-	return core.Object{"version": strings.TrimPrefix(r.Tag, "v"), "current": current, "url": r.URL, "installable": installKind(exe) != ""}
+	return core.Object{"version": strings.TrimPrefix(r.Tag, "v"), "current": current, "url": r.URL, "installable": installKind(exe) != ""}, nil
 }
 
 // newer compares dotted versions number by number; a missing part counts as 0. A
