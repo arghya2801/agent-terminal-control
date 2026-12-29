@@ -6,6 +6,8 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+## [0.8.5-beta] - 2026-12-29
+
 ### Added
 - Ctrl+S in the message box puts a draft aside with its images; Ctrl+S in an empty box brings it back. (#420)
 - Select text in a reply or a plan and press Cite to quote it. Quotes show as blocks above the message box and in the sent message. (#413)
