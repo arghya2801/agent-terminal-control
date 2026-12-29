@@ -37,7 +37,10 @@ func TestSecrets(t *testing.T) {
 		t.Fatal(e)
 	}
 	user, _ := windows.GetCurrentProcessToken().GetTokenUser()
-	if s := sd.String(); strings.Count(s, "(") != 1 || !strings.Contains(s, user.User.Sid.String()) {
+	// SDDL writes some accounts as an alias, such as LA.
+	want, _ := windows.SecurityDescriptorFromString("D:(A;;FA;;;" + user.User.Sid.String() + ")")
+	_, who, _ := strings.Cut(want.String(), ";;;")
+	if s := sd.String(); strings.Count(s, "(") != 1 || !strings.HasSuffix(s, ";"+who) {
 		t.Fatalf("access: %s", s)
 	}
 
