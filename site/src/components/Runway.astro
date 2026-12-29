@@ -1,0 +1,83 @@
+---
+// An airfield at night, projected onto a flat SVG. x is across the runway, z is distance.
+const W = 2800, H = 920, HORIZON = 36, K = 850;
+const at = (x: number, z: number) => [W / 2 + x / z, HORIZON + K / z] as const;
+const quad = (x1: number, x2: number, z1: number, z2: number) =>
+  [at(x1, z1), at(x2, z1), at(x2, z2), at(x1, z2)].map((p) => p.map((n) => n.toFixed(1)).join()).join(' ');
+
+const rows = [
+  { x: 960, tone: 'edge' },
+  { x: 1750, tone: 'taxi' },
+  { x: 2900, tone: 'taxi' },
+  { x: 4700, tone: 'taxi' },
+  { x: 8200, tone: 'taxi' },
+];
+const lights = rows.flatMap(({ x, tone }) =>
+  Array.from({ length: 44 }, (_, i) => 1 + i * 0.3 + i * i * 0.034).flatMap((z, i) =>
+    [-x, x].map((side) => {
+      const [cx, cy] = at(side, z);
+      // The far end of a runway's edge lights is amber, as on a real one.
+      return { cx, cy, r: Math.max(1.5, 6.5 / z ** 0.6), tone: tone === 'edge' && i > 26 ? 'caution' : tone, delay: i * 32 };
+    }),
+  ),
+).filter((l) => l.cx > -20 && l.cx < W + 20);
+
+// The logo's three bars, at its own proportions.
+const bars = [-640, -147, 346].map((x) => quad(x, x + 294, 0.985, 1.13));
+---
+
+<svg class="runway" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="tarmac" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="var(--bg)" />
+      <stop offset="0.12" stop-color="var(--bg-chrome)" />
+      <stop offset="0.8" stop-color="var(--bg-chrome)" />
+      <stop offset="0.96" stop-color="var(--bg)" />
+    </linearGradient>
+  </defs>
+  <polygon points={quad(-900, 900, 0.9, 60)} fill="url(#tarmac)" />
+  {bars.map((points) => <polygon class="bar" points={points} />)}
+  {lights.map((l) => (
+    <g class={`light ${l.tone}`} style={`animation-delay:${l.delay}ms`}>
+      <circle cx={l.cx.toFixed(1)} cy={l.cy.toFixed(1)} r={(l.r * 3.2).toFixed(1)} opacity="0.16" />
+      <circle cx={l.cx.toFixed(1)} cy={l.cy.toFixed(1)} r={l.r.toFixed(1)} />
+    </g>
+  ))}
+</svg>
+
+<script>
+  // Allowing a command in the demo clears it for takeoff: the lights run again.
+  const runway = document.querySelector('.runway')!;
+  addEventListener('atc:cleared', () => {
+    runway.classList.add('dark');
+    runway.getBoundingClientRect();
+    runway.classList.remove('dark');
+  });
+</script>
+
+<style>
+  .runway {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  @media (max-width: 760px) {
+    .runway { inset: auto auto 0 -37.5%; width: 175%; height: auto; }
+  }
+  .bar { fill: var(--fg-bright); }
+  .edge { fill: var(--fg-bright); }
+  .caution { fill: var(--warn); }
+  .taxi { fill: var(--accent); }
+  /* Approach lights flash in sequence toward the runway. Here they do it once, then stay on. */
+  .light { animation: strike 700ms ease-out backwards; }
+  .dark .light { animation: none; }
+  @keyframes strike {
+    0% { opacity: 0; }
+    15% { opacity: 1; }
+    45% { opacity: 0.25; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .light { animation: none; }
+  }
+</style>

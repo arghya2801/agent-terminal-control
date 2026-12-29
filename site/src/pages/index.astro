@@ -1,0 +1,172 @@
+---
+import logo from '../../../assets/atc-logo.svg?url';
+import Icon from '../../../src/lib/Icon.svelte';
+import StatusDot from '../../../src/lib/StatusDot.svelte';
+import Demo from '../components/Demo.svelte';
+import Runway from '../components/Runway.astro';
+import Page from '../layouts/Page.astro';
+import { appThemes, repo, siteTheme } from '../themes';
+
+const title = 'ATC: traffic control for coding agents';
+const description = 'A Windows app that keeps your Claude Code and Codex sessions in one sidebar, with the ones waiting on you at the top.';
+
+// Without the API the buttons go to the releases page, which always has the latest files.
+const token = process.env.GITHUB_TOKEN;
+const release: { tag_name: string; assets: { name: string; size: number; browser_download_url: string }[] } | null = await fetch(
+  'https://api.github.com/repos/arghya2801/agent-terminal-control/releases/latest',
+  { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+if (!release) console.warn('Could not read the latest release: download links go to the releases page.');
+const file = (suffix: string) => {
+  const a = release?.assets.find((x) => x.name.endsWith(suffix));
+  return { href: a?.browser_download_url ?? `${repo}/releases/latest`, size: a ? `${(a.size / 1e6).toFixed(1)} MB` : '' };
+};
+const downloads = [
+  { name: 'MSI installer', ...file('.msi'), text: 'Recommended. Installs for every user on the PC and needs admin rights.' },
+  { name: 'Setup exe', ...file('-setup.exe'), text: 'Installs for you only, with no admin prompt.' },
+  { name: 'Portable exe', ...file('atc.exe'), text: 'One file with no installer. Put it anywhere and run it.' },
+];
+
+const states = [
+  { mark: 'blocked', name: 'Asking', text: 'It has a question or needs permission, so it goes first.' },
+  { mark: 'attention', name: 'Waiting on you', text: 'It finished its turn. The one that stopped last is on top.' },
+  { mark: 'working', name: 'Working', text: 'Leave it alone, or queue the next message for when it stops.' },
+  { mark: 'open', name: 'Shells', text: 'PowerShell tabs, in a real Windows terminal.' },
+] as const;
+
+const tree = [
+  { project: 'storefront', sessions: [['claude', 'Fix flaky checkout', 'now'], ['codex', 'Compress product images', '2h'], ['claude', 'Add gift cards', '3d']] },
+  { project: 'api-gateway', sessions: [['codex', 'Add rate limits to the API', '3m'], ['claude', 'Why is /search slow?', '1d']] },
+  { project: 'dashboard', sessions: [['claude', 'Move settings to Svelte 5', 'now']] },
+] as const;
+
+const keys = [
+  [['Ctrl', 'Shift', 'J'], 'Go to the agent that has waited longest'],
+  [['Ctrl', '`'], "Switch a session between chat and the CLI's own terminal screen"],
+  [['Ctrl', 'Shift', 'G'], 'See every tab at once'],
+  [['Ctrl', 'Shift', '\\'], 'Put two tabs side by side'],
+  [['Ctrl', 'Shift', 'P'], 'Search actions, tabs, projects and sessions'],
+  [['Ctrl', 'Shift', 'U'], 'See your plan limits, and what the work would have cost at API prices'],
+] as const;
+---
+
+<Page {title} {description}>
+  <div class="plane" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="hero wrap">
+    <h1>Traffic control for coding agents</h1>
+    <p>ATC is a Windows app that keeps your Claude Code and Codex sessions in one sidebar, with the ones waiting on you at the top.</p>
+    <div class="cta">
+      <a class="button" href={downloads[0].href}>Download for Windows</a>
+      <a href="#download">Other downloads</a>
+    </div>
+  </div>
+
+  <div class="field">
+    <Runway />
+    <div class="wrap wide"><Demo client:load {logo} /></div>
+  </div>
+
+  <section class="wrap split">
+    <div>
+      <h2>The list sorts itself</h2>
+      <p>With six agents running, the hard part is noticing which one stopped. ATC groups every open tab by what it needs from you. Answer the one at the top and it moves down.</p>
+      <p>Try it in the window above. Allow Claude's command, or type a task into the sidebar.</p>
+    </div>
+    <dl class="states">
+      {states.map((s) => (
+        <div>
+          <dt><StatusDot mark={s.mark} title="" />{s.name}</dt>
+          <dd>{s.text}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+
+  <section class="wrap split flip">
+    <div>
+      <h2>Click a session to resume it</h2>
+      <p>To resume in the CLI, you first have to remember which folder the session ran in. ATC reads the history Claude Code and Codex already keep on your PC and lists every session under its project.</p>
+      <p>Forgot what you called it? Type three letters and ATC searches the transcripts too.</p>
+    </div>
+    <ul class="tree">
+      {tree.map((p) => (
+        <li>
+          <span class="project"><Icon name="folder" size={18} />{p.project}</span>
+          <ul>
+            {p.sessions.map(([provider, name, age]) => <li><Icon name={provider} size={16} /><span>{name}</span><time>{age}</time></li>)}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="wrap" id="themes">
+    <h2>{appThemes.length} themes, and this page wears them</h2>
+    <p>These are the files the app ships with. Pick one to see it here, or paste in a Windows Terminal theme of your own once you've installed ATC.</p>
+    <div class="themes" role="group" aria-label="Themes">
+      {appThemes.map((t, i) => (
+        <button type="button" data-theme={t.name} aria-pressed="false" aria-label={t.name} title={t.name} style={`background:${t.background};--i:${i % 16}`}>
+          {[t.brightBlue, t.brightMagenta, t.brightGreen].map((c) => <i style={`background:${c}`} />)}
+        </button>
+      ))}
+    </div>
+    <p class="picked"><span id="theme-name" aria-live="polite">{siteTheme.name}, made for this page</span><button type="button" id="theme-reset" hidden>Put it back</button></p>
+  </section>
+
+  <section class="wrap">
+    <h2>Fly it from the keyboard</h2>
+    <dl class="keys">
+      {keys.map(([chord, text]) => (
+        <div>
+          <dt>{chord.map((k) => <kbd>{k}</kbd>)}</dt>
+          <dd>{text}</dd>
+        </div>
+      ))}
+    </dl>
+    <p>You can change any of these in Settings. Ctrl+C, Ctrl+R, Tab and the rest go straight to the shell.</p>
+  </section>
+
+  <section class="wrap" id="download">
+    <h2>Download ATC{release && ` ${release.tag_name.replace(/^v/, '')}`}</h2>
+    <ul class="downloads">
+      {downloads.map((d) => (
+        <li>
+          <a href={d.href}>{d.name}</a>
+          <span>{d.text}</span>
+          <span class="size">{d.size}</span>
+        </li>
+      ))}
+    </ul>
+    <p>You need Windows 10 1809 or later, and Claude Code or the Codex CLI. Either one is enough.</p>
+    <p>The files aren't code-signed, so Windows shows "Windows protected your PC" the first time. Click More info, then Run anyway. If you'd rather build it yourself, <a href={`${repo}#from-source`}>the source is on GitHub</a>.</p>
+  </section>
+
+  <script>
+    import { applyPalette } from '../../../src/lib/theme';
+    import { appThemes, siteTheme } from '../themes';
+
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[data-theme]');
+    const label = document.getElementById('theme-name')!;
+    const reset = document.getElementById('theme-reset') as HTMLButtonElement;
+
+    // The new theme spreads out from the button that was clicked.
+    function wear(name: string | null, from: HTMLElement) {
+      const box = from.getBoundingClientRect();
+      document.documentElement.style.setProperty('--x', `${box.x + box.width / 2}px`);
+      document.documentElement.style.setProperty('--y', `${box.y + box.height / 2}px`);
+      if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) apply(name);
+      else document.startViewTransition(() => apply(name)).ready.catch(() => {});
+    }
+    function apply(name: string | null) {
+      applyPalette(appThemes.find((t) => t.name === name) ?? siteTheme, document.documentElement);
+      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.theme === name));
+      label.textContent = name ?? `${siteTheme.name}, made for this page`;
+      reset.hidden = !name;
+    }
+    for (const b of buttons) b.addEventListener('click', () => wear(b.dataset.theme!, b));
+    reset.addEventListener('click', () => {
+      wear(null, reset);
+      buttons[0].focus();
+    });
+  </script>
+</Page>
