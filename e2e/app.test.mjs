@@ -37,7 +37,8 @@ async function chord(key) {
   await browser.action('key').down(Key.Ctrl).down(Key.Shift).down(key).up(key).up(Key.Shift).up(Key.Ctrl).perform();
 }
 
-const byText = (tag, text) => browser.$(`${tag}*=${text}`);
+/** In the Sessions view: an open session has a row in the Open view too. */
+const byText = (tag, text) => browser.$('[aria-label="Projects and sessions"]').$(`${tag}*=${text}`);
 /** Every open tab has a row in the Open view, shown or not. */
 const tabCount = async () => (await browser.$$('.open-list .row')).length;
 const shownTitle = async () => (await browser.$('.bar .shown b')).getText();
@@ -75,11 +76,12 @@ describe('ATC', () => {
 
 const configFile = (name) => join(process.env.E2E_CONFIG, name);
 const readSettings = () => JSON.parse(readFileSync(configFile('settings.json'), 'utf8'));
-const readNotes = () => { try { return readFileSync(configFile('notes.md'), 'utf8'); } catch { return ''; } };
-async function settingsPage() { await (await browser.$('button[aria-label="More"]')).click(); await (await browser.$('button.item*=Settings')).click(); await (await browser.$('h1=Settings')).waitForDisplayed(); }
+async function moreMenu(item) { await (await browser.$('button[aria-label="More"]')).click(); await (await browser.$(`button.item*=${item}`)).click(); }
+async function settingsPage() { await moreMenu('Settings'); await (await browser.$('h1=Settings')).waitForDisplayed(); }
+async function settingsSection(label) { await (await browser.$('.page nav').$(`button=${label}`)).click(); }
 async function shellCommand(command) { await browser.pause(900); await browser.keys(command); await browser.keys(Key.Enter); }
 async function findOutput(text) {
-  await chord('f'); const input = await browser.$('input[aria-label="Find in terminal"]'); await input.waitForDisplayed(); await input.setValue(text);
+  await chord('f'); const input = await browser.$('input[aria-label="Find"]'); await input.waitForDisplayed(); await input.setValue(text);
   await browser.waitUntil(async () => /\d/.test(await (await browser.$('.find .count')).getText()), { timeout: 15000, timeoutMsg: `Terminal did not produce ${text}` });
   await (await browser.$('button[aria-label="Close find"]')).click();
 }
@@ -89,16 +91,6 @@ function sampleRuntime(label) {
 }
 
 describe('desktop behaviour', () => {
-  it('edits Markdown notes, ticks a box and persists both', async () => {
-    await (await browser.$('button[role="tab"]*=Open')).click();
-    await (await browser.$('.notes .md')).click();
-    await (await browser.$('.notes textarea')).setValue('- [ ] **Keep this note**');
-    await browser.keys(Key.Escape);
-    await (await browser.$('.notes strong=Keep this note')).waitForDisplayed();
-    await browser.waitUntil(() => readNotes().includes('- [ ] **Keep this note**'));
-    await (await browser.$('.notes input[data-box="0"]')).click();
-    await browser.waitUntil(() => readNotes().includes('- [x] **Keep this note**'));
-  });
   it('filters sessions by label and resets the filter', async () => {
     await (await browser.$('button[role="tab"]*=Sessions')).click();
     await (await browser.$('button[aria-label="Filter"]')).click();
@@ -154,31 +146,29 @@ describe('desktop behaviour', () => {
   });
   it('changes theme, font and grouping and saves them', async () => {
     await settingsPage();
+    await settingsSection('Appearance');
     await (await browser.$('#th')).selectByVisibleText('Nord');
+    await settingsSection('Terminal');
     await (await browser.$('#fs')).setValue('15');
+    await settingsSection('Sidebar');
     await (await browser.$('#gb')).click();
     await browser.waitUntil(() => readSettings().terminal.fontSize === 15 && readSettings().ui.theme === 'Nord' && readSettings().ui.groupByBranch === true);
     await browser.saveScreenshot(`benchmarks/${process.env.E2E_HOST}-settings.png`);
     await browser.keys(Key.Escape);
-    await (await browser.$('.branch-head')).waitForDisplayed();
+    await browser.waitUntil(async () => (await browser.$$('.branch-head')).length > 0);
   });
   it('applies external settings edits live and ignores malformed edits', async () => {
     const settings = readSettings(); settings.terminal.fontSize = 17; settings.ui.theme = 'ATC Dark';
     writeFileSync(configFile('settings.json'), JSON.stringify(settings));
     await browser.waitUntil(async () => await browser.execute(() => document.documentElement.style.getPropertyValue('--bg')) === '#0b0d10');
     await settingsPage();
+    await settingsSection('Terminal');
     await browser.waitUntil(async () => (await (await browser.$('#fs')).getValue()) === '17');
     await browser.keys(Key.Escape);
     writeFileSync(configFile('settings.json'), '{ broken');
     await browser.pause(650);
     assert.equal(readFileSync(configFile('settings.json'), 'utf8'), '{ broken');
     writeFileSync(configFile('settings.json'), JSON.stringify(settings));
-  });
-  it('applies an external notes edit live', async () => {
-    writeFileSync(configFile('notes.md'), `${readNotes()}\n- [ ] Written outside ATC\n`);
-    await (await browser.$('button[role="tab"]*=Open')).click();
-    await (await browser.$('.notes li*=Written outside ATC')).waitForDisplayed();
-    await (await browser.$('button[role="tab"]*=Sessions')).click();
   });
   it('discovers and renames a transcript added while running', async () => {
     const path = configFile('claude/projects/D--Coding-game-tracker-app/e2e-live.jsonl');
@@ -190,16 +180,24 @@ describe('desktop behaviour', () => {
   });
   it('zooms the whole app and resets it', async () => {
     await browser.keys([Key.Ctrl, '=']);
-    await (await browser.$('button[aria-label="Reset zoom"]')).waitForDisplayed();
-    await (await browser.$('button[aria-label="Reset zoom"]')).click();
+    await (await browser.$('button.zoom')).waitForDisplayed();
+    await (await browser.$('button.zoom')).click();
     await browser.waitUntil(() => readSettings().ui.zoom === 1);
     const bounds = await browser.execute(() => ({ width: document.documentElement.scrollWidth, inner: window.innerWidth }));
     assert.ok(bounds.width <= bounds.inner + 1, JSON.stringify(bounds));
   });
   it('opens shortcut help and closes it with Escape', async () => {
-    await (await browser.$('button[aria-label="Keyboard shortcuts"]')).click();
+    await moreMenu('Keyboard shortcuts');
     await (await browser.$('h1=Keyboard shortcuts')).waitForDisplayed();
     await browser.keys(Key.Escape);
+  });
+  it('opens the session clicked while the empty filter is showing', async () => {
+    assert.doesNotMatch(await shownTitle(), /scoreboard/i);
+    await (await browser.$('button[aria-label="Filter"]')).click();
+    await (await browser.$('#sidebar-search')).waitForDisplayed();
+    await (await byText('button', 'fix the scoreboard')).click();
+    await browser.waitUntil(async () => /scoreboard/i.test(await shownTitle()));
+    await (await browser.$('#sidebar-search')).waitForExist({ reverse: true });
   });
   it('asks before closing a shell with a running child and supports cancel', async () => {
     await chord('t'); await shellCommand('ping.exe -n 60 127.0.0.1');
@@ -239,7 +237,7 @@ describe('desktop behaviour', () => {
   it('opens each provider from the agent chooser and supports cancellation', async () => {
     const count = (await tabCount());
     await chord('a'); await (await browser.$('dialog')).waitForDisplayed();
-    await (await browser.$('dialog').$('button=Cancel')).click();
+    await (await browser.$('dialog').$('button[aria-label="Cancel"]')).click();
     assert.equal((await tabCount()), count);
     for (const provider of ['Claude', 'Codex']) {
       await chord('a'); await (await browser.$('dialog').$('button*=' + provider)).click();
@@ -283,6 +281,8 @@ describe('desktop behaviour', () => {
   });
   it('exports usage through the native Save dialog and handles Cancel', async () => {
     await chord('u'); await (await browser.$('h1=Usage')).waitForDisplayed();
+    // The fixture usage is older than the default 30 days.
+    await (await browser.$('button=All time')).click();
     const button = await browser.$('button=Export CSV'); await button.waitForEnabled();
     const file = configFile('usage-export.csv');
     for (const cancel of [true, false]) {
@@ -297,24 +297,24 @@ describe('desktop behaviour', () => {
     await browser.waitUntil(() => { try { return readFileSync(file,'utf8').includes('codex'); } catch { return false; } }, { timeoutMsg: 'Export did not produce provider CSV data' });
     await browser.keys(Key.Escape);
   });
-  it('persists tabs, custom names, notes and settings across a page reload', async () => {
+  it('persists tabs, custom names and settings across a page reload', async () => {
     const settings = readSettings(); settings.ui.restoreTabs = true;
     writeFileSync(configFile('settings.json'), JSON.stringify(settings));
     await browser.pause(700);
     const count = (await tabCount());
     await browser.refresh();
     await browser.waitUntil(async () => (await tabCount()) === count, { timeout: 15000 });
+    await (await browser.$('button[role="tab"]*=Sessions')).click();
     await (await byText('button', 'Portfolio renamed')).waitForDisplayed();
     await (await browser.$('button[role="tab"]*=Open')).click();
-    await (await browser.$('.notes strong=Keep this note')).waitForDisplayed();
     await (await browser.$('.open-list').$('button*=Behaviour shell')).click();
-    await (await browser.$('button[role="tab"]*=Sessions')).click();
     await shellCommand("Write-Output ('RESTORED_' + 'SHELL')"); await findOutput('RESTORED_SHELL');
+    await (await browser.$('button[role="tab"]*=Sessions')).click();
   });
   it('records runtime memory after the interaction workload', async () => {
     sampleRuntime('after-workload');
     const samples = JSON.parse(readFileSync(`benchmarks/${process.env.E2E_HOST}-after-workload.json`, 'utf8')).samples;
-    const tabs = (await tabCount());
+    const tabs = (await browser.$$('.open-list .row:not(.exited)')).length;
     for (const sample of samples) assert.equal(sample.processes.filter(p => /^(pwsh|powershell)$/.test(p.name)).length, tabs, 'Reload left orphan shells');
     await browser.saveScreenshot(`benchmarks/${process.env.E2E_HOST}-after-workload.png`);
   });
@@ -330,4 +330,6 @@ afterEach(async (test) => {
  }
  const close = await browser.$('button[aria-label="Close find"]');
  if (await close.isExisting()) await close.click();
+ // One window serves every test: a dialog a failed test left open would block the rest.
+ for (let n = 0; n < 4 && await (await browser.$('.backdrop, dialog[open], .menu[role="menu"]')).isExisting(); n++) await browser.keys(Key.Escape);
 });

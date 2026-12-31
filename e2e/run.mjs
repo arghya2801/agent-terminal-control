@@ -1,7 +1,8 @@
 // Drive the desktop app through the WebView2 WebDriver protocol.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { preparePlayground, root } from '../scripts/playground.mjs';
 
 const app = process.env.E2E_APP || join(root, 'build/e2e/atc.exe');
@@ -36,11 +37,11 @@ async function edgeDriver() {
   execFileSync('powershell', ['-NoProfile', '-Command', `Expand-Archive -Force -LiteralPath ${quote(zip)} -DestinationPath ${quote(dir)}`], { windowsHide: true });
   return exe;
 }
-mkdirSync(join(root, 'playground'), { recursive: true });
 // Screenshots and runtime memory samples land here; generated, ignored by Git.
 mkdirSync(join(root, 'benchmarks'), { recursive: true });
-const config = mkdtempSync(join(root, 'playground', 'e2e-'));
-const env = preparePlayground(config, { claude: { command: 'Write-Output' }, codex: { command: 'Write-Output' }, ui: { restoreTabs: false, notifications: false } });
+// Outside the repo: in a git worktree, ATC would list the fixture projects under the main checkout.
+const config = realpathSync.native(mkdtempSync(join(tmpdir(), 'atc-e2e-')));
+const env = preparePlayground(config, { claude: { command: 'Write-Output' }, codex: { command: 'Write-Output' }, ui: { restoreTabs: false, notifications: false, animations: 'off' } });
 const driver = spawn(await edgeDriver(), ['--port=4444'], { stdio: 'inherit', windowsHide: true, env: { ...process.env, ...env, ATC_SHELL_NO_PROFILE: '1' } });
 const appChild = spawn(app, [], { stdio: 'inherit', windowsHide: false, env: { ...process.env, ...env, ATC_SHELL_NO_PROFILE: '1', ATC_DEBUG_PORT: '9224' } });
 let tests;
@@ -49,7 +50,7 @@ const cleanup = async () => {
   try { execFileSync('taskkill.exe', ['/PID', String(appChild.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch {}
   driver.kill();
   // Only the exact throwaway fixture directory created by this invocation is removed.
-  if (resolve(config).startsWith(resolve(root, 'playground') + '\\')) { try { rmSync(config, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { console.warn('Test profile retained:', config); } }
+  try { rmSync(config, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { console.warn('Test profile retained:', config); }
 };
 try {
   for (let n = 0; n < 100; n++) {
