@@ -95,8 +95,7 @@ export function AgentSend(id: string, op: core$0.$Object): $CancellablePromise<v
 }
 
 /**
- * AppendLog adds one timestamped line to atc.log in the config folder, dropping lines
- * more than two days old.
+ * AppendLog adds a line from the page to atc.log in the config folder.
  */
 export function AppendLog(line: string): $CancellablePromise<void> {
     return $Call.ByID(3871155845, line);

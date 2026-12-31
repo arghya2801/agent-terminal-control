@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -64,9 +65,14 @@ func (c *Cli) check(command string) {
 	if e != nil {
 		return
 	}
-	out, _ := cmd.Output()
+	out, e := cmd.Output()
+	if e != nil {
+		slog.Warn("CLI version not read", "path", path, "error", e)
+	}
 	c.Installed = versionText.FindString(string(out))
-	c.Latest, _ = latestCli(c.Provider)
+	if c.Latest, e = latestCli(c.Provider); e != nil {
+		slog.Warn("latest CLI version not read", "provider", c.Provider, "error", e)
+	}
 	c.Outdated = c.Installed != "" && c.Latest != "" && newer(c.Latest, c.Installed)
 }
 
@@ -96,7 +102,9 @@ func (a *App) CliUpdate(provider string) (string, error) {
 	}
 	// An installer left running in the background must not hold the output open.
 	cmd.WaitDelay = 5 * time.Second
+	slog.Info("CLI update", "provider", provider, "exe", cmd.Path)
 	out, e := cmd.CombinedOutput()
+	slog.Info("CLI update ended", "provider", provider, "error", e)
 	said := []rune(strings.TrimSpace(ansi.ReplaceAllString(string(out), "")))
 	said = said[max(0, len(said)-400):]
 	if e != nil {

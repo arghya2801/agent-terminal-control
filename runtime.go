@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path"
@@ -65,6 +66,7 @@ func (a *App) agentRuntime() (string, error) {
 		if e == nil {
 			return bun, nil
 		}
+		slog.Error("no Bun to run chats", "error", e)
 		if node, ne := exec.LookPath("node"); ne == nil && !strings.EqualFold(choice, "bun") {
 			return node, nil
 		}
@@ -125,6 +127,7 @@ func ensureBun(config string, progress func(got, total int64)) (string, error) {
 		return "", e
 	}
 	build := bunBuildF()
+	slog.Info("downloading Bun", "version", bunVersion, "file", build.asset)
 	archive := exe + ".zip.part"
 	defer os.Remove(dir) // only if a failure left it empty; runs after the archive is gone
 	defer os.Remove(archive)

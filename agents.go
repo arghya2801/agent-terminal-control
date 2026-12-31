@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,6 +56,7 @@ func (a *App) AgentOpen(provider, cwd, session string, chat bool, model, effort,
 	if e == nil && provider == "opencode" {
 		a.openCode.chats.Store(id, true)
 	}
+	slog.Info("chat opened", "id", id, "provider", provider, "session", session, "cwd", op["cwd"], "exe", op["exe"], "model", model, "effort", effort, "error", e)
 	return id, e
 }
 
@@ -152,7 +154,11 @@ func (a *App) AgentSend(id string, op core.Object) error {
 		a.openCode.use(a)
 	}
 	op["id"] = id
-	return a.agents.write(op)
+	e := a.agents.write(op)
+	if e != nil {
+		slog.Error("chat operation not sent", "id", id, "op", op["op"], "error", e)
+	}
+	return e
 }
 
 // AgentClose ends a session and returns once its CLI has exited, or after 5 seconds: a
@@ -172,11 +178,13 @@ func (a *App) AgentClose(id string) error {
 		s.closing[id] = done
 	}
 	s.mu.Unlock()
+	slog.Info("chat closing", "id", id, "live", live)
 	e := s.write(core.Object{"op": "close", "id": id})
 	if e == nil && live {
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
+			slog.Warn("chat not closed after 5 s", "id", id)
 		}
 	}
 	s.mu.Lock()
@@ -232,6 +240,7 @@ func (s *sidecar) start(a *App) error {
 	_ = os.Rename(logPath, filepath.Join(a.config, "sidecar.old.log"))
 	logFile, e := os.Create(logPath)
 	if e != nil {
+		slog.Warn("no sidecar.log", "error", e)
 		cmd.Stderr = io.Discard
 	} else {
 		// The child has its own handle once started; holding ours keeps the next rename from working.
@@ -249,6 +258,7 @@ func (s *sidecar) start(a *App) error {
 	if e = cmd.Start(); e != nil {
 		return fmt.Errorf("starting the agent sidecar: %w", e)
 	}
+	slog.Info("sidecar started", "pid", cmd.Process.Pid, "runtime", runtime, "script", script)
 	s.cmd, s.stdin = cmd, stdin
 	if s.channels == nil {
 		s.channels = map[string]string{}
@@ -260,6 +270,7 @@ func (s *sidecar) start(a *App) error {
 // read routes each `{id, ev}` line to its session's channel. When the sidecar dies, every
 // session hears about it and the next session starts a new one.
 func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
+	started := time.Now()
 	r := bufio.NewReader(stdout)
 	for {
 		line, e := r.ReadBytes('\n')
@@ -288,10 +299,13 @@ func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
 			}
 		}
 		if e != nil {
+			if e != io.EOF {
+				slog.Warn("sidecar output", "error", e)
+			}
 			break
 		}
 	}
-	cmd.Wait()
+	e := cmd.Wait()
 	s.mu.Lock()
 	// After stop, a newer sidecar may own the state; this one's end must not wipe it (#226).
 	var gone map[string]string
@@ -302,6 +316,12 @@ func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
 		s.releaseClosing()
 	}
 	s.mu.Unlock()
+	end := []any{"pid", cmd.Process.Pid, "after", time.Since(started).Round(time.Second), "exit", cmd.ProcessState, "error", e}
+	if crashed {
+		slog.Error("sidecar stopped by itself", append(end, "chats", len(gone), "log", logTail(filepath.Join(a.config, "sidecar.log")))...)
+	} else {
+		slog.Info("sidecar ended", end...)
+	}
 	// Codex app-servers the dead sidecar started still name it as their parent.
 	if crashed {
 		pty.KillTree(uint32(cmd.Process.Pid))
@@ -309,6 +329,20 @@ func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
 	for _, channel := range gone {
 		a.emit(channel, core.Object{"t": "exit", "message": "The agent sidecar stopped. sidecar.log in the config folder says why."})
 	}
+}
+
+// logTail is the last lines of a log, on one line.
+func logTail(path string) string {
+	b, e := os.ReadFile(path)
+	if e != nil {
+		return e.Error()
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	lines = lines[max(0, len(lines)-10):]
+	for i := range lines {
+		lines[i] = clip(lines[i], 300)
+	}
+	return strings.Join(lines, " | ")
 }
 
 func (s *sidecar) write(v any) error {
@@ -348,6 +382,7 @@ func (s *sidecar) stop() {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
+		slog.Warn("sidecar still running after 2 s, so it is killed", "pid", cmd.Process.Pid)
 	}
 	// A CLI that outlived Node still names it as its parent.
 	pty.KillTree(uint32(cmd.Process.Pid))
