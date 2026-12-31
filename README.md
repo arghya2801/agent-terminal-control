@@ -441,6 +441,7 @@ Every field is optional; missing ones take their default.
     "notifications": true,              // notify when a background session needs you
     "restoreTabs": true,                // reopen last session's tabs on launch
     "sidebarView": "open",              // "sessions", "open" or "scratch"
+    "machineView": "tiles",             // CPU, memory and disk in the overview: "tiles", "bars" or "line"
     "showTabBar": false,                // tabs across the top as well as in the sidebar
     "usageResetTime": true,             // when the 5-hour limit resets, beside the usage chip
     "stopAtWeeklyReset": false,         // stop working agents just before the weekly limit resets

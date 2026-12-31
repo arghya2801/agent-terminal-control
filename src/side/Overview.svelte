@@ -8,7 +8,7 @@
   import { machine, openInExplorer, openUrl, pullRequest, type GitChanges, type Machine, type PullRequest } from '../lib/ipc';
   import { loadCosts, planState } from '../lib/limits.svelte';
   import { codexLimits, planLimits, resetsIn, type PlanLimit } from '../lib/plan';
-  import { appState } from '../lib/stores.svelte';
+  import { appState, saveSettings } from '../lib/stores.svelte';
   import { side } from '../lib/viewed.svelte';
   import type { TabSummary } from '../types';
 
@@ -68,6 +68,13 @@
     const timer = setInterval(read, 5000);
     return () => (clearTimeout(soon), clearInterval(timer));
   });
+  /** How This computer is drawn; its button goes to the next one. */
+  const VIEWS = ['tiles', 'bars', 'line'];
+  const view = $derived(VIEWS.find((v) => v === appState.settings?.ui.machineView) ?? 'tiles');
+  const nextView = $derived(VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]);
+  function switchView() {
+    if (appState.settings) void saveSettings({ ...appState.settings, ui: { ...appState.settings.ui, machineView: nextView } });
+  }
   onMount(() => void loadCosts());
 
   const open = (p: Promise<void>) => void p.catch((e) => (appState.error = String(e)));
@@ -147,11 +154,29 @@
 {/if}
 
 {#if pc}
+  {@const memory = pc.memoryTotal ? (pc.memoryUsed / pc.memoryTotal) * 100 : 0}
+  {@const disk = pc.diskTotal ? (pc.diskUsed / pc.diskTotal) * 100 : 0}
+  {@const memoryText = `${gb(pc.memoryUsed)} of ${gb(pc.memoryTotal)}`}
+  {@const free = gb(pc.diskTotal - pc.diskUsed)}
   <section>
-    <h2>This computer</h2>
-    {@render meter('CPU', pc.cpu, `${Math.round(pc.cpu)}%`)}
-    {#if pc.memoryTotal}{@render meter('Memory', (pc.memoryUsed / pc.memoryTotal) * 100, `${gb(pc.memoryUsed)} of ${gb(pc.memoryTotal)}`)}{/if}
-    {#if pc.diskTotal}{@render meter(`Disk ${pc.drive}`, (pc.diskUsed / pc.diskTotal) * 100, `${gb(pc.diskTotal - pc.diskUsed)} free`)}{/if}
+    <div class="line"><h2>This computer</h2><button class="view" onclick={switchView} title="Show as {nextView}" aria-label="Shown as {view}. Show as {nextView}">{view}</button></div>
+    {#if view === 'bars'}
+      {@render meter('CPU', pc.cpu, `${Math.round(pc.cpu)}%`)}
+      {#if pc.memoryTotal}{@render meter('Memory', memory, memoryText)}{/if}
+      {#if pc.diskTotal}{@render meter(`Disk ${pc.drive}`, disk, `${free} free`)}{/if}
+    {:else if view === 'tiles'}
+      <dl class="tiles">
+        <div><dt>CPU</dt><dd class:high={pc.cpu >= 80}>{Math.round(pc.cpu)}%</dd></div>
+        {#if pc.memoryTotal}<div title={memoryText}><dt>Memory</dt><dd class:high={memory >= 80}>{Math.round(memory)}%</dd></div>{/if}
+        {#if pc.diskTotal}<div title="{Math.round(disk)}% used"><dt>{pc.drive} free</dt><dd class:high={disk >= 80}>{free}</dd></div>{/if}
+      </dl>
+    {:else}
+      <p class="brief">
+        <span>CPU <b class:high={pc.cpu >= 80}>{Math.round(pc.cpu)}%</b></span>
+        {#if pc.memoryTotal}<span title={memoryText}>Memory <b class:high={memory >= 80}>{Math.round(memory)}%</b></span>{/if}
+        {#if pc.diskTotal}<span title="{Math.round(disk)}% used">{pc.drive} <b class:high={disk >= 80}>{free} free</b></span>{/if}
+      </p>
+    {/if}
     <button class="row" onclick={onStorage}><Icon name="folder" size={14} /><span class="text">Free disk space</span></button>
   </section>
 {/if}
@@ -230,6 +255,43 @@
     display: flex;
     justify-content: space-between;
     gap: 12px;
+  }
+  .view {
+    margin: -3px -8px 5px 0;
+    padding: 2px 8px;
+    border: none;
+    border-radius: calc(5px * var(--radius-scale, 1));
+    background: none;
+    color: var(--fg-dim);
+    font: inherit;
+    font-size: calc(12px * var(--ui-scale, 1));
+    cursor: pointer;
+  }
+  .view::first-letter {
+    text-transform: uppercase;
+  }
+  .view:hover {
+    background: var(--bg-hover);
+    color: var(--fg-bright);
+  }
+  .tiles {
+    margin: 4px 0 10px;
+  }
+  .brief {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin: 0 0 8px;
+    color: var(--fg-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .brief b {
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .brief b.high,
+  dd.high {
+    color: var(--warn);
   }
   .line.model {
     padding: 3px 0;

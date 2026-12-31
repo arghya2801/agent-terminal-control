@@ -164,6 +164,8 @@ export interface Settings {
     groupByBranch: boolean;
     /** Which list the sidebar shows. Unknown values read as sessions. */
     sidebarView: string;
+    /** How the overview shows CPU, memory and disk: `tiles`, `bars` or `line`. */
+    machineView: string;
     /** `on`, `off`, or anything else to follow Windows' "Show animations". */
     animations: string;
     /** Multiplies animation speed: 2 is twice as fast, 0.5 half. */
