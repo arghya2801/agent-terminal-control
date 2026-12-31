@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,9 +24,9 @@ import (
 )
 
 // Agent sessions run in one Node process, the sidecar in sidecar/agent.ts, which drives
-// Claude through the Agent SDK and Codex through `codex app-server`. Go starts it with the
-// first session, gives each session the CLI and arguments from settings, and routes the
-// sidecar's lines to that session's channel.
+// Claude through the Agent SDK, Codex through `codex app-server` and OpenCode through its
+// background server. Go starts it with the first session, gives each session the CLI and
+// arguments from settings, and routes the sidecar's lines to that session's channel.
 type sidecar struct {
 	mu       sync.Mutex
 	wmu      sync.Mutex // orders writes to stdin
@@ -37,7 +38,7 @@ type sidecar struct {
 
 var nextAgent atomic.Uint64
 
-// AgentOpen starts a Claude or Codex session in cwd, resuming session when it is set, and
+// AgentOpen starts an agent session in cwd, resuming session when it is set, and
 // streams its events on channel. chat adds the chat arguments; model and effort, when set,
 // choose them for the session; account is the Claude account it runs as.
 func (a *App) AgentOpen(provider, cwd, session string, chat bool, model, effort, account, channel string) (string, error) {
@@ -45,12 +46,18 @@ func (a *App) AgentOpen(provider, cwd, session string, chat bool, model, effort,
 	if e != nil {
 		return "", e
 	}
+	if provider == "opencode" {
+		a.openCode.use(a)
+	}
 	op["op"], op["resume"], op["model"], op["effort"] = "open", session, model, effort
 	agent := core.Obj(a.getSettings()["agent"])
 	op["subagents"], op["suggestions"] = agent["showSubagents"] != false, agent["suggestions"] != false
 	// A chat start asks for an agent without tools.
-	op["tools"] = agent["atcTools"] != false && !chat
+	op["tools"], op["chat"] = agent["atcTools"] != false && !chat, chat
 	id, e := a.agents.send(a, op, channel)
+	if e == nil && provider == "opencode" {
+		a.openCode.chats.Store(id, true)
+	}
 	slog.Info("chat opened", "id", id, "provider", provider, "session", session, "cwd", op["cwd"], "exe", op["exe"], "model", model, "effort", effort, "error", e)
 	return id, e
 }
@@ -70,7 +77,7 @@ func (a *App) AgentCatalog(provider, channel string) error {
 // launch is what starting provider in cwd takes: the CLI from settings, its arguments,
 // and Codex's home.
 func (a *App) launch(provider, cwd string, chat bool, account string) (core.Object, error) {
-	if provider != "claude" && provider != "codex" {
+	if !slices.Contains(core.Providers, provider) {
 		return nil, fmt.Errorf("unknown provider: %s", provider)
 	}
 	s := a.getSettings()
@@ -135,7 +142,7 @@ func (s *sidecar) send(a *App, op core.Object, channel string) (string, error) {
 // effort.
 func (a *App) AgentSend(id string, op core.Object) error {
 	switch core.Str(op["op"]) {
-	case "send", "interrupt", "stopTask", "btw", "answer", "mode", "model", "effort", "rewind", "files", "agents", "agentChat", "wake", "sleep", "rename", "callResult":
+	case "send", "interrupt", "stopTask", "btw", "answer", "mode", "model", "effort", "rewind", "files", "agents", "agentChat", "wake", "sleep", "rename", "callResult", "shell", "redo", "ask":
 	default:
 		return fmt.Errorf("unknown agent operation: %v", op["op"])
 	}
@@ -144,6 +151,9 @@ func (a *App) AgentSend(id string, op core.Object) error {
 	a.agents.mu.Unlock()
 	if !live {
 		return fmt.Errorf("this session has ended; Resume it to keep going")
+	}
+	if _, ok := a.openCode.chats.Load(id); ok && op["op"] != "sleep" {
+		a.openCode.use(a)
 	}
 	op["id"] = id
 	e := a.agents.write(op)
@@ -157,6 +167,7 @@ func (a *App) AgentSend(id string, op core.Object) error {
 // terminal resuming the session next must not find it still held (#227). The session
 // stays on disk to resume.
 func (a *App) AgentClose(id string) error {
+	a.openCode.chats.Delete(id)
 	s, done := &a.agents, make(chan struct{})
 	s.mu.Lock()
 	// A session whose CLI already exited has had its exit; none follows to wait for.
@@ -184,14 +195,14 @@ func (a *App) AgentClose(id string) error {
 	return e
 }
 
-// agentExe is the CLI a session runs. npm installs both CLIs as .cmd shims: the SDK cannot
-// start Claude's, and cmd.exe would reparse Codex's arguments, so each gets its script.
+// agentExe is the CLI a session runs. npm installs them as .cmd shims: the SDK cannot start
+// Claude's, and cmd.exe would reparse Codex's arguments, so each gets what its shim runs.
 func agentExe(provider, command string) (string, error) {
 	path, e := exec.LookPath(command)
 	if e != nil {
 		return "", fmt.Errorf("`%s` not found. Set its path in Settings > Agents", command)
 	}
-	script := map[string]string{"claude": "@anthropic-ai/claude-code/cli.js", "codex": "@openai/codex/bin/codex.js"}[provider]
+	script := map[string]string{"claude": "@anthropic-ai/claude-code/cli.js", "codex": "@openai/codex/bin/codex.js", "opencode": "@opencode/cli/bin/opencode.exe"}[provider]
 	if strings.EqualFold(filepath.Ext(path), ".cmd") {
 		if js := filepath.Join(filepath.Dir(path), "node_modules", filepath.FromSlash(script)); func() bool { _, e := os.Stat(js); return e == nil }() {
 			return js, nil

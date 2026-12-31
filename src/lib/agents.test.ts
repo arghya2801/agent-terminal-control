@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { enabledAgents, migrateSessionNames, sessionKey, setAgent } from './agents';
+import { enabledAgents, migrateSessionNames, nextAgent, sessionKey, setAgent } from './agents';
 import type { Settings } from '../types';
 import { parseSavedTabs } from './restore';
 
@@ -28,4 +28,20 @@ it('hands the task box and renames to the agent left on', () => {
   s.claude.enabled = s.codex.enabled = false;
   expect(enabledAgents(s)).toEqual(['claude', 'codex']);
   expect(enabledAgents(null)).toEqual(['claude', 'codex']);
+});
+
+it('offers OpenCode only once it is turned on', () => {
+  const s = { claude: { enabled: true }, codex: { enabled: true }, opencode: { enabled: false }, ui: { taskAgent: 'claude', renameModel: 'haiku' } } as Settings;
+  expect(enabledAgents(s)).toEqual(['claude', 'codex']);
+  setAgent(s, 'opencode', true);
+  expect(enabledAgents(s)).toEqual(['claude', 'codex', 'opencode']);
+  expect(nextAgent(enabledAgents(s), 'opencode')).toBe('claude');
+  s.ui.taskAgent = 'opencode';
+  setAgent(s, 'opencode', false);
+  expect([s.ui.taskAgent, s.ui.renameModel]).toEqual(['claude', 'haiku']);
+});
+
+it('restores an OpenCode session under the name it had', () => {
+  const tab = { kind: 'session', provider: 'opencode', sessionId: 'ses_1', cwd: 'D:\\p', title: 'Fix the build' };
+  expect(parseSavedTabs(JSON.stringify({ tabs: [tab, { ...tab, provider: 'other' }], active: 0 }))?.tabs).toMatchObject([tab]);
 });

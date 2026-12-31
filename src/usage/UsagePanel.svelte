@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { sessionKey, providerName } from '../lib/agents';
+  import { sessionKey, providerName, PROVIDERS } from '../lib/agents';
   import Page from '../lib/Page.svelte';
   import SectionNav from '../lib/SectionNav.svelte';
   import { saveText } from '../lib/desktop';
@@ -132,7 +132,7 @@
       const s = p.sessions.find((x) => sessionKey(x) === id);
       if (s) return `${providerName(s.provider)} · ${s.label}`;
     }
-    const provider = id.startsWith('codex:') ? 'codex' : 'claude';
+    const provider = PROVIDERS.find((p) => id.startsWith(`${p}:`)) ?? 'claude';
     return `${providerName(provider)} · ${id.slice(id.indexOf(':') + 1, id.indexOf(':') + 9)}`;
   }
 
@@ -230,14 +230,13 @@
     </span>
   </div>
   <p class="muted">
-    Local tokens include linked child agents. Costs are API-equivalent estimates, not subscription charges. Codex uses standard short-context prices, including cached input; tier and long-context surcharges are excluded. Unknown model prices are unavailable.
+    Local tokens include linked child agents. Costs are API-equivalent estimates, not subscription charges. Codex uses standard short-context prices, including cached input; tier and long-context surcharges are excluded. OpenCode's costs are the ones it records. Unknown model prices are unavailable.
   </p>
 
   <div class="range">
     <select bind:value={provider} aria-label="Provider">
       <option value="all">All providers</option>
-      <option value="claude">Claude</option>
-      <option value="codex">Codex</option>
+      {#each PROVIDERS as p (p)}<option value={p}>{providerName(p)}</option>{/each}
     </select>
     <span class="dates">
       <button class="btn step" onclick={() => stepDay(-1)} aria-label="Previous day" title="Previous day">‹</button>

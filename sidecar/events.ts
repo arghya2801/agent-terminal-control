@@ -1,8 +1,54 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { AgentEvent } from './protocol.ts';
+import type { AgentEvent, Answer, Image, SubAgent } from './protocol.ts';
+import type { Calls } from './tools.ts';
+
+/** How an agent's CLI starts, from settings: the program, its arguments, extra environment. */
+export type Launch = { cwd: string; exe: string; args: string[]; env?: Record<string, string> };
+
+/** What agent.ts asks of a session, whichever agent runs it. */
+export interface AgentSession {
+  readonly cwd: string;
+  readonly calls: Calls;
+  send(text: string, images?: Image[], priority?: 'next'): void;
+  interrupt(): void;
+  btw(question: string): void;
+  stopTask(task: string): void;
+  answer(request: string, a: Answer): void;
+  mode(mode: string): void;
+  model(model: string): void;
+  effort(effort: string | null): void;
+  rename(title: string): void;
+  rewind(to: string): unknown;
+  wake(): unknown;
+  sleep(): void;
+  subagents(): Promise<SubAgent[]>;
+  agentChat(agent: string): Promise<AgentEvent[]>;
+  /** OpenCode only. */
+  shell?(command: string): void;
+  redo?(): void;
+  manage?(what: string, args: Record<string, any>): Promise<unknown>;
+  close(): unknown;
+}
+
+/** ATC passes npm's script or program, not its .cmd shim; a shim given by path only starts
+ *  through cmd.exe, so each argument is quoted for it. */
+export function spawnCli(exe: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }): ChildProcessWithoutNullStreams {
+  if (exe.endsWith('.js')) return spawn(process.execPath, [exe, ...args], opts);
+  const shim = /\.(cmd|bat)$/i.test(exe);
+  // ponytail: cmd.exe still expands %VAR% inside quotes; resolve the shim if that matters.
+  const quote = (a: string) => `"${a.replace(/"/g, '""')}"`;
+  return spawn(shim ? quote(exe) : exe, shim ? args.map(quote) : args, { ...opts, shell: shim });
+}
+
+/** Ends a program and what it started. On Windows kill() ends only the script host (or cmd.exe),
+ *  which never forwards it to the real program. */
+export function killTree(p: ChildProcess) {
+  if (process.platform !== 'win32' || !p.pid) return void p.kill();
+  spawn('taskkill', ['/T', '/F', '/PID', String(p.pid)], { windowsHide: true }).on('error', () => p.kill());
+}
 
 /** One line to Go, which routes it to the session's channel. */
 const exec = promisify(execFile);
@@ -120,6 +166,7 @@ const diff = (old: string, next: string) =>
 export function summarize(tool: string, input: Record<string, unknown>): { input: string; body: string } {
   switch (tool) {
     case 'Bash':
+    case 'Shell':
       return { input: firstLine(str(input.command)), body: clip(str(input.command)) };
     case 'Edit':
       return { input: str(input.file_path), body: clip(diff(str(input.old_string), str(input.new_string))) };

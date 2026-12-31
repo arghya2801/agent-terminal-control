@@ -73,7 +73,7 @@ func (a *App) storageRoots() []storageRoot {
 	if claude := filepath.Dir(projects); strings.EqualFold(filepath.Base(projects), "projects") && filepath.Dir(claude) != claude {
 		roots = append(roots, storageRoot{"claude", "Claude Code", claude})
 	}
-	return append(roots, storageRoot{"codex", "Codex", codex})
+	return append(roots, storageRoot{"codex", "Codex", codex}, storageRoot{"opencode", "OpenCode", core.OpenCodeData()})
 }
 
 // storageKind says what deleting rel, a path inside a root, would lose. What it does not
@@ -122,6 +122,13 @@ func storageKind(root storageRoot, rel string) (kind, note string) {
 				}
 			}
 			return "chats", ""
+		}
+	case "opencode":
+		switch {
+		case top == "log" && deep:
+			return "temp", ""
+		case top == "tool-output" && deep:
+			return "yours", "Long command output in old chats"
 		}
 	case "codex":
 		switch {
