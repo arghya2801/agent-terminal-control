@@ -81,6 +81,53 @@ func TestStorageListsSizesAndSuggestsOnlyWhatIsSafe(t *testing.T) {
 	}
 }
 
+func TestStorageKeepsSizesFromOneScan(t *testing.T) {
+	t.Setenv("TMP", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("CODEX_HOME", t.TempDir())
+	a := NewApp(t.TempDir())
+	put := func(rel string, size int) {
+		p := filepath.Join(a.config, rel)
+		os.MkdirAll(filepath.Dir(p), 0700)
+		os.WriteFile(p, make([]byte, size), 0600)
+	}
+	size := func(dir, name string) int64 {
+		list, e := a.StorageFolder(filepath.Join(a.config, dir))
+		if e != nil {
+			t.Fatal(e)
+		}
+		for _, x := range list {
+			if x.Name == name {
+				return x.Size
+			}
+		}
+		return -1
+	}
+	put(`cache\a\one`, 10)
+	put(`cache\a\b\two`, 20)
+	put(`cache\three`, 5)
+	if n := size("", "cache"); n != 35 {
+		t.Fatal("cache is", n)
+	}
+	if n := size("cache", "a"); n != 30 {
+		t.Fatal(`cache\a is`, n)
+	}
+	put(`cache\new\four`, 7)
+	if n := size("cache", "new"); n != 7 {
+		t.Error("a folder made after the scan is", n)
+	}
+	if f := a.StorageDelete([]string{filepath.Join(a.config, `cache\a\b`)}, true); len(f) > 0 {
+		t.Fatal(f)
+	}
+	if n, m := size("", "cache"), size("cache", "a"); n != 15 || m != 10 {
+		t.Error("after a delete:", n, m)
+	}
+	a.StorageScan(true)
+	if n := size("", "cache"); n != 22 {
+		t.Error("after a new scan:", n)
+	}
+}
+
 func TestStorageDeletesNothingItShouldNot(t *testing.T) {
 	a, put := storageApp(t)
 	outside := put(`outside\x`, 1)

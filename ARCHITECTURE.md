@@ -70,7 +70,7 @@ failed spawn. The other events are `index://updated`, `settings://updated` and
 | `sidecar/` | Bun: `claude.ts` (Agent SDK), `codex.ts` (app-server), `opencode.ts` (OpenCode's server), `manage.ts` (its MCP servers, plugins, automations and worktrees), `protocol.ts` (the events) |
 | `limits.go` | Claude's plan-limit HTTP request and Codex's app-server limits |
 | `overview.go` | The overview's CPU, memory and disk, and the branch's pull request through `gh` |
-| `storage.go` | The Free disk space page: folder sizes, and which paths may be deleted. `storageKind` lists those; a path it does not know is never offered, and links are not followed |
+| `storage.go` | The Free disk space page: folder sizes, and which paths may be deleted. `storageKind` lists those; a path it does not know is never offered, and links are not followed. `storageSizes` keeps every folder's total from one scan, 30 s after the start or when the page first opens |
 | `diff.go` | The Changes tab's patch: `git diff` plus the files git does not track yet |
 | `viewer.go` | Files for the viewer: images as data URLs, pages with their own folder's styles, scripts and images put in |
 | `sessions.go` | Session preview, transcript search and Rename with Haiku or Luna |

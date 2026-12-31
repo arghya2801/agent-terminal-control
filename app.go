@@ -71,6 +71,7 @@ type App struct {
 	log           logFile
 	crash         *os.File // crash.log, open for the whole run
 	quitting      atomic.Bool
+	storage       storageSizes
 }
 
 // TakeOpen returns the folder ATC was started with `--open`, once (#278).
@@ -140,6 +141,7 @@ func (a *App) startup(ctx context.Context) {
 	a.load()
 	_ = os.MkdirAll(a.config, 0700)
 	go a.sweepSecrets()
+	go a.scanStorage()
 	go core.RefreshPrices(a.config)
 	if on, _ := core.Obj(a.getSettings()["prices"])["litellm"].(bool); on {
 		go core.RefreshLitellm(a.config)

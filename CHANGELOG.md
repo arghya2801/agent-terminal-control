@@ -16,12 +16,12 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Click an image you sent to open it. (#444)
 - Collapse or expand every file in Changes at once, and jump to a file from the list beside the diff. (#448, #458)
 - Pick a smaller context window for one Claude chat in the model menu: 200K, 400K or 700K. Claude compacts the conversation as it nears that size. (#446)
-- The overview shows CPU, memory and disk as tiles. The button beside This computer switches to bars or one line.
+- The overview shows CPU, memory and disk as tiles. The buttons beside This computer switch to bars or one line.
 - The overview shows the session id. Click it to copy it.
 - Give an agent a secret before it asks, with the key button under the message box. The message gets the path of a file, never the value. A new value goes into the same file, so the agent does not have to ask again. (#445)
 
 ### Changed
-- Free disk space is its own page, no longer in Settings. Open it from the overview or the command palette.
+- Free disk space is its own page, no longer in Settings. Open it from the overview or the command palette. ATC measures the folders once after it starts, so the page and its folders open at once.
 - The right sidebar is now only the overview. It is narrower and open by default. (#449)
 - Changes and subagents open as pages over the chat. (#458)
 - HTML pages, images and CSV files preview in the chat, with a button to enlarge them. (#458)

@@ -488,7 +488,7 @@ export function StorageDelete(paths: string[], forGood: boolean): $CancellablePr
 }
 
 /**
- * StorageFolder lists what is in a folder, largest first.
+ * StorageFolder lists what is in a folder, largest first, with sizes from the last scan.
  */
 export function StorageFolder(path: string): $CancellablePromise<$models.StorageEntry[]> {
     return $Call.ByID(2677955966, path).then(($result: any) => {
@@ -503,6 +503,13 @@ export function StorageRoots(): $CancellablePromise<$models.StorageEntry[]> {
     return $Call.ByID(2386936011).then(($result: any) => {
         return $$createType25($result);
     });
+}
+
+/**
+ * StorageScan measures everything again. Without force a scan from the last minute will do.
+ */
+export function StorageScan(force: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1982045307, force);
 }
 
 /**

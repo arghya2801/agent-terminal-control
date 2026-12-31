@@ -5,7 +5,7 @@
   import Icon from '../lib/Icon.svelte';
   import Page from '../lib/Page.svelte';
   import { formatBytes, relativeTime } from '../lib/format';
-  import { openInExplorer, storageDelete, storageFolder, storageRoots, storageSuggested, type StorageEntry } from '../lib/ipc';
+  import { openInExplorer, storageDelete, storageFolder, storageRoots, storageScan, storageSuggested, type StorageEntry } from '../lib/ipc';
   import { appState } from '../lib/stores.svelte';
 
   /** What ATC and the agents keep on disk, to delete (#436). `openIds`: the sessions open in tabs. */
@@ -23,6 +23,8 @@
   const picked = new SvelteMap<string, StorageEntry>();
   let busy = $state('');
   let status = $state('');
+  /** The sizes shown are from an earlier scan, and a new one runs. */
+  let updating = $state(false);
   let failed = $state<{ path: string; error: string }[]>([]);
   let asking = $state(false);
   let forGood = $state(false);
@@ -36,20 +38,30 @@
 
   async function load(path: string) {
     try {
-      folders.set(path, await storageFolder(path));
+      const list = await storageFolder(path);
+      folders.set(path, list);
+      for (const e of list) if (picked.has(e.path)) picked.set(e.path, e);
       errors.delete(path);
     } catch (e) {
       folders.delete(path);
       errors.set(path, String(e));
     }
   }
-  async function refresh() {
+  const loadAll = () => Promise.all([...new Set([...roots.map((r) => r.path), ...folders.keys()])].map(load));
+  async function refresh(force: boolean) {
+    updating = true;
+    status = '';
+    await storageScan(force).catch((e) => (status = String(e)));
+    await loadAll();
+    updating = false;
+  }
+  onMount(async () => {
     busy = 'Measuring…';
     roots = await storageRoots().catch(() => []);
-    await Promise.all([...new Set([...roots.map((r) => r.path), ...folders.keys()])].map(load));
+    await loadAll();
     busy = '';
-  }
-  onMount(() => void refresh());
+    await refresh(false);
+  });
 
   async function toggle(e: StorageEntry) {
     if (open.delete(e.path)) return;
@@ -148,8 +160,8 @@
     <p class="muted intro">What ATC and the agents keep on disk, largest first. Rows without a checkbox are still needed.</p>
     <div class="tools">
       <button class="btn" disabled={!!busy} onclick={() => void suggest()} title="Caches, old logs and installers, older Codex versions, and temporary files unchanged for a week">Select what is safe to delete</button>
-      <button class="btn" disabled={!!busy} onclick={() => void refresh()}>Refresh</button>
-      <span class="muted" role="status">{busy || status}</span>
+      <button class="btn" disabled={!!busy || updating} onclick={() => void refresh(true)}>Refresh</button>
+      <span class="muted" role="status">{busy || (updating ? 'Updating sizes…' : status)}</span>
     </div>
     {#if failed.length}
       <div class="err" role="alert">

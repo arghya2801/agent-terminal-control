@@ -346,7 +346,7 @@ export class PullRequest {
 }
 
 /**
- * StorageEntry is a file or folder in Settings > Storage (#436).
+ * StorageEntry is a file or folder on the Free disk space page (#436).
  */
 export class StorageEntry {
     "name": string;
