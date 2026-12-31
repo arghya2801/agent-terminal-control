@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 
 	"atc/internal/core"
 	"atc/internal/pty"
+	"golang.org/x/sys/cpu"
 )
 
 // A variable so tests can serve versions locally.
@@ -93,6 +95,13 @@ func (a *App) CliUpdate(provider string) (string, error) {
 			command, args = codexInstaller()
 		}
 	}
+	if provider == "opencode" {
+		if path, e := exec.LookPath(command); e == nil {
+			if bin := opencodeBin(path); bin != "" {
+				return updateOpenCode(ctx, bin)
+			}
+		}
+	}
 	cmd, e := agentCmd(ctx, command, args...)
 	if e != nil {
 		return "", e
@@ -137,6 +146,122 @@ func standaloneHome(path string) string {
 		return ""
 	}
 	return home
+}
+
+// OpenCode's GitHub releases carry a Windows build and its SHA-256 for each CPU. A variable
+// so tests can serve a release locally.
+var opencodeReleases = "https://api.github.com/repos/anomalyco/opencode/releases/latest"
+
+// Stubbed in tests, where the downloaded exe can't run.
+var verifyOpenCode = func(ctx context.Context, exe string) (string, error) { return versionOf(ctx, exe) }
+
+// opencodeBin is the ~/.opencode/bin that holds a native opencode.exe, or "" for an npm or
+// bun install, which `opencode update` handles. The native install updates itself with
+// curl, which fails behind a proxy that blocks revocation checks (#494), so ATC does it.
+func opencodeBin(path string) string {
+	dir := filepath.Dir(path)
+	if to, e := os.Readlink(dir); e == nil {
+		dir = to
+	}
+	if strings.EqualFold(dir, filepath.Join(core.Home(), ".opencode", "bin")) {
+		return dir
+	}
+	return ""
+}
+
+// opencodeAsset is the release zip for this CPU, the build OpenCode's own installer picks.
+func opencodeAsset() string {
+	switch runtime.GOARCH {
+	case "arm64":
+		return "opencode-windows-arm64.zip"
+	case "amd64":
+		if cpu.X86.HasAVX2 {
+			return "opencode-windows-x64.zip"
+		}
+		return "opencode-windows-x64-baseline.zip"
+	}
+	return ""
+}
+
+func assetByName(r release, name string) (url, digest string) {
+	for _, a := range r.Assets {
+		if a.Name == name {
+			return a.URL, a.Digest
+		}
+	}
+	return "", ""
+}
+
+// versionOf runs exe --version and returns the version it prints.
+func versionOf(ctx context.Context, exe string) (string, error) {
+	cmd, e := agentCmd(ctx, exe, "--version")
+	if e != nil {
+		return "", e
+	}
+	out, e := cmd.Output()
+	if e != nil {
+		return "", e
+	}
+	v := versionText.FindString(string(out))
+	if v == "" {
+		return "", fmt.Errorf("no version in %q", strings.TrimSpace(string(out)))
+	}
+	return v, nil
+}
+
+// updateOpenCode replaces a native ~/.opencode/bin/opencode.exe from the GitHub release.
+// The new exe is renamed into place, never written over: OpenCode keeps a hard link to the
+// old one in ~/.cache/opencode (#494).
+func updateOpenCode(ctx context.Context, bin string) (string, error) {
+	asset := opencodeAsset()
+	if asset == "" {
+		return "", fmt.Errorf("no OpenCode build for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	r, e := fetchRelease(opencodeReleases)
+	if e != nil {
+		return "", e
+	}
+	url, digest := assetByName(r, asset)
+	if url == "" {
+		return "", fmt.Errorf("OpenCode release %s has no %s", r.Tag, asset)
+	}
+	sum, ok := strings.CutPrefix(digest, "sha256:")
+	if !ok {
+		return "", fmt.Errorf("OpenCode release %s has no checksum for %s", r.Tag, asset)
+	}
+	dir, e := os.MkdirTemp("", "opencode-update-")
+	if e != nil {
+		return "", e
+	}
+	defer os.RemoveAll(dir)
+	archive := filepath.Join(dir, asset)
+	if e := download(url, archive, sum, nil); e != nil {
+		return "", e
+	}
+	exe := filepath.Join(bin, "opencode.exe")
+	next := exe + ".new"
+	if e := unzipOne(archive, "opencode.exe", next); e != nil {
+		return "", e
+	}
+	v, e := verifyOpenCode(ctx, next)
+	if e != nil {
+		os.Remove(next)
+		return "", fmt.Errorf("the downloaded OpenCode didn't run: %w", e)
+	}
+	// Rename, never overwrite: a running server keeps the old inode, and ~/.cache keeps a
+	// hard link to it. A leftover .old from last time is in use only if that still runs.
+	old := exe + ".old"
+	_ = os.Remove(old)
+	if e := os.Rename(exe, old); e != nil {
+		os.Remove(next)
+		return "", e
+	}
+	if e := os.Rename(next, exe); e != nil {
+		_ = os.Rename(old, exe)
+		return "", e
+	}
+	_ = os.Remove(old)
+	return "Updated OpenCode to " + v + ". Restart any open OpenCode tab to use it.", nil
 }
 
 // latestCli is the newest release on the channel the CLI updates from.

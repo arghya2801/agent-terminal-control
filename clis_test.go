@@ -1,15 +1,24 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"atc/internal/core"
+
+	"golang.org/x/sys/cpu"
 )
 
 func fakeCli(t *testing.T, name, says string) string {
@@ -34,6 +43,97 @@ func TestCliUpdate(t *testing.T) {
 	}
 	if _, e := a.CliUpdate("calc"); e == nil {
 		t.Fatal("ran something that is not an agent")
+	}
+}
+
+func TestOpencodeAsset(t *testing.T) {
+	want := "opencode-windows-x64-baseline.zip"
+	if runtime.GOARCH == "arm64" {
+		want = "opencode-windows-arm64.zip"
+	} else if cpu.X86.HasAVX2 {
+		want = "opencode-windows-x64.zip"
+	}
+	if got := opencodeAsset(); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestOpencodeBin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	bin := filepath.Join(home, ".opencode", "bin")
+	if e := os.MkdirAll(bin, 0700); e != nil {
+		t.Fatal(e)
+	}
+	for path, want := range map[string]string{
+		filepath.Join(bin, "opencode.exe"):          bin,
+		filepath.Join(home, "npm", "opencode.cmd"):  "",
+		filepath.Join(home, ".opencode", "bin.exe"): "",
+	} {
+		if got := opencodeBin(path); got != want {
+			t.Errorf("%s: got %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestUpdateOpenCode(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("opencode.exe")
+	w.Write([]byte("NEW-OPENCODE"))
+	if e := zw.Close(); e != nil {
+		t.Fatal(e)
+	}
+	zipped := buf.Bytes()
+	sum := fmt.Sprintf("%x", sha256.Sum256(zipped))
+
+	var digest string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/zip", func(w http.ResponseWriter, r *http.Request) { w.Write(zipped) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	rel := func() string {
+		names := []string{"opencode-windows-x64.zip", "opencode-windows-x64-baseline.zip", "opencode-windows-arm64.zip"}
+		var a []string
+		for _, n := range names {
+			a = append(a, fmt.Sprintf(`{"name":%q,"browser_download_url":%q,"digest":%q}`, n, srv.URL+"/zip", digest))
+		}
+		return fmt.Sprintf(`{"tag_name":"v9.9.9","assets":[%s]}`, strings.Join(a, ","))
+	}
+	mux.HandleFunc("/release", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, rel()) })
+
+	was := opencodeReleases
+	opencodeReleases = srv.URL + "/release"
+	defer func() { opencodeReleases = was }()
+	wasV := verifyOpenCode
+	verifyOpenCode = func(ctx context.Context, exe string) (string, error) { return "9.9.9", nil }
+	defer func() { verifyOpenCode = wasV }()
+
+	bin := t.TempDir()
+	exe := filepath.Join(bin, "opencode.exe")
+	write := func() { os.WriteFile(exe, []byte("OLD"), 0700) }
+
+	// A wrong checksum leaves the old exe in place.
+	write()
+	digest = "sha256:" + strings.Repeat("0", 64)
+	if _, e := updateOpenCode(t.Context(), bin); e == nil || !strings.Contains(e.Error(), "checksum") {
+		t.Fatalf("bad checksum not refused: %v", e)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "OLD" {
+		t.Fatalf("exe touched after a bad checksum: %q", b)
+	}
+
+	// A good one is swapped in.
+	digest = "sha256:" + sum
+	said, e := updateOpenCode(t.Context(), bin)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !strings.Contains(said, "9.9.9") {
+		t.Errorf("message: %q", said)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "NEW-OPENCODE" {
+		t.Errorf("exe not swapped: %q", b)
 	}
 }
 
