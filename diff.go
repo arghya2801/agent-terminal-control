@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -30,6 +32,7 @@ type Diff struct {
 // GitDiff is null when dir is not in a git working tree. It runs nothing the repo names: no
 // external diff, no text converter and no fsmonitor.
 func (a *App) GitDiff(dir string) (*Diff, error) {
+	defer timed("git diff", 3*time.Second, "dir", dir)()
 	run := func(dir string, limit int64, args ...string) ([]byte, bool, error) {
 		cmd := exec.Command("git", append([]string{"-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-C", dir}, args...)...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
@@ -72,6 +75,11 @@ func (a *App) GitDiff(dir string) (*Diff, error) {
 		return nil, e
 	}
 	d := &Diff{Truncated: cut}
+	defer func() {
+		if d.Truncated {
+			slog.Warn("changes cut at the size limit", "dir", top, "bytes", len(d.Text))
+		}
+	}()
 	if cut {
 		// Only whole files.
 		out = out[:max(0, bytes.LastIndex(out, []byte("\ndiff --git "))+1)]
