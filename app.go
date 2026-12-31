@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"atc/internal/core"
 	"atc/internal/pty"
@@ -719,9 +720,24 @@ func (a *App) OpenSettingsFile() error {
 	return openTarget(path)
 }
 
+var assocIsDangerous = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocIsDangerous")
+
 // runsCode reports whether opening the file would execute it.
 func runsCode(path string) bool {
-	return strings.Contains(";.exe;.com;.bat;.cmd;.msi;.ps1;.vbs;.vbe;.js;.jse;.wsf;.hta;.scr;.lnk;.cpl;.reg;.jar;.py;.pyw;.sh;.msc;.pif;.url;.wsh;.ws;.scf;.msp;.chm;.appref-ms;.application;.settingcontent-ms;.diagcab;.pyc;.pyz;.pyzw;.msix;.appinstaller;", ";"+strings.ToLower(filepath.Ext(path))+";")
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext == "" {
+		return false
+	}
+	if strings.Contains(";.exe;.com;.bat;.cmd;.msi;.ps1;.vbs;.vbe;.js;.jse;.wsf;.hta;.scr;.lnk;.cpl;.reg;.jar;.py;.pyw;.sh;.msc;.pif;.url;.wsh;.ws;.scf;.msp;.chm;.appref-ms;.application;.settingcontent-ms;.diagcab;.pyc;.pyz;.pyzw;.msix;.appinstaller;.xll;.wsc;.inf;.iso;.vhdx;.jnlp;.rdp;.search-ms;.docm;.dotm;.xlsm;.xltm;.xlam;.pptm;.potm;.ppsm;.ppam;.sldm;", ";"+ext+";") {
+		return true
+	}
+	// Windows knows types the list lacks, and the other way round.
+	name, err := windows.UTF16PtrFromString(ext)
+	if err != nil {
+		return true
+	}
+	dangerous, _, _ := assocIsDangerous.Call(uintptr(unsafe.Pointer(name)))
+	return dangerous != 0
 }
 
 // OpenPath opens a file or folder from a link with its default app, if it exists. A
