@@ -11,7 +11,7 @@ A Windows terminal for Claude Code and Codex sessions.</p>
 <a href="https://github.com/arghya2801/agent-terminal-control/releases/latest/download/atc.exe">Portable atc.exe</a><br>
 <a href="https://github.com/arghya2801/agent-terminal-control/releases">Release notes and older versions</a></p>
 
-A Windows terminal with one project tree for Claude Code and Codex sessions.
+A Windows terminal with one project tree for Claude Code, Codex and OpenCode sessions.
 Clicking a project opens a shell there; clicking a session resumes that conversation.
 The Open view lists the agents waiting on you first. From the sidebar you can queue
 their next message, start new tasks and broadcast a line, without leaving the tab you
@@ -40,8 +40,8 @@ colours and Ctrl+C work as they do there.
 - WebView2 runtime (preinstalled on Windows 11)
 - Windows PowerShell or PowerShell 7. By default ATC picks Windows PowerShell 5.1, which
   starts faster; the Shell setting picks PowerShell 7 instead
-- Claude Code or the Codex CLI for the corresponding agent features. Either can be
-  absent without disabling shells or the other provider.
+- Claude Code, the Codex CLI or OpenCode 2 for the corresponding agent features. Any can be
+  absent without disabling shells or the others.
 - Nothing else for agent chat tabs. They run in a small Bun process: `bun` from `PATH`
   when it is 1.4 or later, else ATC downloads Bun 1.4.5 (about 54 MB) on the first chat,
   else `node` 18 or later. Without any of them, sessions still open in a terminal.
@@ -139,11 +139,11 @@ results from that move.
   message. Windows does not go to sleep while an agent works. Both are in Settings > General
 - The account chip runs a Claude tab as another account; see [Claude accounts](#claude-accounts)
 - Ctrl+` or Ctrl+Shift+M (or the terminal button) closes the chat and resumes the session
-  in `claude` or `codex`. In a terminal tab, the same keys or the chat button in the
+  in the agent's own CLI. In a terminal tab, the same keys or the chat button in the
   header come back
 
 **Sidebar: sessions**
-- Projects derived from Claude and Codex transcripts, resolved to their real paths, with
+- Projects derived from the agents' transcripts, resolved to their real paths, with
   a provider icon on each session
 - Sessions listed newest first, labelled by the name the agent gives the session, falling
   back to its title, the first message, then the session id
@@ -157,9 +157,9 @@ results from that move.
   agent in one message. Subagents lists a chat's subagents, nested ones too; click one to read
   its conversation while it runs. Instructions and memory edits the project's CLAUDE.md,
   AGENTS.md, rules and memory as formatted text
-- Claude and Codex can draw charts, diagrams and small interactive pages in the chat, and read
+- Agents can draw charts, diagrams and small interactive pages in the chat, and read
   ATC's version and logs when you ask about ATC. Settings > Agents > ATC tools turns this off
-- With your permission they also start other Claude and Codex agents as tabs, up to three working
+- With your permission they also start other agents as tabs, up to three working
   at a time, wait for their answers, and message other chats. A started agent may do no more than
   the chat that started it without asking you, and stops with it
 - An agent that needs a token asks for it in a private card. The value goes to a file only your
@@ -238,7 +238,7 @@ results from that move.
   context window, effort, permission mode, auto-compact, memory and more
 - Right-click a project and pick Instructions and memory to edit its `CLAUDE.md`, `AGENTS.md`,
   rules, Claude's memory of it and its settings
-- Settings > Storage lists the folders ATC, Claude Code and Codex fill, `%TEMP%\claude` among
+- Settings > Storage lists the folders ATC and the agents fill, `%TEMP%\claude` among
   them, with the size of everything inside. Select files, folders or chats and move them to the
   Recycle Bin or delete them for good. Select what is safe to delete picks caches, old
   installers, older Codex versions, and temporary files unchanged for a week
@@ -347,6 +347,50 @@ shows an error there rather than hiding the section.
 This integration targets native Windows. It does not discover WSL or remote Codex
 histories, or convert conversations between providers.
 
+## OpenCode
+
+OpenCode is off until you turn it on in Settings > Agents. It needs OpenCode 2
+(`npm i -g @opencode/cli`); version 1 has another API. Connect, in the same place, runs
+`opencode auth login` in a tab, where you sign in to a model provider or add its key.
+Without one, a chat starts on one of the free models OpenCode offers, which have a usage limit.
+
+Its past sessions join the project tree, search and the Usage page, read from its own
+database. A chat has OpenCode's agents (Build, Plan and your own), models and their effort,
+permissions, questions, commands, subagents, rewind with files, and ATC's own tools.
+`Ctrl+Shift+M` moves it to OpenCode's own terminal UI and back. Costs are the ones OpenCode
+records.
+
+In an OpenCode chat you can also:
+
+- Attach any text, PDF, audio or video file. `@path` sends a file's text with the message, and
+  `@path#20-45` only those lines.
+- Run a command yourself with `!command`. OpenCode sees its output with your next message.
+- Ask a side question with `/btw`.
+- Go back with `/undo` or Rewind, and take that back with `/redo` until you send a message.
+- Fork the chat, whole with `/fork` or from one of your messages.
+- Start in a new git worktree, from the empty chat. OpenCode keeps these in its data folder.
+- Export it as JSON. Any agent's chat exports as Markdown. Both are in the tab's right-click menu.
+
+The overview's Tools page has the MCP servers, automations, plugins, skills and saved "Always
+allow" rules, all of them OpenCode's own. Plan limits show in Overview when OpenCode is signed in
+to a plan of its own.
+
+OpenCode runs a background server of about 160 MB. ATC starts it with the first OpenCode tab
+you open and stops it once nothing is connected to it: every OpenCode tab closed or idle, and
+no other OpenCode window open. A scheduled automation or a turn that still runs keeps it running.
+
+```json
+"opencode": {
+  "enabled": true,
+  "command": "opencode",
+  "args": [],                            // terminal tabs only
+  "resumeArgs": ["--session", "{session}"],
+  "defaultEffort": ""                    // chats only
+}
+```
+
+ATC finds the database under `XDG_DATA_HOME` or `~/.local/share`, or where `OPENCODE_DB` says.
+
 ## Claude accounts
 
 Step by step: [docs/ACCOUNTS.md](docs/ACCOUNTS.md).
@@ -416,7 +460,7 @@ Every field is optional; missing ones take their default.
     "blockedDetection": true,           // read terminal agents' screens for a question
     "checkUpdates": true,               // ask GitHub for a newer release
     "updateHours": 24,                  // hours between those checks
-    "checkClis": true,                  // compare the Claude and Codex CLIs with npm's latest on launch
+    "checkClis": true,                  // compare the agent CLIs with npm's latest on launch
     "setupSeen": false,                 // true once setup was opened or its offer dismissed
     "rowProject": true,                 // Open view rows: the project,
     "rowState": true,                   // the state and how long,

@@ -157,3 +157,10 @@ describe('blockedScreen', () => {
 it('writes sizes with two digits at least', () => {
   expect([0, 812, 1000, 4.2 * 2 ** 20, 143 * 2 ** 20, 1.7 * 2 ** 30].map(formatBytes)).toEqual(['0 B', '812 B', '1.0 KB', '4.2 MB', '143 MB', '1.7 GB']);
 });
+
+it("reads OpenCode's prompts from the end of its screen", () => {
+  const permission = '  ┃  △ Permission required\n  ┃  $ echo hi\n  ┃\n  ┃   Allow once   Always allow   Reject        ctrl+f fullscreen  ⇆ select  enter confirm\n  ┃                    ~/work/app:main\n\n';
+  const question = '  ┃  2. B\n  ┃\n  ┃  ↑↓ select  enter submit  esc dismiss\n  ┃                    ~/work/app:main\n';
+  const typing = '  ┃  press enter confirm\n  ┃\n  ┃  Build · Big Model\n  ╹▀▀▀▀▀▀▀▀\n  ~/work/app:main      ctrl+p commands\n';
+  expect([permission, question, typing].map((s) => blockedScreen(s, 'opencode'))).toEqual([true, true, false]);
+});

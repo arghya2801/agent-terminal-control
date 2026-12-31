@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { agents } from '../agent/agent.svelte';
+  import { agents, ask } from '../agent/agent.svelte';
   import Icon from '../lib/Icon.svelte';
   import { providerName } from '../lib/agents';
   import { formatTokens, formatUsd, modelLabel, monetary, sessionStats } from '../lib/costs';
   import { changesText, duration } from '../lib/format';
   import { machine, openInExplorer, openUrl, pullRequest, type GitChanges, type Machine, type PullRequest } from '../lib/ipc';
   import { loadCosts, planState } from '../lib/limits.svelte';
-  import { codexLimits, planLimits, resetsIn } from '../lib/plan';
+  import { codexLimits, planLimits, resetsIn, type PlanLimit } from '../lib/plan';
   import { appState } from '../lib/stores.svelte';
   import { side } from '../lib/viewed.svelte';
   import type { TabSummary } from '../types';
@@ -18,7 +18,9 @@
   const s = $derived(agents[tab.key]);
   const stats = $derived(session ? sessionStats(planState.costRows, session) : null);
   const ctx = $derived(session ? planState.context[session] : undefined);
-  const limits = $derived(tab.provider === 'codex' ? (planState.codex ? codexLimits(planState.codex) : []) : tab.provider && planState.claude ? planLimits(planState.claude) : []);
+  /** Of OpenCode's own plan, when it is signed in to one. Only a chat that is awake can ask. */
+  let own = $state<{ key: string; limits: PlanLimit[] } | null>(null);
+  const limits = $derived(tab.provider === 'opencode' ? (own?.key === tab.key ? own.limits : []) : tab.provider === 'codex' ? (planState.codex ? codexLimits(planState.codex) : []) : tab.provider === 'claude' && planState.claude ? planLimits(planState.claude) : []);
   const working = $derived(tab.activity === 'working');
   const running = $derived(s?.subagents.filter((a) => a.state === 'running').length ?? 0);
   /** What this chat has done, from its own items; a terminal tab has none. */
@@ -30,6 +32,14 @@
       calls: items.filter((i) => i.kind === 'tool').length,
       failed: items.filter((i) => i.kind === 'tool' && i.error && !i.declined).length,
     };
+  });
+
+  // Plain values: the tab is a new object after every change to any tab.
+  const key = $derived(tab.key);
+  const provider = $derived(tab.provider);
+  $effect(() => {
+    const of = key;
+    if (provider === 'opencode' && s?.ready && !s.dormant && !s.exited && !working) void ask<PlanLimit[]>(of, 'limits').then((limits) => (own = { key: of, limits }), () => {});
   });
 
   let pr = $state<PullRequest | null>(null);
@@ -124,6 +134,7 @@
     {#if s?.subagents.length}
       <button class="row" onclick={() => side.showAgent(null)}><Icon name="agent" size={14} /><span class="text">{s.subagents.length} {s.subagents.length === 1 ? 'subagent' : 'subagents'}</span>{#if running}<span class="value">{running} running</span>{/if}</button>
     {/if}
+    {#if provider === 'opencode'}<button class="row" onclick={() => (side.page = 'tools')}><Icon name="tool" size={14} /><span class="text">Tools and automations</span></button>{/if}
   </section>
 {/if}
 

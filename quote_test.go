@@ -30,7 +30,7 @@ func TestPowerShellReadsAQuotedStringBack(t *testing.T) {
 }
 
 func TestAgentCommandQuotesTheTask(t *testing.T) {
-	got, e := NewApp(t.TempDir()).AgentCommand("claude", "", false, "it\u2019s")
+	got, e := NewApp(t.TempDir()).AgentCommand("claude", "", false, "it\u2019s", true)
 	if e != nil || !strings.HasSuffix(got, " 'it\u2019\u2019s'") {
 		t.Fatal(got, e)
 	}

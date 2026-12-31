@@ -1,6 +1,7 @@
 <script lang="ts">
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { CLI_NAMES, cliState, updateCli } from './clis.svelte';
+  import { AGENTS } from './agents';
+  import { cliState, updateCli } from './clis.svelte';
   import { listTabs } from '../terminal/manager';
   import type { Cli } from '../types';
 
@@ -25,7 +26,7 @@
     }}
     onCancel={() => (asking = 0)}
   >
-    Update <strong>{CLI_NAMES[cli.provider]}</strong> to {cli.latest} with {asking} {asking === 1 ? 'tab' : 'tabs'} open? A running session can keep Windows from replacing the CLI, and stays on the old version until you reopen it.
+    Update <strong>{AGENTS[cli.provider].cli}</strong> to {cli.latest} with {asking} {asking === 1 ? 'tab' : 'tabs'} open? A running session can keep Windows from replacing the CLI, and stays on the old version until you reopen it.
   </ConfirmDialog>
 {/if}
 

@@ -18,7 +18,8 @@
   let { tab }: { tab: TabSummary } = $props();
 
   setContext('cwd', () => tab.cwd);
-  const s = $derived(agents[tab.key]);
+  const key = $derived(tab.key);
+  const s = $derived(agents[key]);
   const rows = $derived(tree(s?.subagents ?? []));
   const picked = $derived(side.agent ? s?.subagents.find((a) => a.id === side.agent || a.call === side.agent) : undefined);
   const chat = $derived(picked && s?.agentChat?.agent === picked.id ? s.agentChat.items : null);
@@ -29,7 +30,7 @@
   $effect(() => {
     void stamp;
     if (picked?.state === 'running') void s?.subagents;
-    if (picked) readAgents(tab.key, picked.id);
+    if (picked) readAgents(key, picked.id);
   });
 
   let box = $state<HTMLElement>();
