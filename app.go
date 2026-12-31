@@ -994,13 +994,6 @@ func (a *App) ConfigFiles(project string) []ConfigFile {
 				}
 			}
 		}
-		group = "Subfolders"
-		for _, d := range subfolders(project) {
-			rel, _ := filepath.Rel(project, d)
-			for _, f := range instructionFiles {
-				add(filepath.ToSlash(filepath.Join(rel, f)), filepath.Join(d, f), false)
-			}
-		}
 		group = "Memory"
 		// Claude names the folder after the project's path, with everything else a dash. A
 		// repo's worktrees share the repo's.
@@ -1015,20 +1008,44 @@ func (a *App) ConfigFiles(project string) []ConfigFile {
 	return out
 }
 
+// SubfolderConfigFiles lists the instruction files in the folders below project. It is apart
+// from ConfigFiles because a big project takes seconds when Windows has not cached its folders.
+func (a *App) SubfolderConfigFiles(project string) []ConfigFile {
+	out := []ConfigFile{}
+	if !filepath.IsAbs(project) {
+		return out
+	}
+	project = filepath.Clean(project)
+	for _, f := range inSubfolders(project) {
+		if _, e := os.Stat(f); e == nil {
+			rel, _ := filepath.Rel(project, f)
+			out = append(out, ConfigFile{filepath.ToSlash(rel), f, true, false, true, "Subfolders"})
+		}
+	}
+	return out
+}
+
 var instructionFiles = []string{"CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md"}
 
-// subfolders lists the folders below dir that can hold a project's own files, nearest first.
-// It stops after 5000, which a home folder passes in a moment.
-func subfolders(dir string) []string {
+// inSubfolders lists the instruction files below dir, nearest first. It reads each folder
+// once and stops after 5000, which a home folder passes in a moment.
+func inSubfolders(dir string) []string {
 	var out []string
-	for next := []string{dir}; len(next) > 0 && len(out) < 5000; next = next[1:] {
-		entries, _ := os.ReadDir(next[0])
+	next := []string{dir}
+	for i := 0; i < len(next) && i < 5000; i++ {
+		entries, _ := os.ReadDir(next[i])
+		here := map[string]bool{}
 		for _, e := range entries {
+			here[strings.ToLower(e.Name())] = true
 			switch name := strings.ToLower(e.Name()); {
 			case !e.IsDir(), strings.HasPrefix(name, "."), name == "node_modules", name == "vendor", name == "dist", name == "build", name == "target":
 			default:
-				p := filepath.Join(next[0], e.Name())
-				out, next = append(out, p), append(next, p)
+				next = append(next, filepath.Join(next[i], e.Name()))
+			}
+		}
+		for _, f := range instructionFiles {
+			if first, _, _ := strings.Cut(f, "/"); i > 0 && here[strings.ToLower(first)] {
+				out = append(out, filepath.Join(next[i], f))
 			}
 		}
 	}

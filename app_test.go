@@ -588,7 +588,7 @@ func TestConfigFiles(t *testing.T) {
 		os.WriteFile(p, nil, 0600)
 	}
 	groups := map[string]string{}
-	for _, f := range a.ConfigFiles(proj) {
+	for _, f := range append(a.ConfigFiles(proj), a.SubfolderConfigFiles(proj)...) {
 		groups[f.Label] = f.Group
 	}
 	for label, group := range map[string]string{"Project instructions": "This project", "Project instructions, in .claude": "This project", "Rule: go/tests": "This project", "Codex override": "This project", "web/CLAUDE.md": "Subfolders", "node_modules/x/CLAUDE.md": "", "Memory: MEMORY": "Memory"} {

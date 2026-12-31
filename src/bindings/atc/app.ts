@@ -516,6 +516,16 @@ export function StorageSuggested(): $CancellablePromise<$models.StorageEntry[]> 
 }
 
 /**
+ * SubfolderConfigFiles lists the instruction files in the folders below project. It is apart
+ * from ConfigFiles because a big project takes seconds when Windows has not cached its folders.
+ */
+export function SubfolderConfigFiles(project: string): $CancellablePromise<$models.ConfigFile[]> {
+    return $Call.ByID(1616439518, project).then(($result: any) => {
+        return $$createType5($result);
+    });
+}
+
+/**
  * SuggestSessionName asks a small model for a short name for a session (#195).
  */
 export function SuggestSessionName(file: string): $CancellablePromise<string> {
