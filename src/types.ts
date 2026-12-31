@@ -311,6 +311,7 @@ export interface ConfigFile {
   /** Offered even when missing. */
   global: boolean;
   project: boolean;
+  group: string;
 }
 
 export interface TerminalSettings {

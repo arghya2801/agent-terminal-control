@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -921,6 +922,8 @@ type ConfigFile struct {
 	// Global: offered even when missing, with Create.
 	Global  bool `json:"global"`
 	Project bool `json:"project"`
+	// Group is the heading it is listed under.
+	Group string `json:"group"`
 }
 
 var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
@@ -929,34 +932,93 @@ func (a *App) ConfigFiles(project string) []ConfigFile {
 	claude := core.ClaudeDir()
 	_, codex := core.Roots(a.getSettings())
 	var out []ConfigFile
-	inProject := false
-	add := func(label, path string, global bool) {
+	inProject, group := false, "All projects"
+	exists := func(path string) bool {
 		_, e := os.Stat(path)
-		if global || e == nil {
-			out = append(out, ConfigFile{label, path, e == nil, global, inProject})
+		return e == nil
+	}
+	add := func(label, path string, global bool) {
+		if there := exists(path); global || there {
+			out = append(out, ConfigFile{label, path, there, global, inProject, group})
 		}
 	}
 	each := func(label, dir string) {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
-		for _, f := range files {
-			add(label+strings.TrimSuffix(filepath.Base(f), ".md"), f, false)
-		}
+		_ = filepath.WalkDir(dir, func(f string, d fs.DirEntry, e error) error {
+			if e == nil && !d.IsDir() && strings.EqualFold(filepath.Ext(f), ".md") {
+				rel, _ := filepath.Rel(dir, f)
+				add(label+strings.TrimSuffix(filepath.ToSlash(rel), filepath.Ext(f)), f, false)
+			}
+			return nil
+		})
 	}
 	add("Claude settings", filepath.Join(claude, "settings.json"), true)
 	add("Claude instructions", filepath.Join(claude, "CLAUDE.md"), true)
 	add("Codex config", filepath.Join(codex, "config.toml"), true)
 	add("Codex instructions", filepath.Join(codex, "AGENTS.md"), true)
+	add("Codex override", filepath.Join(codex, "AGENTS.override.md"), false)
 	add("ATC styles", filepath.Join(a.config, "user.css"), true)
+	each("Rule: ", filepath.Join(claude, "rules"))
 	if filepath.IsAbs(project) {
-		inProject = true
-		add("Project instructions", filepath.Join(project, "CLAUDE.md"), true)
+		project = filepath.Clean(project)
+		inProject, group = true, "This project"
+		// Claude reads either place, and both when both are there.
+		inner := filepath.Join(project, ".claude", "CLAUDE.md")
+		add("Project instructions", filepath.Join(project, "CLAUDE.md"), !exists(inner))
+		add("Project instructions, in .claude", inner, false)
 		add("Instructions, only yours", filepath.Join(project, "CLAUDE.local.md"), true)
 		add("Codex instructions", filepath.Join(project, "AGENTS.md"), true)
+		add("Codex override", filepath.Join(project, "AGENTS.override.md"), false)
 		each("Rule: ", filepath.Join(project, ".claude", "rules"))
-		// Claude names the folder after the project's path, with everything else a dash.
-		each("Memory: ", filepath.Join(claude, "projects", notAlnum.ReplaceAllString(filepath.Clean(project), "-"), "memory"))
 		add("Project settings", filepath.Join(project, ".claude", "settings.json"), false)
 		add("Project local settings", filepath.Join(project, ".claude", "settings.local.json"), false)
+		group = "Folders above"
+		// Not the drive's root, and not your own file, listed above.
+		mine, _ := os.Stat(filepath.Join(core.Home(), ".claude", "CLAUDE.md"))
+		for d := filepath.Dir(project); filepath.Dir(d) != d; d = filepath.Dir(d) {
+			for _, f := range instructionFiles {
+				p := filepath.Join(d, f)
+				if st, e := os.Stat(p); e == nil && !os.SameFile(st, mine) {
+					add(filepath.Base(d)+"/"+f, p, false)
+				}
+			}
+		}
+		group = "Subfolders"
+		for _, d := range subfolders(project) {
+			rel, _ := filepath.Rel(project, d)
+			for _, f := range instructionFiles {
+				add(filepath.ToSlash(filepath.Join(rel, f)), filepath.Join(d, f), false)
+			}
+		}
+		group = "Memory"
+		// Claude names the folder after the project's path, with everything else a dash. A
+		// repo's worktrees share the repo's.
+		homes := []string{project}
+		if repo := core.WorktreeRepo(project); repo != "" {
+			homes = append(homes, repo)
+		}
+		for _, d := range homes {
+			each("Memory: ", filepath.Join(claude, "projects", notAlnum.ReplaceAllString(d, "-"), "memory"))
+		}
+	}
+	return out
+}
+
+var instructionFiles = []string{"CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md"}
+
+// subfolders lists the folders below dir that can hold a project's own files, nearest first.
+// It stops after 5000, which a home folder passes in a moment.
+func subfolders(dir string) []string {
+	var out []string
+	for next := []string{dir}; len(next) > 0 && len(out) < 5000; next = next[1:] {
+		entries, _ := os.ReadDir(next[0])
+		for _, e := range entries {
+			switch name := strings.ToLower(e.Name()); {
+			case !e.IsDir(), strings.HasPrefix(name, "."), name == "node_modules", name == "vendor", name == "dist", name == "build", name == "target":
+			default:
+				p := filepath.Join(next[0], e.Name())
+				out, next = append(out, p), append(next, p)
+			}
+		}
 	}
 	return out
 }

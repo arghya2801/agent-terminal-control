@@ -41,7 +41,9 @@ window's dark mode directly (`w32.SetTheme`).
 `ReadTextFile` and `WriteTextFile` back the Edit file button on Edit and Write calls. Both
 take an absolute local path (no UNC) to an existing regular file, not a symlink, of at most
 2 MB; read needs valid UTF-8, write never creates a file and rewrites it in place so its
-mode and ACLs stay. The page re-reads before saving and refuses if the file changed. HTML
+mode and ACLs stay. The page re-reads before saving and refuses if the file changed. The
+Instructions page (`ProjectFiles.svelte`) edits Markdown in Milkdown, which writes a whole file
+its own way, so `mergeMarkdown.ts` puts only the edited blocks into the original. HTML
 pages, images and CSV files open in the chat, or enlarged over it (`Viewer.svelte`), which
 asks `ViewFile` every 2 s whether the file changed. A page is a sandboxed `srcdoc` frame
 (`src/lib/preview.ts`): Go puts what it loads from its own folder into it as data URLs, and

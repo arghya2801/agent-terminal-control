@@ -41,6 +41,12 @@ func worktree(dir string) (root, repo, branch string) {
 	}
 }
 
+// WorktreeRepo is the repo that dir is a worktree of, or empty.
+func WorktreeRepo(dir string) string {
+	_, repo, _ := worktree(dir)
+	return repo
+}
+
 // links remembers each worktree folder's repo in worktrees.json, so its sessions stay with
 // the repo after the worktree is deleted.
 var links struct {
