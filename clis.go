@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,13 +38,14 @@ type Cli struct {
 	Outdated  bool   `json:"outdated"`
 }
 
-// CliVersions compares the Claude and Codex CLIs with their latest releases on npm, which
-// native installs share version numbers with.
+// CliVersions compares the agent CLIs with their latest releases on npm, which native
+// installs share version numbers with.
 func (a *App) CliVersions() []Cli {
 	s := a.getSettings()
-	clis := []Cli{{Provider: "claude"}, {Provider: "codex"}}
+	clis := make([]Cli, len(core.Providers))
 	var wg sync.WaitGroup
-	for i := range clis {
+	for i, p := range core.Providers {
+		clis[i].Provider = p
 		wg.Go(func() { clis[i].check(core.Str(core.Obj(s[clis[i].Provider])["command"])) })
 	}
 	wg.Wait()
@@ -62,16 +65,21 @@ func (c *Cli) check(command string) {
 	if e != nil {
 		return
 	}
-	out, _ := cmd.Output()
+	out, e := cmd.Output()
+	if e != nil {
+		slog.Warn("CLI version not read", "path", path, "error", e)
+	}
 	c.Installed = versionText.FindString(string(out))
-	c.Latest, _ = latestCli(c.Provider)
+	if c.Latest, e = latestCli(c.Provider); e != nil {
+		slog.Warn("latest CLI version not read", "provider", c.Provider, "error", e)
+	}
 	c.Outdated = c.Installed != "" && c.Latest != "" && newer(c.Latest, c.Installed)
 }
 
 // CliUpdate runs the CLI's own `update`, which knows how it was installed, and returns the
 // end of what it said. A standalone Codex gets its installer run directly instead (#398).
 func (a *App) CliUpdate(provider string) (string, error) {
-	if provider != "claude" && provider != "codex" {
+	if !slices.Contains(core.Providers, provider) {
 		return "", fmt.Errorf("unknown agent %q", provider)
 	}
 	s := a.getSettings()
@@ -94,7 +102,9 @@ func (a *App) CliUpdate(provider string) (string, error) {
 	}
 	// An installer left running in the background must not hold the output open.
 	cmd.WaitDelay = 5 * time.Second
+	slog.Info("CLI update", "provider", provider, "exe", cmd.Path)
 	out, e := cmd.CombinedOutput()
+	slog.Info("CLI update ended", "provider", provider, "error", e)
 	said := []rune(strings.TrimSpace(ansi.ReplaceAllString(string(out), "")))
 	said = said[max(0, len(said)-400):]
 	if e != nil {
@@ -131,9 +141,11 @@ func standaloneHome(path string) string {
 
 // latestCli is the newest release on the channel the CLI updates from.
 func latestCli(provider string) (string, error) {
-	pkg := "@openai/codex/latest"
+	pkg := map[string]string{"claude": "@anthropic-ai/claude-code/", "codex": "@openai/codex/", "opencode": "@opencode/cli/"}[provider]
 	if provider == "claude" {
-		pkg = "@anthropic-ai/claude-code/" + claudeChannel()
+		pkg += claudeChannel()
+	} else {
+		pkg += "latest"
 	}
 	client := http.Client{Timeout: 15 * time.Second}
 	res, e := client.Get(npmRegistry + pkg)
@@ -151,12 +163,8 @@ func latestCli(provider string) (string, error) {
 
 // claudeChannel is "stable" when Claude Code's own settings ask for it, else "latest".
 func claudeChannel() string {
-	dir := os.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		dir = filepath.Join(core.Home(), ".claude")
-	}
 	var s struct{ AutoUpdatesChannel string }
-	b, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
+	b, _ := os.ReadFile(filepath.Join(core.ClaudeDir(), "settings.json"))
 	if json.Unmarshal(b, &s); s.AutoUpdatesChannel == "stable" {
 		return "stable"
 	}

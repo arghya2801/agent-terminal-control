@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -38,6 +39,12 @@ func (a *App) AccountSave(acc core.Account) (core.Account, error) {
 	if acc.Kind != "oauth" && acc.Kind != "apiKey" {
 		return acc, fmt.Errorf("unknown account kind: %s", acc.Kind)
 	}
+	// Before the lock: it asks Anthropic, and every other save would wait for the answer.
+	if acc.Secret != "" {
+		if e := checkSecret(acc); e != nil {
+			return acc, e
+		}
+	}
 	a.diskMu.Lock()
 	defer a.diskMu.Unlock()
 	list, e := core.LoadAccounts(a.config)
@@ -53,8 +60,6 @@ func (a *App) AccountSave(acc core.Account) (core.Account, error) {
 	}
 	if acc.Secret == "" {
 		acc.Secret = list[i].Secret
-	} else if e := checkSecret(acc); e != nil {
-		return acc, e
 	}
 	if i < 0 {
 		acc.ID = fmt.Sprintf("a%d", time.Now().UnixNano())
@@ -62,7 +67,9 @@ func (a *App) AccountSave(acc core.Account) (core.Account, error) {
 	} else {
 		list[i] = acc
 	}
-	return acc.Masked(), core.SaveAccounts(a.config, list)
+	e = core.SaveAccounts(a.config, list)
+	slog.Info("account saved", "id", acc.ID, "kind", acc.Kind, "new", i < 0, "error", e)
+	return acc.Masked(), e
 }
 
 func (a *App) AccountRemove(id string) error {
@@ -72,11 +79,15 @@ func (a *App) AccountRemove(id string) error {
 	if e != nil {
 		return e
 	}
+	slog.Info("account removed", "id", id)
 	return core.SaveAccounts(a.config, slices.DeleteFunc(list, func(x core.Account) bool { return x.ID == id }))
 }
 
 func (a *App) account(id string) (core.Account, bool) {
-	list, _ := core.LoadAccounts(a.config)
+	list, e := core.LoadAccounts(a.config)
+	if e != nil {
+		slog.Error("accounts not read", "error", e)
+	}
 	i := slices.IndexFunc(list, func(x core.Account) bool { return x.ID == id })
 	if id == "" || i < 0 {
 		return core.Account{}, false
@@ -105,6 +116,9 @@ func envList(m map[string]string) []string {
 	return out
 }
 
+// A variable so tests can stand in for Anthropic.
+var keyCheckURL = "https://api.anthropic.com/v1/models"
+
 // checkSecret catches a key pasted into the wrong kind, and an API key Anthropic rejects.
 // A network failure is not the key's fault, so it does not stop the save.
 func checkSecret(acc core.Account) error {
@@ -119,11 +133,12 @@ func checkSecret(acc core.Account) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", "https://api.anthropic.com/v1/models", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", keyCheckURL, nil)
 	req.Header.Set("x-api-key", acc.Secret)
 	req.Header.Set("anthropic-version", "2023-06-01")
 	res, e := http.DefaultClient.Do(req)
 	if e != nil {
+		slog.Warn("API key not checked", "error", e)
 		return nil
 	}
 	res.Body.Close()

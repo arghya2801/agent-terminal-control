@@ -8,6 +8,7 @@ import { Account as AccountModel } from '../bindings/atc/internal/core/models';
 import { Options } from '../bindings/atc/internal/pty/models';
 import { Channel } from './desktop';
 import { localPath } from './links';
+import { inOrder, joined } from './ordered';
 import { viewable, viewer } from './viewed.svelte';
 import type { Account, AgentProvider, Cli, ConfigFile, CostRow, IndexSnapshot, PtyEvent, Settings, SpawnOpts, StatsSnapshot } from '../types';
 import type { AgentEvent } from '../../sidecar/protocol';
@@ -33,7 +34,7 @@ export function secretRemove(project: string, name: string): Promise<void> { ret
 /** The path of a new file with the secret; an empty value takes the kept one. */
 export function secretGive(project: string, name: string, value: string, keep: boolean): Promise<string> { return App.SecretGive(project, name, value, keep); }
 
-export function ptyWrite(id: string, data: string): Promise<void> { return App.PtyWrite(id, data); }
+export const ptyWrite = joined((id: string, data: string): Promise<void> => App.PtyWrite(id, data));
 
 /** Start a Claude or Codex session in the sidecar, resuming `session` when set. */
 export function agentOpen(provider: AgentProvider, cwd: string, o: { session?: string | null; chat?: boolean; model?: string; effort?: string; account?: string }, events: Channel<AgentEvent>): Promise<string> {
@@ -74,16 +75,20 @@ export function indexSnapshot(): Promise<IndexSnapshot> { return App.IndexScan(f
 export function indexRefresh(force = false): Promise<IndexSnapshot> { return App.IndexScan(force); }
 
 export function settingsGet(): Promise<Settings> { return App.SettingsGet() as unknown as Promise<Settings>; }
+/** Why settings.json last failed to load, or ''. */
+export function settingsError(): Promise<string> { return App.SettingsError(); }
 
-export function settingsSet(settings: Settings): Promise<void> { return App.SettingsSet(settings); }
+export const settingsSet = inOrder((settings: Settings): Promise<void> => App.SettingsSet(settings));
 
 export function notesGet(): Promise<string> { return App.NotesGet(); }
 
-export function notesSet(text: string): Promise<void> { return App.NotesSet(text); }
+export const notesSet = inOrder((text: string): Promise<void> => App.NotesSet(text));
 
 export function openInExplorer(path: string): Promise<void> { return App.OpenInExplorer(path); }
 
 export function configFiles(project: string): Promise<ConfigFile[]> { return App.ConfigFiles(project); }
+
+export function subfolderConfigFiles(project: string): Promise<ConfigFile[]> { return App.SubfolderConfigFiles(project); }
 
 export function createConfigFile(path: string, project = ''): Promise<void> { return App.CreateConfigFile(project, path); }
 
@@ -113,7 +118,7 @@ export function firstRun(): Promise<boolean> { return App.FirstRun(); }
 export function appVersion(): Promise<string> { return App.Version(); }
 export function openUrl(url: string): Promise<void> { return App.OpenURL(url); }
 export function openPath(path: string): Promise<void> { return App.OpenPath(path); }
-/** A link from rendered text: a page, image or table opens beside the chat, another local path
+/** A link from rendered text: a page, image or table opens over the chat, another local path
  *  with its default app, anything else in the browser. */
 export async function openLink(url: string, cwd?: string | null): Promise<void> {
   const path = localPath(url, cwd);
@@ -137,6 +142,8 @@ export function openSettingsFile(): Promise<void> { return App.OpenSettingsFile(
 
 /** Token use and list-price cost per (UTC hour, project, model), across all transcripts. */
 export function usageCosts(): Promise<CostRow[]> { return App.UsageCosts(); }
+/** Why those rows lack older sessions, or ''. */
+export function usageHistoryError(): Promise<string> { return App.UsageHistoryError(); }
 
 /** Each session's context window on its latest request, by `provider:sessionId`. */
 export function usageContext(): Promise<Record<string, { used: number; window: number; first?: number }>> { return App.UsageContext(); }
@@ -165,7 +172,9 @@ export function appendLog(line: string): Promise<void> { return App.AppendLog(li
 export function shells(): Promise<string[]> { return App.Shells(); }
 
 /** With `chat`, the agent starts with the chat arguments from settings: no tools for Claude, a read-only sandbox for Codex. */
-export function agentCommand(provider: AgentProvider, sessionId: string | null = null, chat = false): Promise<string> { return App.AgentCommand(provider, sessionId ?? '', chat); }
+/** `run`: it is about to run, not only copied. */
+export function agentCommand(provider: AgentProvider, sessionId: string | null = null, chat = false, task = '', run = true): Promise<string> { return App.AgentCommand(provider, sessionId ?? '', chat, task, run); }
+export function signInCommand(): Promise<string> { return App.SignInCommand(); }
 
 export interface GitChanges { files: number; insertions: number; deletions: number; untracked: number; /** The commit, when no branch is checked out. */ branch: string }
 
@@ -179,13 +188,15 @@ export interface Machine { cpu: number; memoryUsed: number; memoryTotal: number;
 /** How busy this computer is, and how full the drive that holds `dir`. */
 export function machine(dir: string): Promise<Machine> { return App.Machine(dir); }
 
-/** A file or folder in Settings > Storage. An empty `kind` cannot be deleted; storage.go lists the rest. */
+/** A file or folder on the Free disk space page. An empty `kind` cannot be deleted; storage.go lists the rest. */
 export interface StorageEntry { name: string; path: string; dir: boolean; size: number; files: number; modified: number; kind: string; note: string }
 /** The folders ATC and the agents fill, without their sizes. */
 export async function storageRoots(): Promise<StorageEntry[]> { return (await App.StorageRoots()) ?? []; }
 /** What is in a folder, largest first. */
 export async function storageFolder(path: string): Promise<StorageEntry[]> { return (await App.StorageFolder(path)) ?? []; }
 /** Files made again when needed, and temporary ones unchanged for a week. */
+export function storageScan(force: boolean): Promise<void> { return App.StorageScan(force); }
+
 export async function storageSuggested(): Promise<StorageEntry[]> { return (await App.StorageSuggested()) ?? []; }
 /** Answers with what could not be deleted. */
 export async function storageDelete(paths: string[], forGood: boolean): Promise<{ path: string; error: string }[]> { return (await App.StorageDelete(paths, forGood)) ?? []; }

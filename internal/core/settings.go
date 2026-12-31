@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -41,7 +42,7 @@ func Defaults() Object {
 	return Object{
 		"version":  1,
 		"projects": Object{"claudeProjectsDir": nil, "pinned": []any{}, "names": Object{}, "sessionNames": Object{}, "sessionAccounts": Object{}, "archived": []any{}, "pinnedSessions": []any{}, "snoozed": Object{}},
-		"ui": Object{"sidebarWidth": 260, "viewerWidth": 440, "sidebarOpen": true, "sessionsPerProject": 15, "zoom": 1.0, "notifications": true, "restoreTabs": true, "theme": "ATC Dark", "groupSubfolders": false, "groupByBranch": false, "sidebarView": "open", "animations": "system", "animationSpeed": 1.0,
+		"ui": Object{"sidebarWidth": 260, "viewerWidth": 300, "sidebarOpen": true, "sessionsPerProject": 15, "zoom": 1.0, "notifications": true, "restoreTabs": true, "theme": "ATC Dark", "groupSubfolders": false, "groupByBranch": false, "sidebarView": "open", "machineView": "tiles", "animations": "system", "animationSpeed": 1.0,
 			"usageResetTime": true, "showTabBar": false, "outputGraph": true, "taskAgent": "claude", "taskProject": "", "newTabIn": "home", "confirmClose": true, "agentView": "chat", "confirmSwitch": true,
 			"toasts": true, "toastSeconds": 6, "limitsRefreshSec": 300, "codexRefreshSec": 300, "renameModel": "haiku",
 			"chatFontSize": 13, "chatFontFamily": "", "accent": "", "backdrop": "mica", "stateShapes": false,
@@ -66,13 +67,17 @@ func Defaults() Object {
 		"config": Object{"extraFiles": []any{}},
 		"claude": Object{"enabled": true, "command": "claude", "args": []any{}, "chatArgs": []any{"--tools=", "--strict-mcp-config"}, "resumeArgs": []any{"--resume", "{session}"}, "scratchDir": nil, "atcLabel": true, "account": "", "defaultEffort": "medium"},
 		"codex":  Object{"enabled": true, "command": "codex", "args": []any{}, "chatArgs": []any{"--sandbox", "read-only"}, "resumeArgs": []any{"resume", "{session}"}, "homeDir": nil, "defaultEffort": "medium"},
+		// Off until asked for. Its terminal resumes a session, or starts one.
+		"opencode": Object{"enabled": false, "command": "opencode", "args": []any{}, "resumeArgs": []any{"--session", "{session}"}, "defaultEffort": ""},
 	}
 }
+
+// Providers are the agents ATC runs, in the order it lists them.
+var Providers = []string{"claude", "codex", "opencode"}
+
+// Merge lays src over dst. Keys dst lacks are kept: a newer ATC sharing the file wrote them.
 func Merge(dst, src Object) {
 	for k, v := range src {
-		if _, ok := dst[k]; !ok {
-			continue
-		}
 		if m, ok := v.(map[string]any); ok {
 			if d, ok := dst[k].(map[string]any); ok {
 				if k == "names" || k == "sessionNames" || k == "sessionAccounts" || k == "keys" || k == "projectThemes" || k == "profiles" || k == "snoozed" {
@@ -107,6 +112,12 @@ func Save(path string, v any) error {
 		return e
 	}
 	return WriteFile(path, b)
+}
+
+// KeepBad copies a file that does not load to path.bad-<time>, before anything writes over it.
+func KeepBad(path string, b []byte) (string, error) {
+	bad := path + ".bad-" + time.Now().Format("20060102-150405.000")
+	return bad, WriteFile(bad, b)
 }
 
 // WriteFile replaces path atomically.
@@ -199,12 +210,20 @@ func ProjectionChanged(prev, next Object, config string) bool {
 		b, _ := json.Marshal(next[k])
 		return string(a) == string(b)
 	}
-	return !same("projects") || !same("codex") || Scratch(prev, config) != Scratch(next, config)
+	return !same("projects") || !same("codex") || !same("opencode") || Scratch(prev, config) != Scratch(next, config)
+}
+
+// ClaudeDir is where Claude Code keeps its files.
+func ClaudeDir() string {
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		return d
+	}
+	return filepath.Join(Home(), ".claude")
 }
 func Roots(s Object) (string, string) {
 	c := Str(Obj(s["projects"])["claudeProjectsDir"])
 	if strings.TrimSpace(c) == "" {
-		c = filepath.Join(Home(), ".claude", "projects")
+		c = filepath.Join(ClaudeDir(), "projects")
 	}
 	x := Str(Obj(s["codex"])["homeDir"])
 	if strings.TrimSpace(x) == "" {
@@ -225,7 +244,12 @@ func Scratch(s Object, config string) string {
 // Chats is where ATC started chat sessions before they moved into the scratch directory.
 // Still indexed, so those older chats stay in the Scratch view.
 func Chats(config string) string { return filepath.Join(config, "chats") }
-func Quote(s string) string      { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
+// PowerShell takes the curly single quotes as quotes too.
+var quotes = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
+
+// Quote makes s one literal PowerShell string.
+func Quote(s string) string { return "'" + quotes.Replace(s) + "'" }
 func Argument(s string) string {
 	if s == "" {
 		return Quote(s)
@@ -244,17 +268,17 @@ func Argument(s string) string {
 func AgentCommand(s Object, provider, session string, chat bool) string {
 	cfg := Obj(s[provider])
 	exe := Str(cfg["command"])
-	if exe != "claude" && exe != "codex" {
+	if !slices.Contains(Providers, exe) {
 		exe = "& " + Quote(exe)
 	}
 	parts := []string{exe}
 	if provider == "codex" {
 		parts = append(parts, "--no-daemon")
 	}
-	// Before the args, so an effort given there still wins.
+	// Before the args, so an effort given there still wins. OpenCode's terminal takes none.
 	if e := Str(cfg["defaultEffort"]); e != "" && provider == "codex" {
 		parts = append(parts, "-c", Argument("model_reasoning_effort="+e))
-	} else if e != "" {
+	} else if e != "" && provider == "claude" {
 		parts = append(parts, "--effort", Argument(e))
 	}
 	add := func(key string) {
@@ -273,6 +297,13 @@ func AgentCommand(s Object, provider, session string, chat bool) string {
 	if provider == "codex" && strings.TrimSpace(Str(cfg["homeDir"])) != "" {
 		_, h := Roots(s)
 		cmd = "$env:CODEX_HOME = " + Quote(h) + "; " + cmd
+	}
+	// OpenCode's terminal would start its shared server as its own child, and closing the
+	// tab would stop it for every other session.
+	if provider == "opencode" && !slices.ContainsFunc(Arr(cfg["args"]), func(a any) bool {
+		return strings.HasPrefix(Str(a), "--standalone") || strings.HasPrefix(Str(a), "--server")
+	}) {
+		cmd = exe + " service start | Out-Null; " + cmd
 	}
 	return cmd
 }

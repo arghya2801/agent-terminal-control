@@ -1,26 +1,18 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { clip, emit, firstLine, log, summarize, textOf } from './events.ts';
+import { clip, emit, firstLine, killTree, log, spawnCli, summarize, textOf, type AgentSession, type Launch } from './events.ts';
 import type { AgentEvent, AgentRequest, Answer, BackgroundTask, ChatItem, Image, Model, SubAgent, Tokens } from './protocol.ts';
 import { Calls, codexTools } from './tools.ts';
 
 type Out = (ev: AgentEvent) => void;
 type Obj = Record<string, any>;
-/** How a Codex process starts, from settings: the CLI, its arguments, extra environment. */
-type Launch = { cwd: string; exe: string; args: string[]; env?: Record<string, string> };
 
-/** `codex app-server` with `server` flags. ATC passes npm's codex.js, not its .cmd shim; a
- *  shim given by path only starts through cmd.exe, so each argument is quoted for it. */
+/** `codex app-server` with `server` flags. */
 function spawnCodex(o: Launch, server: string[]): ChildProcessWithoutNullStreams {
   // Without it Codex has no tool to ask questions with. `-c`, not `--enable`: a CLI that lacks
   // the feature ignores the setting instead of refusing to start.
   const args = ['app-server', '-c', 'features.default_mode_request_user_input=true', ...server];
-  const opts = { cwd: o.cwd, env: { ...process.env, ...o.env }, windowsHide: true };
-  if (o.exe.endsWith('.js')) return spawn(process.execPath, [o.exe, ...args], opts);
-  const shim = /\.(cmd|bat)$/i.test(o.exe);
-  // ponytail: cmd.exe still expands %VAR% inside quotes; resolve the shim if that matters.
-  const quote = (a: string) => `"${a.replace(/"/g, '""')}"`;
-  return spawn(shim ? quote(o.exe) : o.exe, shim ? args.map(quote) : args, { ...opts, shell: shim });
+  return spawnCli(o.exe, args, { cwd: o.cwd, env: { ...process.env, ...o.env }, windowsHide: true });
 }
 
 const toModel = (m: Obj): Model => ({
@@ -168,6 +160,8 @@ class Server {
     this.proc = spawnCodex(o, args);
     this.exited = new Promise((done) => (this.proc.once('exit', () => done()), this.proc.once('error', () => done())));
     this.proc.stderr.on('data', (d) => log('codex:', String(d).trimEnd()));
+    log('codex app-server', this.proc.pid, key ? 'reader' : 'tab', 'starting');
+    this.proc.on('exit', (code, signal) => log('codex app-server', this.proc.pid, 'ended:', code ?? signal));
     this.proc.on('exit', (code) => this.end(code ? `Codex exited with ${code}` : undefined));
     this.proc.on('error', (e) => this.end(`Can't start Codex: ${e.message}`));
     // A write to a server that has exited fails here, not as an uncaught EPIPE.
@@ -242,6 +236,7 @@ class Server {
   private end(message?: string) {
     if (this.dead) return;
     this.dead = true;
+    if (message) log('codex app-server', this.proc.pid, message);
     if (readers.get(this.key) === this) readers.delete(this.key);
     for (const c of this.calls.values()) c.reject(new Error(message ?? 'Codex exited'));
     if (!this.key) for (const s of this.sessions) s.ended(message);
@@ -258,17 +253,15 @@ class Server {
     return this.exited;
   }
 
-  /** On Windows kill() ends only codex.js (or cmd.exe), which never forwards it, and the
-   *  native codex.exe would keep holding its threads. */
+  /** The native codex.exe left behind would keep holding its threads. */
   kill() {
-    if (process.platform !== 'win32' || !this.proc.pid) return void this.proc.kill();
-    spawn('taskkill', ['/T', '/F', '/PID', String(this.proc.pid)], { windowsHide: true }).on('error', () => this.proc.kill());
+    killTree(this.proc);
   }
 }
 
 /** One Codex thread through `codex app-server`, the protocol Codex's own editor
  *  extensions use. Config, approvals and session files are the CLI's own. */
-export class Codex {
+export class Codex implements AgentSession {
   private id: string;
   private o: Launch & { resume?: string; tools?: boolean };
   /** The app-server flags, and the thread settings from the TUI flags. */
@@ -365,8 +358,8 @@ export class Codex {
   private async start() {
     const o = this.o;
     const [skills, models, read] = await Promise.all([
-      this.reader.call('skills/list', { cwds: [o.cwd] }).catch(() => ({ data: [] })),
-      this.reader.call('model/list', {}).catch(() => ({ data: [] })),
+      this.reader.call('skills/list', { cwds: [o.cwd] }).catch((e) => (log(this.id, 'skills:', String(e)), { data: [] })),
+      this.reader.call('model/list', {}).catch((e) => (log(this.id, 'models:', String(e)), { data: [] })),
       o.resume ? this.reader.call('thread/read', { threadId: o.resume, includeTurns: true }) : null,
     ]);
     if (this.closing) return;
@@ -640,6 +633,10 @@ export class Codex {
   interrupt() {
     this.stop = !this.turn;
     if (this.turn && this.server) void this.call('turn/interrupt', { threadId: this.thread, turnId: this.turn }).catch((e) => log(this.id, 'interrupt:', String(e)));
+  }
+
+  btw(question: string) {
+    this.live({ t: 'btw', question, error: 'Codex has no /btw' });
   }
 
   /** The preset applies from the next turn, which carries it. */

@@ -101,17 +101,6 @@ func TestEnsureBunDownloadsOnceForConcurrentChats(t *testing.T) {
 	}
 }
 
-func TestOlder(t *testing.T) {
-	for _, c := range []struct {
-		v, min string
-		want   bool
-	}{{"1.3.14", "1.4.0", true}, {"1.4.0", "1.4.0", false}, {"1.4.5", "1.4.0", false}, {"1.4.0-canary.1", "1.4.0", false}, {"2.0", "1.4.0", false}, {"1.4", "1.4.1", true}} {
-		if got := older(c.v, c.min); got != c.want {
-			t.Errorf("older(%s, %s) = %v", c.v, c.min, got)
-		}
-	}
-}
-
 func TestAgentRuntimeOrder(t *testing.T) {
 	bin := t.TempDir()
 	node := filepath.Join(bin, "node.exe")

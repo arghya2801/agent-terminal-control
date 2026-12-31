@@ -7,7 +7,8 @@
   import { appState } from './stores.svelte';
   import { viewable, viewer, type Viewed } from './viewed.svelte';
 
-  let { shown }: { shown: Viewed } = $props();
+  /** `inline`: a card in the chat, as tall as what it shows, up to a limit. */
+  let { shown, inline = false, onShow }: { shown: Viewed; inline?: boolean; onShow: (v: Viewed | null) => void } = $props();
 
   const path = $derived('path' in shown ? shown.path : null);
   const title = $derived('path' in shown ? shown.path.split('\\').pop()! : shown.title);
@@ -17,6 +18,7 @@
   let actual = $state(false);
   let rowsShown = $state(500);
   let frame = $state<HTMLIFrameElement>();
+  let height = $state(320);
 
   const kind = $derived('path' in shown ? loaded?.kind : shown.kind);
   const text = $derived('path' in shown ? (loaded?.text ?? '') : shown.text);
@@ -50,23 +52,29 @@
 
   /** A link clicked in the page. A script can send one too, so only right after a real click. */
   function onMessage(e: MessageEvent) {
+    if (!frame || e.source !== frame.contentWindow) return;
+    if (Number.isFinite(e.data?.atcHeight)) height = Math.min(640, Math.max(80, e.data.atcHeight));
     const href = e.data?.atcLink;
-    if (!frame || e.source !== frame.contentWindow || typeof href !== 'string' || !navigator.userActivation.isActive) return;
+    if (typeof href !== 'string' || !navigator.userActivation.isActive) return;
     if (/^https?:/i.test(href)) return void openUrl(href).catch((err) => (appState.error = String(err)));
     const to = path && localPath(href.replace(/[?#].*$/, ''), path.replace(/\\[^\\]*$/, ''));
-    if (to && viewable(to)) viewer.shown = { path: to };
+    if (to && viewable(to)) onShow({ path: to });
   }
 </script>
 
 <svelte:window onmessage={onMessage} />
 
+<div class="viewer" class:inline>
 <header>
   <span class="name" title={path ?? undefined}>{title}</span>
   {#if path}
     <button class="tool" onclick={() => load(path, true)} title="Reload" aria-label="Reload"><Icon name="refresh" size={14} /></button>
     <button class="tool" onclick={() => openPath(path).catch((e) => (appState.error = String(e)))} title="Open in its own app" aria-label="Open in its own app"><Icon name="globe" size={14} /></button>
   {/if}
-  <button class="tool" onclick={() => (viewer.shown = null)} title="Close" aria-label="Close the viewer"><Icon name="close" size={14} /></button>
+  {#if inline}
+    <button class="tool" onclick={() => (viewer.shown = shown)} title="Enlarge" aria-label="Enlarge {title}"><Icon name="expand" size={14} /></button>
+    <button class="tool" onclick={() => onShow(null)} title="Close" aria-label="Close the preview"><Icon name="close" size={14} /></button>
+  {/if}
 </header>
 {#if error}
   <p class="note err">{error}</p>
@@ -75,9 +83,9 @@
     <p class="note">This page loads files from the web, which is off. <button class="btn" onclick={() => (online = true)}>Load them</button></p>
   {/if}
   <!-- Keyed: a new policy needs a new document. -->
-  {#key page}<iframe bind:this={frame} {title} sandbox="allow-scripts" srcdoc={page}></iframe>{/key}
+  {#key page}<iframe bind:this={frame} {title} sandbox="allow-scripts" srcdoc={page} style:height={inline ? `${height}px` : undefined}></iframe>{/key}
 {:else if kind === 'image'}
-  <button class="image" class:actual onclick={() => (actual = !actual)} title={actual ? 'Fit to the pane' : 'Show at its own size'}><img src={text} alt={title} /></button>
+  <button class="image" class:actual onclick={() => (actual = !actual)} title={actual ? 'Fit' : 'Show at its own size'}><img src={text} alt={title} /></button>
 {:else if kind === 'csv'}
   <div class="table">
     <table>
@@ -94,8 +102,26 @@
     {#if rows.length - 1 > rowsShown}<button class="btn" onclick={() => (rowsShown += 2000)}>Showing the first {rowsShown.toLocaleString()}. Show more</button>{/if}
   </p>
 {/if}
+</div>
 
 <style>
+  .viewer {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .viewer.inline {
+    max-height: 680px;
+    margin: 6px 0 10px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: calc(10px * var(--radius-scale, 1));
+  }
+  .inline iframe {
+    flex: none;
+  }
   header {
     display: flex;
     flex: none;

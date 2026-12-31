@@ -32,6 +32,22 @@
   const total = $derived((files ?? []).reduce((n, f) => ({ add: n.add + f.add, del: n.del + f.del }), { add: 0, del: 0 }));
   const size = (f: DiffFile) => f.hunks.reduce((n, h) => n + h.lines.length, 0);
   const isOpen = (f: DiffFile) => opened[f.path] ?? size(f) <= FOLD;
+  const anyOpen = $derived((files ?? []).some(isOpen));
+
+  let list = $state<HTMLElement>();
+  const rows: Record<string, HTMLElement | null> = {};
+  function show(f: DiffFile) {
+    opened[f.path] = true;
+    rows[f.path]?.scrollIntoView({ block: 'start' });
+  }
+  /** Files that have been near the window. The rest hold their place empty: drawing every
+   *  line of a large change at once freezes the app. */
+  let drawn = $state<Record<string, boolean>>({});
+  function near(el: HTMLElement, path: string) {
+    const seen = new IntersectionObserver(([e]) => e.isIntersecting && ((drawn[path] = true), seen.disconnect()), { root: list, rootMargin: '800px' });
+    seen.observe(el);
+    return { destroy: () => seen.disconnect() };
+  }
 
   let seq = 0;
   async function load() {
@@ -62,7 +78,7 @@
   $effect(() => {
     if (key === tab.key) return;
     key = tab.key;
-    untrack(() => (drop(), (files = null), (opened = {}), void load()));
+    untrack(() => (drop(), (files = null), (opened = {}), (drawn = {}), void load()));
   });
   function drop() {
     picked = null;
@@ -90,16 +106,28 @@
 
 <div class="top">
   <span class="sum">{#if files?.length}{files.length} {files.length === 1 ? 'file' : 'files'} <ins>+{total.add}</ins> <del>−{total.del}</del>{:else}Uncommitted changes{/if}</span>
+  {#if files?.length}<button class="btn" onclick={() => ((drawn = {}), (opened = Object.fromEntries(files!.map((f) => [f.path, !anyOpen]))))}>{anyOpen ? 'Collapse all' : 'Expand all'}</button>{/if}
   <button class="tool" onclick={() => (drop(), void load())} disabled={loading} title="Read again" aria-label="Read the changes again"><Icon name="refresh" size={14} /></button>
 </div>
-<div class="list">
+<div class="panes">
+{#if files?.length}
+  <nav aria-label="Changed files">
+    {#each files as f (f.path)}
+      <button onclick={() => show(f)} title={f.path}>
+        <span class="names"><span>{f.path.slice(dirOf(f.path).length)}</span>{#if dirOf(f.path)}<small>{dirOf(f.path).slice(0, -1)}</small>{/if}</span>
+        <ins>+{f.add}</ins><del>−{f.del}</del>
+      </button>
+    {/each}
+  </nav>
+{/if}
+<div class="list" bind:this={list}>
   {#if error}<p class="note err">{error}</p>{/if}
   {#if files?.length}
     {#if canComment}<p class="note">Click a line number to comment on it, Shift+click another to include the lines between.</p>{/if}
     {#each files as f (f.path)}
       {@const open = isOpen(f)}
       {@const n = size(f)}
-      <section>
+      <section bind:this={rows[f.path]}>
         <button class="file" aria-expanded={open} onclick={() => (opened[f.path] = !open)} title={f.from ? `${f.from} is now ${f.path}` : f.path}>
           <span class="chev" class:turned={open}><Icon name="chevron" size={12} /></span>
           <span class="path"><span class="dir">{dirOf(f.path)}</span>{f.path.slice(dirOf(f.path).length)}</span>
@@ -109,6 +137,7 @@
         {#if open}
           {#if f.binary}<p class="note">Not shown: it isn't text, or it's too large.</p>
           {:else if !n}<p class="note">{f.status === 'renamed' ? `Renamed from ${f.from}, no other change.` : 'No text changed.'}</p>{/if}
+          {#if !drawn[f.path]}<div use:near={f.path} style:height="{Math.min(n, FIRST) * 18}px"></div>{:else}
           <div class="code">
             {#each f.hunks as h, hi}
               {@const before = f.hunks.slice(0, hi).reduce((k, x) => k + x.lines.length, 0)}
@@ -132,6 +161,7 @@
             {/each}
           </div>
           {#if n > FIRST && !whole[f.path]}<p class="note"><button class="btn" onclick={() => (whole[f.path] = true)}>Show all {n.toLocaleString()} lines</button></p>{/if}
+          {/if}
         {/if}
       </section>
     {/each}
@@ -142,13 +172,65 @@
     <p class="note">This folder is not in a git repository.</p>
   {/if}
 </div>
+</div>
 
 <style>
+  .panes {
+    container-type: inline-size;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  nav {
+    width: 280px;
+    flex: none;
+    padding: 8px;
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+  }
+  @container (max-width: 720px) {
+    nav {
+      display: none;
+    }
+  }
+  nav button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border: none;
+    border-radius: calc(6px * var(--radius-scale, 1));
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  nav button:hover {
+    background: var(--bg-hover);
+    color: var(--fg-bright);
+  }
+  .names {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+  .names > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .names small {
+    color: var(--fg-dim);
+    font-size: calc(11px * var(--ui-scale, 1));
+  }
   .top {
     display: flex;
+    gap: 8px;
     flex: none;
     align-items: center;
-    padding: 6px 8px 6px 16px;
+    padding: 8px 16px 8px 24px;
     border-bottom: 1px solid var(--border);
   }
   .sum {
@@ -169,6 +251,7 @@
   }
   .list {
     flex: 1;
+    min-width: 0;
     min-height: 0;
     overflow-y: auto;
   }

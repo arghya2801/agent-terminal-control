@@ -9,7 +9,8 @@
   import { openLink } from '../lib/ipc';
   import { codePath, linkTarget, localPath } from '../lib/links';
   import { appState } from '../lib/stores.svelte';
-  import { viewedCode, viewer } from '../lib/viewed.svelte';
+  import { viewable, viewedCode, type Viewed } from '../lib/viewed.svelte';
+  import Viewer from '../lib/Viewer.svelte';
   import Tokens from './Tokens.svelte';
 
   let { text }: { text: string } = $props();
@@ -39,8 +40,18 @@
     );
   }
 
+  /** Code blocks drawn below their text, by where they start, and files a link opened. */
+  let drawn = $state<Record<number, boolean>>({});
+  let files = $state<Viewed[]>([]);
+  const intoView = (el: HTMLElement) => el.scrollIntoView({ block: 'nearest' });
+
   function open(e: MouseEvent, url: string) {
     e.preventDefault();
+    const path = localPath(url, cwd?.());
+    if (path && viewable(path)) {
+      const at = files.findIndex((f) => 'path' in f && f.path === path);
+      return void (at < 0 ? files.push({ path }) : files.splice(at, 1));
+    }
     void openLink(url, cwd?.()).catch((err) => (appState.error = String(err)));
   }
 </script>
@@ -62,7 +73,10 @@
     {@const path = linked ? null : codePath(n.value, cwd?.())}
     {#if path}<a href={n.value} title={path} data-path={path} onclick={(e) => open(e, n.value)}><code>{n.value}</code></a>{:else}<code>{n.value}</code>{/if}
   {:else if n.type === 'code'}
-    <div class="code"><pre><code><Tokens text={n.value} lang={n.lang} /></code></pre><div class="copy">{#if viewedCode(n.lang, n.value)}<button onclick={() => (viewer.shown = viewedCode(n.lang, n.value))}>Preview</button>{/if}<button onclick={(e) => copy(e, n.value)}>Copy</button></div></div>
+    {@const view = viewedCode(n.lang, n.value)}
+    {@const at = n.position?.start.offset ?? 0}
+    <div class="code"><pre><code><Tokens text={n.value} lang={n.lang} /></code></pre><div class="copy">{#if view}<button aria-pressed={!!drawn[at]} onclick={() => (drawn[at] = !drawn[at])}>{drawn[at] ? 'Hide preview' : 'Preview'}</button>{/if}<button onclick={(e) => copy(e, n.value)}>Copy</button></div></div>
+    {#if view && drawn[at]}<div use:intoView><Viewer inline shown={view} onShow={() => (drawn[at] = false)} /></div>{/if}
   {:else if n.type === 'break'}<br />
   {:else if n.type === 'thematicBreak'}<hr />
   {:else if n.type === 'blockquote'}<blockquote>{@render kids(n)}</blockquote>
@@ -90,6 +104,7 @@
 {/snippet}
 
 <div class="md">{@render kids(tree)}</div>
+{#each files as f, i (f)}<div use:intoView><Viewer inline shown={f} onShow={(v) => (v ? (files[i] = v) : files.splice(i, 1))} /></div>{/each}
 
 <style>
   .md {

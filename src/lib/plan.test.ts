@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chipLimit, codexLimits, forecast, limitDuration, limitSeries, planLimits, resetsShort, sessionLimit, weeklyBreakdown } from './plan';
+import { chipLimit, codexLimits, forecast, limitDuration, limitName, limitSeries, planLimits, resetsShort, sessionLimit, weeklyBreakdown } from './plan';
 
 // Trimmed from a real response, codename fields included.
 const real = {
@@ -50,6 +50,7 @@ describe('chipLimit', () => {
     ];
     expect(chipLimit(planLimits(real), codex, 'codex')).toBe(codex[1]);
     expect(chipLimit(planLimits(real), [], 'codex')?.label).toBe('Current session');
+    expect(chipLimit(planLimits(real), codex, 'opencode')).toBeUndefined();
   });
 });
 
@@ -115,6 +116,14 @@ it('uses Codex window durations and reset times, preferring the multi-bucket res
   const malformed = codexLimits({rateLimits:{primary:{usedPercent:4, windowDurationMins:Infinity, resetsAt:1e30}}})[0];
   expect(malformed.label).toContain('duration unavailable');
   expect(malformed.resetsAt).toBeNull();
+});
+
+it('names limits the same way for Claude and Codex', () => {
+  const claude = planLimits({ limits: ['session', 'weekly_all', 'weekly_opus'].map((kind) => ({ kind, percent: 1 })) });
+  expect(claude.map(limitName)).toEqual(['Session', 'Week', 'Week (Opus)']);
+  const w = (windowDurationMins: number) => ({ usedPercent: 1, windowDurationMins });
+  const codex = codexLimits({ rateLimitsByLimitId: { codex: { primary: w(300), secondary: w(10080) }, spark: { limitName: 'Spark', primary: w(300), secondary: w(60) } } });
+  expect(codex.map(limitName)).toEqual(['Session', 'Week', 'Session (Spark)', '1 hour (Spark)']);
 });
 
 it('keeps both short and weekly Codex windows using their reported durations', () => {

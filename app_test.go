@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +47,141 @@ func TestACancelledDialogIsNotAnError(t *testing.T) {
 	if _, e := orCancelled("", fmt.Errorf("access denied")); e == nil {
 		t.Fatal("a real failure was hidden")
 	}
+}
+func badCopy(t *testing.T, path, want string) {
+	t.Helper()
+	copies, _ := filepath.Glob(path + ".bad-*")
+	for _, c := range copies {
+		if b, _ := os.ReadFile(c); string(b) == want {
+			return
+		}
+	}
+	t.Fatal("no copy holds the original bytes", copies)
+}
+func TestAMalformedSettingsFileSurvivesASave(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "settings.json")
+	original := `{"ui":{"zoom":1.2} "projects":{}}`
+	os.WriteFile(path, []byte(original), 0600)
+	a := NewApp(dir)
+	a.load()
+	if !strings.Contains(a.SettingsError(), path+".bad-") {
+		t.Fatalf("%q", a.SettingsError())
+	}
+	if e := a.SettingsSet(core.Defaults()); e != nil {
+		t.Fatal(e)
+	}
+	badCopy(t, path, original)
+}
+func TestABadEditWhileRunningSurvivesASave(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "settings.json")
+	a := NewApp(dir)
+	a.load()
+	for i, save := range []func(){a.refreshFiles, func() {}} {
+		original := fmt.Sprintf(`{"ui":{"zoom":"%d"}}`, i)
+		os.WriteFile(path, []byte(original), 0600)
+		save() // the watcher saw it, or the app saved before it did
+		if e := a.SettingsSet(core.Defaults()); e != nil {
+			t.Fatal(e)
+		}
+		badCopy(t, path, original)
+		if !strings.Contains(a.SettingsError(), "ui.zoom") {
+			t.Fatalf("%q", a.SettingsError())
+		}
+	}
+}
+func TestSettingsUnreadAtStartupAreNotSavedOver(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "settings.json")
+	os.Mkdir(path, 0700) // unreadable
+	a := NewApp(dir)
+	a.load()
+	if e := a.SettingsSet(core.Defaults()); e == nil {
+		t.Fatal("saved over a file that was never read")
+	}
+	os.Remove(path)
+	original := `{"ui":{"sidebarWidth":300}}`
+	os.WriteFile(path, []byte(original), 0600)
+	if e := a.SettingsSet(core.Defaults()); e == nil {
+		t.Fatal("the defaults from startup replaced the file")
+	}
+	if b, _ := os.ReadFile(path); string(b) != original || core.Num(core.Obj(a.SettingsGet()["ui"])["sidebarWidth"]) != 300 {
+		t.Fatal(string(b))
+	}
+}
+func TestASaveKeepsSettingsThisVersionDoesNotKnow(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "settings.json")
+	os.WriteFile(path, []byte(`{"later":{"a":1},"ui":{"laterToo":"x"}}`), 0600)
+	a := NewApp(dir)
+	a.load()
+	s := a.SettingsGet()
+	core.Obj(s["ui"])["sidebarWidth"] = 300
+	if e := a.SettingsSet(s); e != nil {
+		t.Fatal(e)
+	}
+	saved, e := core.LoadSettings(path)
+	if e != nil || core.Num(core.Obj(saved["later"])["a"]) != 1 || core.Obj(saved["ui"])["laterToo"] != "x" || core.Num(core.Obj(saved["ui"])["sidebarWidth"]) != 300 {
+		t.Fatal(saved, e)
+	}
+}
+func TestAGrowingTranscriptSendsItsTimeAndNotTheIndex(t *testing.T) {
+	dir, projects := t.TempDir(), t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	settings, _ := json.Marshal(core.Object{"projects": core.Object{"claudeProjectsDir": projects}, "codex": core.Object{"homeDir": t.TempDir()}})
+	os.WriteFile(filepath.Join(dir, "settings.json"), settings, 0600)
+	id := "11111111-1111-4111-8111-111111111111"
+	file := filepath.Join(projects, "p", id+".jsonl")
+	os.MkdirAll(filepath.Dir(file), 0700)
+	line := func(kind, text string) string {
+		return jsonText(core.Object{"type": kind, "sessionId": id, "cwd": projects, "timestamp": "2026-01-01T00:00:00Z", "message": core.Object{"role": kind, "content": text}}) + "\n"
+	}
+	os.WriteFile(file, []byte(line("user", "hello")), 0600)
+	a := NewApp(dir)
+	a.load()
+	var got []string
+	var moved any
+	a.onEmit = func(name string, v any) { got, moved = append(got, name), v }
+	a.refreshFiles()
+	a.refreshFiles()
+	if !slices.Equal(got, []string{"index://updated"}) {
+		t.Fatal(got)
+	}
+	os.WriteFile(file, []byte(line("user", "hello")+line("assistant", "hi")), 0600)
+	at := time.Now().Add(time.Minute)
+	os.Chtimes(file, at, at)
+	a.refreshFiles()
+	if !slices.Equal(got, []string{"index://updated", "activity://updated"}) || moved.(map[string]int64)["claude:"+id] != at.UnixMilli() {
+		t.Fatal(got, moved)
+	}
+}
+func TestConstantWritesDoNotHoldBackTheRefresh(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	settings, _ := json.Marshal(core.Object{"projects": core.Object{"claudeProjectsDir": t.TempDir()}, "codex": core.Object{"homeDir": t.TempDir()}})
+	os.WriteFile(filepath.Join(dir, "settings.json"), settings, 0600)
+	a := NewApp(dir)
+	a.load()
+	events := make(chan fsnotify.Event)
+	a.watcher = &fsnotify.Watcher{Events: events, Errors: make(chan error)}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.ctx = ctx
+	done := make(chan struct{})
+	go func() { a.watch(); close(done) }()
+	defer func() { cancel(); <-done }()
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("x"), 0600)
+	for start := time.Now(); time.Since(start) < 4*time.Second; time.Sleep(50 * time.Millisecond) {
+		events <- fsnotify.Event{Name: filepath.Join(dir, "notes.md"), Op: fsnotify.Write}
+		if a.NotesGet() == "x" {
+			return
+		}
+	}
+	t.Fatal("no refresh while the writes went on")
 }
 func TestInvalidSettingsAreNeverRewrittenOnLoad(t *testing.T) {
 	dir := t.TempDir()
@@ -87,7 +223,8 @@ func TestNewerComparesVersionsNumerically(t *testing.T) {
 	for _, c := range []struct {
 		a, b string
 		want bool
-	}{{"0.10.0", "0.9.3", true}, {"0.6.0", "0.6.0", false}, {"0.6", "0.6.1", false}, {"1.0.0", "0.99.99", true}, {"0.7.1", "0.7.3-beta", false}, {"0.7.3", "0.7.3-beta", true}, {"0.7.3-beta", "0.7.3", false}} {
+	}{{"0.10.0", "0.9.3", true}, {"0.6.0", "0.6.0", false}, {"0.6", "0.6.1", false}, {"1.0.0", "0.99.99", true}, {"0.7.1", "0.7.3-beta", false}, {"0.7.3", "0.7.3-beta", true}, {"0.7.3-beta", "0.7.3", false},
+		{"1.4.0", "1.3.14", true}, {"1.4.0", "1.4.5", false}, {"1.4.0", "2.0", false}, {"1.4.1", "1.4", true}} {
 		if newer(c.a, c.b) != c.want {
 			t.Error(c)
 		}
@@ -109,8 +246,11 @@ func TestLinksAndCommands(t *testing.T) {
 	if e := a.PtyWrite("missing", ""); e == nil {
 		t.Fatal("missing terminal accepted")
 	}
-	if _, e := a.AgentCommand("wrong", "", false); e == nil {
+	if _, e := a.AgentCommand("wrong", "", false, "", true); e == nil {
 		t.Fatal("invalid provider accepted")
+	}
+	if cmd, e := a.AgentCommand("opencode", "", false, "it's", false); e != nil || !strings.HasSuffix(cmd, " --prompt 'it''s'") {
+		t.Fatal(cmd, e)
 	}
 	if e := a.OpenInExplorer(os.Args[0]); e == nil {
 		t.Fatal("opened a file, which would run it")
@@ -404,7 +544,7 @@ func TestTheLogKeepsTwoDaysOfLines(t *testing.T) {
 	}
 	b, _ := os.ReadFile(filepath.Join(a.config, "atc.log"))
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if len(lines) != 2 || !strings.HasSuffix(lines[0], " kept") || !strings.HasSuffix(lines[1], " new line") {
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], " kept") || !strings.HasSuffix(lines[1], " page: new line") {
 		t.Fatal(lines)
 	}
 }
@@ -441,6 +581,20 @@ func TestConfigFiles(t *testing.T) {
 	}
 	if len(got) != 9 || got[0].Path != filepath.Join(claude, "settings.json") || got[0].Exists || got[4].Label != "ATC styles" || got[5].Path != filepath.Join(proj, "CLAUDE.md") || !got[5].Exists {
 		t.Fatal(got)
+	}
+	for _, f := range []string{".claude/CLAUDE.md", ".claude/rules/go/tests.md", "web/CLAUDE.md", "node_modules/x/CLAUDE.md", "AGENTS.override.md"} {
+		p := filepath.Join(proj, f)
+		os.MkdirAll(filepath.Dir(p), 0700)
+		os.WriteFile(p, nil, 0600)
+	}
+	groups := map[string]string{}
+	for _, f := range append(a.ConfigFiles(proj), a.SubfolderConfigFiles(proj)...) {
+		groups[f.Label] = f.Group
+	}
+	for label, group := range map[string]string{"Project instructions": "This project", "Project instructions, in .claude": "This project", "Rule: go/tests": "This project", "Codex override": "This project", "web/CLAUDE.md": "Subfolders", "node_modules/x/CLAUDE.md": "", "Memory: MEMORY": "Memory"} {
+		if groups[label] != group {
+			t.Errorf("%s is under %q, want %q", label, groups[label], group)
+		}
 	}
 	if e := a.CreateConfigFile("", got[0].Path); e != nil {
 		t.Fatal(e)
@@ -506,9 +660,15 @@ func TestOpenPathRefusesBadTargets(t *testing.T) {
 	a := &App{}
 	exe := filepath.Join(t.TempDir(), "x.exe")
 	os.WriteFile(exe, nil, 0600)
-	for _, p := range []string{"x.EXE", "a.ps1", "a.py"} {
+	for _, p := range []string{"x.EXE", "a.ps1", "a.py", "a.xll", "a.wsc", "a.jnlp", "a.inf", "a.iso", "a.vhdx", "a.rdp", "a.search-ms",
+		"a.docm", "a.dotm", "a.xlsm", "a.xltm", "a.xlam", "a.pptm", "a.potm", "a.ppsm", "a.ppam", "a.sldm"} {
 		if !runsCode(p) {
 			t.Errorf("runsCode(%q) is false", p)
+		}
+	}
+	for _, p := range []string{"a.txt", "a.md", "a.pdf", "a.png", "a.docx", "noextension"} {
+		if runsCode(p) {
+			t.Errorf("runsCode(%q) is true", p)
 		}
 	}
 	for _, p := range []string{"relative.md", `\\server\share\a.md`, filepath.Join(t.TempDir(), "missing.md"), exe + "::$DATA"} {

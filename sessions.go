@@ -7,19 +7,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"atc/internal/core"
 	"atc/internal/pty"
-	"golang.org/x/sys/windows"
 )
 
 // Turn is one exchange in a transcript: a prompt, a reply, or the tools a reply called.
@@ -47,13 +46,16 @@ func agentCmd(ctx context.Context, exe string, args ...string) (*exec.Cmd, error
 		}
 		cmd = exec.CommandContext(ctx, shell, "-NoLogo", "-NoProfile", "-Command", "& "+strings.Join(quoted, " "))
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = pty.Hidden()
 	return cmd, nil
 }
 
 // transcript checks that path is a transcript under the Claude or Codex folders, so the
 // frontend cannot read arbitrary files through these commands.
 func transcript(s core.Object, path string) error {
+	if _, ok := core.OpenCodeFile(path); ok && core.OpenCodeOn(s) {
+		return nil
+	}
 	claude, codex := core.Roots(s)
 	if strings.EqualFold(filepath.Ext(path), ".jsonl") {
 		for _, root := range []string{claude, codex} {
@@ -146,6 +148,21 @@ func lineTurns(v core.Object) []Turn {
 // transcriptTurns reads up to the last n bytes of a transcript into turns, merging the
 // tool calls of consecutive lines.
 func transcriptTurns(path string, n int64) ([]Turn, error) {
+	if id, ok := core.OpenCodeFile(path); ok {
+		turns := []Turn{}
+		// A message is seldom under 4 KB with its tool calls.
+		e := core.OpenCodeTurns(id, int(n>>12), func(role, text string) {
+			if text = strings.TrimSpace(text); text == "" {
+				return
+			}
+			if last := len(turns) - 1; role == "tool" && last >= 0 && turns[last].Role == "tool" {
+				turns[last].Text += ", " + text
+			} else {
+				turns = append(turns, Turn{role, text})
+			}
+		})
+		return turns, e
+	}
 	b, e := tail(path, n)
 	if e != nil {
 		return nil, e
@@ -192,6 +209,7 @@ type Hit struct {
 // SearchTranscripts finds sessions whose prompts or replies contain query, newest first,
 // one hit per session (#159). A search the user has typed past stops scanning (#229).
 func (a *App) SearchTranscripts(query string) ([]Hit, error) {
+	defer timed("transcript search", 5*time.Second)()
 	this := a.searches.Add(1)
 	q := strings.TrimSpace(query)
 	if len([]rune(q)) < 2 {
@@ -213,13 +231,24 @@ func (a *App) SearchTranscripts(query string) ([]Hit, error) {
 	}
 	add("claude", core.ClaudeFiles(claude))
 	add("codex", append(core.Files(filepath.Join(codex, "sessions"), true), core.Files(filepath.Join(codex, "archived_sessions"), true)...))
+	found := map[string]Hit{}
+	if core.OpenCodeOn(a.getSettings()) {
+		for _, h := range core.OpenCodeSearch(q) {
+			if m := s.re.FindStringIndex(h.Text); m != nil {
+				files = append(files, file{h.ID, "opencode", h.At})
+				found[h.ID] = Hit{"opencode:" + h.ID, h.Role, snippet(h.Text, m[0], m[1]-m[0]), h.At.UTC().Format(time.RFC3339)}
+			}
+		}
+	}
 	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
 	hits := []Hit{}
 	for _, f := range files {
 		if len(hits) >= 50 || a.searches.Load() != this {
 			break
 		}
-		if h, ok := s.file(f.path, f.provider); ok {
+		if h, ok := found[f.path]; ok {
+			hits = append(hits, h)
+		} else if h, ok := s.file(f.path, f.provider); ok {
 			hits = append(hits, h)
 		}
 	}
@@ -384,7 +413,10 @@ func (a *App) askSmall(prompt string) (string, error) {
 				break
 			}
 		}
-		text, _ := os.ReadFile(out)
+		text, re := os.ReadFile(out)
+		if re != nil && e == nil {
+			slog.Warn("Codex left no answer", "error", re)
+		}
 		answer = string(text)
 	} else {
 		answer, e = a.haiku(ctx, prompt)
@@ -506,6 +538,7 @@ func run(cmd *exec.Cmd, stdin string) error {
 		if out, ok := cmd.Stdout.(*bytes.Buffer); ok && len(msg) == 0 {
 			msg = []rune(strings.TrimSpace(out.String()))
 		}
+		slog.Warn("small model call failed", "exe", cmd.Path, "error", e)
 		return fmt.Errorf("%w: %s", e, string(msg[max(0, len(msg)-300):]))
 	}
 	return nil

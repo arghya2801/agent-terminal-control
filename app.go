@@ -3,12 +3,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +21,7 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"atc/internal/core"
 	"atc/internal/pty"
@@ -27,34 +33,45 @@ import (
 )
 
 type App struct {
-	pageID       string
-	firstRun     bool // no settings.json when ATC started
-	diskMu       sync.Mutex
-	watchMu      sync.Mutex
-	claudeRoot   string // claudeRoot and codexRoot are set by arm, under watchMu
-	codexRoot    string
-	ctx          context.Context
-	wapp         *application.App
-	win          *application.WebviewWindow
-	notifier     *notifications.NotificationService
-	config       string
-	mu           sync.Mutex
-	settings     core.Object
-	notes        string
-	userCSS      string
-	ptys         map[string]*pty.Session
-	index        core.Index
-	costs        core.Costs
-	limits       limitsClient
-	history      limitHistory
-	watcher      *fsnotify.Watcher
-	cancel       context.CancelFunc
-	lastIndex    string
-	lastSettings string
-	agents       sidecar
-	searches     atomic.Uint64 // the latest transcript search; older ones stop scanning
-	open         string        // the folder from --open, until the page takes it
-	secretFiles  []string      // handed to agents by this run; deleted on quit
+	pageID        string
+	firstRun      bool // no settings.json when ATC started
+	diskMu        sync.Mutex
+	watchMu       sync.Mutex
+	claudeRoot    string // claudeRoot and codexRoot are set by arm, under watchMu
+	codexRoot     string
+	ctx           context.Context
+	wapp          *application.App
+	win           *application.WebviewWindow
+	notifier      *notifications.NotificationService
+	config        string
+	mu            sync.Mutex
+	settings      core.Object
+	notes         string
+	userCSS       string
+	ptys          map[string]*pty.Session
+	index         core.Index
+	costs         core.Costs
+	limits        limitsClient
+	history       limitHistory
+	watcher       *fsnotify.Watcher
+	cancel        context.CancelFunc
+	onEmit        func(name string, value any) // for tests
+	lastIndex     string
+	openCodeError string
+	lastSettings  string
+	lastActivity  map[string]int64
+	settingsErr   string // why settings.json last failed to load, for the page
+	badCopied     string // the bad settings.json already copied aside; under diskMu
+	unread        bool   // the settings in memory are defaults, and the file has no copy; under diskMu
+	agents        sidecar
+	openCode      openCode
+	searches      atomic.Uint64     // the latest transcript search; older ones stop scanning
+	open          string            // the folder from --open, until the page takes it
+	secretFiles   map[string]string // handed to agents by this run, by secretKey; deleted on quit
+	log           logFile
+	crash         *os.File // crash.log, open for the whole run
+	quitting      atomic.Bool
+	storage       storageSizes
 }
 
 // TakeOpen returns the folder ATC was started with `--open`, once (#278).
@@ -69,6 +86,7 @@ func (a *App) TakeOpen() string {
 // secondLaunch runs when ATC starts while this copy runs: this one comes forward and opens
 // the folder the other was given, which then exits.
 func (a *App) secondLaunch(d application.SecondInstanceData) {
+	slog.Info("ATC was started again; this copy comes forward")
 	a.bringForward()
 	if dir := openArg(d.Args); dir != "" {
 		a.emit("open://dir", dir)
@@ -94,7 +112,7 @@ func openArg(args []string) string {
 }
 
 func NewApp(config string) *App {
-	return &App{config: config, ptys: map[string]*pty.Session{}, index: core.Index{CachePath: filepath.Join(config, "index-go.json")}}
+	return &App{config: config, log: logFile{dir: config}, ptys: map[string]*pty.Session{}, index: core.Index{CachePath: filepath.Join(config, "index-go.json")}}
 }
 
 // bringForward shows the window without changing its size: a maximised window stays
@@ -123,17 +141,24 @@ func (a *App) startup(ctx context.Context) {
 	a.load()
 	_ = os.MkdirAll(a.config, 0700)
 	go a.sweepSecrets()
+	go a.scanStorage()
 	go core.RefreshPrices(a.config)
 	if on, _ := core.Obj(a.getSettings()["prices"])["litellm"].(bool); on {
 		go core.RefreshLitellm(a.config)
 	}
-	a.watcher, _ = fsnotify.NewWatcher()
+	var e error
+	if a.watcher, e = fsnotify.NewWatcher(); e != nil {
+		slog.Error("no file watcher, so the sidebar will not follow changes", "error", e)
+	}
 	if a.watcher != nil {
 		a.arm()
 		go a.watch()
 	}
 }
 func (a *App) shutdown() {
+	defer a.quit()
+	slog.Info("quitting")
+	a.quitting.Store(true)
 	a.cancel()
 	a.dropSecrets()
 	if a.watcher != nil {
@@ -142,6 +167,7 @@ func (a *App) shutdown() {
 	a.limits.stop()
 	a.agents.stop()
 	a.killAll()
+	a.openCode.quit(a)
 }
 
 // killAll ends every terminal, waiting briefly for each to finish.
@@ -163,6 +189,7 @@ func killWait(sessions []*pty.Session) {
 		select {
 		case <-p.Done():
 		case <-time.After(2 * time.Second):
+			slog.Warn("terminal still running 2 s after its kill", "pid", p.PID)
 		}
 	}
 }
@@ -177,7 +204,12 @@ func (a *App) load() {
 	}
 	_, e := os.Stat(path)
 	a.firstRun = os.IsNotExist(e)
-	a.settings, _ = core.LoadSettings(path)
+	s, err := a.readSettings()
+	a.unread = err != nil
+	if s == nil {
+		s = core.Defaults()
+	}
+	a.settings = s
 	a.lastSettings = jsonText(a.settings)
 	// Tasks were retired for notes.md (#132). Copy them over once; tasks.json stays on disk.
 	notes := filepath.Join(a.config, "notes.md")
@@ -189,6 +221,77 @@ func (a *App) load() {
 	b, _ := os.ReadFile(notes)
 	a.notes = string(b)
 }
+
+// readSettings loads settings.json and copies one that does not load aside, so a later save
+// cannot lose it. No settings and no error means the copy was made; an error means it was
+// not, and the file must not be saved over. The caller holds diskMu, except at startup.
+func (a *App) readSettings() (core.Object, error) {
+	path := filepath.Join(a.config, "settings.json")
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return core.Defaults(), nil
+	}
+	read := err == nil
+	var s core.Object
+	if read {
+		if s, err = core.ParseSettings(b); err == nil {
+			return s, nil
+		}
+		if string(b) == a.badCopied {
+			return nil, nil
+		}
+	}
+	message := fmt.Sprintf("settings.json did not load: %v. ", err)
+	if read {
+		bad, e := core.KeepBad(path, b)
+		if e == nil {
+			a.badCopied, err = string(b), nil
+			message += "A copy is in " + bad
+		} else {
+			err = e
+		}
+	}
+	if err != nil {
+		message += "It could not be copied, so ATC will not save over it."
+		err = errors.New(message)
+	}
+	a.mu.Lock()
+	changed := a.settingsErr != message
+	if changed {
+		slog.Error("settings.json not read", "error", message)
+	}
+	a.settingsErr = message
+	a.mu.Unlock()
+	if changed {
+		a.emit("settings://error", message)
+	}
+	return nil, err
+}
+
+// SettingsError is why settings.json last failed to load, or empty.
+func (a *App) SettingsError() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.settingsErr
+}
+
+// adopt takes settings read from disk as the current ones and tells the page.
+func (a *App) adopt(s core.Object) {
+	a.unread = false
+	a.mu.Lock()
+	text := jsonText(s)
+	changed := text != a.lastSettings
+	if changed {
+		a.settings = s
+		a.lastSettings = text
+	}
+	a.mu.Unlock()
+	if changed {
+		slog.Info("settings.json changed on disk")
+		a.emit("settings://updated", s)
+		a.arm()
+	}
+}
 func jsonText(v any) string { b, _ := json.Marshal(v); return string(b) }
 func (a *App) getSettings() core.Object {
 	a.mu.Lock()
@@ -196,6 +299,9 @@ func (a *App) getSettings() core.Object {
 	return core.Obj(core.Clone(a.settings))
 }
 func (a *App) emit(name string, value any) {
+	if a.onEmit != nil {
+		a.onEmit(name, value)
+	}
 	if a.wapp != nil {
 		a.wapp.Event.Emit(name, value)
 	}
@@ -249,13 +355,20 @@ func (a *App) arm() {
 	}
 	for p := range desired {
 		if !existing[p] {
-			_ = a.watcher.Add(p)
+			if e := a.watcher.Add(p); e != nil {
+				slog.Warn("folder not watched", "path", p, "error", e)
+			}
 		}
 	}
 }
 func (a *App) watch() {
 	var timer *time.Timer
 	var tick <-chan time.Time
+	var burst time.Time // when the events now waiting for a refresh began
+	// Windows reports no write to a database its program keeps open.
+	poll := time.NewTicker(2 * time.Second)
+	defer poll.Stop()
+	stamp := core.OpenCodeStamp()
 	for {
 		select {
 		case <-a.ctx.Done():
@@ -263,10 +376,11 @@ func (a *App) watch() {
 				timer.Stop()
 			}
 			return
-		case _, ok := <-a.watcher.Errors:
+		case e, ok := <-a.watcher.Errors:
 			if !ok {
 				return
 			}
+			slog.Warn("file watcher", "error", e)
 		case e, ok := <-a.watcher.Events:
 			if !ok {
 				return
@@ -282,14 +396,27 @@ func (a *App) watch() {
 			if !refreshNeeded(e, a.config, c, x) {
 				continue
 			}
+			if burst.IsZero() {
+				burst = time.Now()
+			}
+			// Wait for quiet, but not forever: agents can write without a pause.
 			if timer == nil {
 				timer = time.NewTimer(300 * time.Millisecond)
 				tick = timer.C
-			} else {
+			} else if time.Since(burst) < 2*time.Second {
 				timer.Reset(300 * time.Millisecond)
 			}
 		case <-tick:
+			burst = time.Time{}
 			a.refreshFiles()
+		case <-poll.C:
+			if !core.OpenCodeOn(a.getSettings()) {
+				continue
+			}
+			if now := core.OpenCodeStamp(); now != stamp {
+				stamp = now
+				a.refreshFiles()
+			}
 		}
 	}
 }
@@ -326,19 +453,8 @@ func refreshNeeded(e fsnotify.Event, config, claude, codex string) bool {
 }
 func (a *App) refreshFiles() {
 	a.diskMu.Lock()
-	if s, e := core.LoadSettings(filepath.Join(a.config, "settings.json")); e == nil {
-		a.mu.Lock()
-		text := jsonText(s)
-		changed := text != a.lastSettings
-		if changed {
-			a.settings = s
-			a.lastSettings = text
-		}
-		a.mu.Unlock()
-		if changed {
-			a.emit("settings://updated", s)
-			a.arm()
-		}
+	if s, _ := a.readSettings(); s != nil {
+		a.adopt(s)
 	}
 	if b, e := os.ReadFile(filepath.Join(a.config, "notes.md")); e == nil {
 		a.mu.Lock()
@@ -359,13 +475,28 @@ func (a *App) refreshFiles() {
 	}
 	a.diskMu.Unlock()
 	snap := a.index.Scan(a.getSettings(), false)
+	unread := ""
+	if e := a.index.OpenCodeError(); e != nil {
+		unread = e.Error()
+	}
 	text := core.ProjectionKey(snap)
 	a.mu.Lock()
 	changed := a.lastIndex != text
 	a.lastIndex = text
+	active := core.Activity(snap)
+	moved := maps.Clone(active)
+	maps.DeleteFunc(moved, func(id string, at int64) bool { return a.lastActivity[id] == at })
+	a.lastActivity = active
+	failed := unread != "" && unread != a.openCodeError
+	a.openCodeError = unread
 	a.mu.Unlock()
+	if failed {
+		_ = a.AppendLog("can't read OpenCode's sessions: " + unread)
+	}
 	if changed {
 		a.emit("index://updated", snap)
+	} else if len(moved) > 0 {
+		a.emit("activity://updated", moved)
 	}
 }
 func (a *App) session(id string) (*pty.Session, error) {
@@ -395,6 +526,7 @@ func (a *App) FrontendReady(pageID string) {
 		a.pageID = pageID
 	}
 	a.mu.Unlock()
+	slog.Info("page ready", "replacesAnother", replaced, "terminalsEnded", len(old))
 	if replaced {
 		a.agents.stop()
 	}
@@ -415,6 +547,16 @@ func (a *App) SettingsSet(settings any) error {
 	if err != nil {
 		return err
 	}
+	onDisk, err := a.readSettings()
+	if err != nil {
+		return err
+	}
+	// The page still holds the defaults from startup, so the file wins over this save.
+	if a.unread && onDisk != nil {
+		a.adopt(onDisk)
+		return errors.New("settings.json has been read now; make the change again")
+	}
+	a.unread = false
 	if e := core.Save(filepath.Join(a.config, "settings.json"), next); e != nil {
 		return e
 	}
@@ -464,9 +606,18 @@ func (a *App) NotesSet(text string) error {
 }
 
 // IndexScan returns the sidebar's projects and sessions; force rereads every transcript.
-func (a *App) IndexScan(force bool) any { return a.index.Scan(a.getSettings(), force) }
+func (a *App) IndexScan(force bool) any {
+	defer timed("index scan", 2*time.Second, "force", force)()
+	return a.index.Scan(a.getSettings(), force)
+}
 
-func (a *App) UsageCosts() []any { return a.costs.Rows(a.getSettings(), a.config) }
+func (a *App) UsageCosts() []any {
+	defer timed("usage costs", 5*time.Second)()
+	return a.costs.Rows(a.getSettings(), a.config)
+}
+
+// UsageHistoryError is why UsageCosts lacks older sessions, or empty.
+func (a *App) UsageHistoryError() string { return a.costs.HistoryError() }
 
 func (a *App) UsageContext() core.Object { return a.costs.Context(a.getSettings(), a.config) }
 func (a *App) ModelInputPrices(models []string) core.Object {
@@ -502,31 +653,38 @@ func (a *App) NewerRelease() (any, error) { return newerRelease(appVersion) }
 
 func (a *App) Shells() []string { return pty.Shells() }
 
-var logMu sync.Mutex
-
-// AppendLog adds one timestamped line to atc.log in the config folder, dropping lines
-// more than two days old.
+// AppendLog adds a line from the page to atc.log in the config folder.
 func (a *App) AppendLog(line string) error {
-	const layout = "2006-01-02 15:04:05.000"
-	logMu.Lock()
-	defer logMu.Unlock()
-	path, now := filepath.Join(a.config, "atc.log"), time.Now()
-	old, _ := os.ReadFile(path)
-	keep := []string{}
-	for l := range strings.SplitSeq(string(old), "\n") {
-		if t, e := time.ParseInLocation(layout, l[:min(len(l), len(layout))], time.Local); e == nil && now.Sub(t) < 48*time.Hour {
-			keep = append(keep, l)
-		}
-	}
-	keep = append(keep, now.Format(layout)+" "+strings.ReplaceAll(line, "\n", " "))
-	return core.WriteFile(path, []byte(strings.Join(keep, "\n")+"\n"))
+	_, e := a.log.Write([]byte("page: " + line))
+	return e
 }
 
-func (a *App) AgentCommand(provider, sessionID string, chat bool) (string, error) {
-	if provider != "claude" && provider != "codex" {
+// AgentCommand is the line typed into a terminal to start an agent, with task as its first
+// message. run says it is about to run, and not only copied.
+func (a *App) AgentCommand(provider, sessionID string, chat bool, task string, run bool) (string, error) {
+	if !slices.Contains(core.Providers, provider) {
 		return "", fmt.Errorf("unknown provider: %s", provider)
 	}
-	return core.AgentCommand(a.getSettings(), provider, sessionID, chat), nil
+	if run && provider == "opencode" {
+		a.openCode.use(a)
+	}
+	cmd := core.AgentCommand(a.getSettings(), provider, sessionID, chat)
+	if task != "" {
+		if provider == "opencode" {
+			cmd += " --prompt"
+		}
+		cmd += " " + core.Quote(task)
+	}
+	return cmd, nil
+}
+
+// SignInCommand prints a subscription token for a new Claude account (#252).
+func (a *App) SignInCommand() string {
+	exe := core.Str(core.Obj(a.getSettings()["claude"])["command"])
+	if exe == "" {
+		exe = "claude"
+	}
+	return "& " + core.Quote(exe) + " setup-token"
 }
 
 // PtySpawn starts a shell and streams its output as events on channel.
@@ -539,7 +697,12 @@ func (a *App) PtySpawn(opts pty.Options, channel string) (string, error) {
 	a.mu.Lock()
 	page := a.pageID
 	a.mu.Unlock()
-	p, e := pty.Spawn(opts, func(event pty.Event) { a.emit(channel, event) })
+	p, e := pty.Spawn(opts, func(event pty.Event) {
+		if event.T == "x" && event.Code != nil {
+			slog.Info("terminal exited", "id", id, "code", *event.Code)
+		}
+		a.emit(channel, event)
+	})
 	if e != nil {
 		return "", e
 	}
@@ -553,6 +716,7 @@ func (a *App) PtySpawn(opts pty.Options, channel string) (string, error) {
 		p.Kill()
 		return "", fmt.Errorf("page reloaded during spawn")
 	}
+	slog.Info("terminal started", "id", id, "pid", p.PID, "shell", opts.Shell, "cwd", opts.Cwd, "cols", opts.Cols, "rows", opts.Rows)
 	return id, nil
 }
 
@@ -586,6 +750,7 @@ func (a *App) PtyKill(id string) error {
 	if e != nil {
 		return e
 	}
+	slog.Info("terminal closed", "id", id, "pid", p.PID)
 	p.Kill()
 	a.mu.Lock()
 	delete(a.ptys, id)
@@ -641,9 +806,24 @@ func (a *App) OpenSettingsFile() error {
 	return openTarget(path)
 }
 
+var assocIsDangerous = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocIsDangerous")
+
 // runsCode reports whether opening the file would execute it.
 func runsCode(path string) bool {
-	return strings.Contains(";.exe;.com;.bat;.cmd;.msi;.ps1;.vbs;.vbe;.js;.jse;.wsf;.hta;.scr;.lnk;.cpl;.reg;.jar;.py;.pyw;.sh;.msc;.pif;.url;.wsh;.ws;.scf;.msp;.chm;.appref-ms;.application;.settingcontent-ms;.diagcab;.pyc;.pyz;.pyzw;.msix;.appinstaller;", ";"+strings.ToLower(filepath.Ext(path))+";")
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext == "" {
+		return false
+	}
+	if strings.Contains(";.exe;.com;.bat;.cmd;.msi;.ps1;.vbs;.vbe;.js;.jse;.wsf;.hta;.scr;.lnk;.cpl;.reg;.jar;.py;.pyw;.sh;.msc;.pif;.url;.wsh;.ws;.scf;.msp;.chm;.appref-ms;.application;.settingcontent-ms;.diagcab;.pyc;.pyz;.pyzw;.msix;.appinstaller;.xll;.wsc;.inf;.iso;.vhdx;.jnlp;.rdp;.search-ms;.docm;.dotm;.xlsm;.xltm;.xlam;.pptm;.potm;.ppsm;.ppam;.sldm;", ";"+ext+";") {
+		return true
+	}
+	// Windows knows types the list lacks, and the other way round.
+	name, err := windows.UTF16PtrFromString(ext)
+	if err != nil {
+		return true
+	}
+	dangerous, _, _ := assocIsDangerous.Call(uintptr(unsafe.Pointer(name)))
+	return dangerous != 0
 }
 
 // OpenPath opens a file or folder from a link with its default app, if it exists. A
@@ -756,45 +936,120 @@ type ConfigFile struct {
 	// Global: offered even when missing, with Create.
 	Global  bool `json:"global"`
 	Project bool `json:"project"`
+	// Group is the heading it is listed under.
+	Group string `json:"group"`
 }
 
 var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 
 func (a *App) ConfigFiles(project string) []ConfigFile {
-	claude := os.Getenv("CLAUDE_CONFIG_DIR")
-	if claude == "" {
-		claude = filepath.Join(core.Home(), ".claude")
-	}
+	claude := core.ClaudeDir()
 	_, codex := core.Roots(a.getSettings())
 	var out []ConfigFile
-	inProject := false
-	add := func(label, path string, global bool) {
+	inProject, group := false, "All projects"
+	exists := func(path string) bool {
 		_, e := os.Stat(path)
-		if global || e == nil {
-			out = append(out, ConfigFile{label, path, e == nil, global, inProject})
+		return e == nil
+	}
+	add := func(label, path string, global bool) {
+		if there := exists(path); global || there {
+			out = append(out, ConfigFile{label, path, there, global, inProject, group})
 		}
 	}
 	each := func(label, dir string) {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
-		for _, f := range files {
-			add(label+strings.TrimSuffix(filepath.Base(f), ".md"), f, false)
-		}
+		_ = filepath.WalkDir(dir, func(f string, d fs.DirEntry, e error) error {
+			if e == nil && !d.IsDir() && strings.EqualFold(filepath.Ext(f), ".md") {
+				rel, _ := filepath.Rel(dir, f)
+				add(label+strings.TrimSuffix(filepath.ToSlash(rel), filepath.Ext(f)), f, false)
+			}
+			return nil
+		})
 	}
 	add("Claude settings", filepath.Join(claude, "settings.json"), true)
 	add("Claude instructions", filepath.Join(claude, "CLAUDE.md"), true)
 	add("Codex config", filepath.Join(codex, "config.toml"), true)
 	add("Codex instructions", filepath.Join(codex, "AGENTS.md"), true)
+	add("Codex override", filepath.Join(codex, "AGENTS.override.md"), false)
 	add("ATC styles", filepath.Join(a.config, "user.css"), true)
+	each("Rule: ", filepath.Join(claude, "rules"))
 	if filepath.IsAbs(project) {
-		inProject = true
-		add("Project instructions", filepath.Join(project, "CLAUDE.md"), true)
+		project = filepath.Clean(project)
+		inProject, group = true, "This project"
+		// Claude reads either place, and both when both are there.
+		inner := filepath.Join(project, ".claude", "CLAUDE.md")
+		add("Project instructions", filepath.Join(project, "CLAUDE.md"), !exists(inner))
+		add("Project instructions, in .claude", inner, false)
 		add("Instructions, only yours", filepath.Join(project, "CLAUDE.local.md"), true)
 		add("Codex instructions", filepath.Join(project, "AGENTS.md"), true)
+		add("Codex override", filepath.Join(project, "AGENTS.override.md"), false)
 		each("Rule: ", filepath.Join(project, ".claude", "rules"))
-		// Claude names the folder after the project's path, with everything else a dash.
-		each("Memory: ", filepath.Join(claude, "projects", notAlnum.ReplaceAllString(filepath.Clean(project), "-"), "memory"))
 		add("Project settings", filepath.Join(project, ".claude", "settings.json"), false)
 		add("Project local settings", filepath.Join(project, ".claude", "settings.local.json"), false)
+		group = "Folders above"
+		// Not the drive's root, and not your own file, listed above.
+		mine, _ := os.Stat(filepath.Join(core.Home(), ".claude", "CLAUDE.md"))
+		for d := filepath.Dir(project); filepath.Dir(d) != d; d = filepath.Dir(d) {
+			for _, f := range instructionFiles {
+				p := filepath.Join(d, f)
+				if st, e := os.Stat(p); e == nil && !os.SameFile(st, mine) {
+					add(filepath.Base(d)+"/"+f, p, false)
+				}
+			}
+		}
+		group = "Memory"
+		// Claude names the folder after the project's path, with everything else a dash. A
+		// repo's worktrees share the repo's.
+		homes := []string{project}
+		if repo := core.WorktreeRepo(project); repo != "" {
+			homes = append(homes, repo)
+		}
+		for _, d := range homes {
+			each("Memory: ", filepath.Join(claude, "projects", notAlnum.ReplaceAllString(d, "-"), "memory"))
+		}
+	}
+	return out
+}
+
+// SubfolderConfigFiles lists the instruction files in the folders below project. It is apart
+// from ConfigFiles because a big project takes seconds when Windows has not cached its folders.
+func (a *App) SubfolderConfigFiles(project string) []ConfigFile {
+	out := []ConfigFile{}
+	if !filepath.IsAbs(project) {
+		return out
+	}
+	project = filepath.Clean(project)
+	for _, f := range inSubfolders(project) {
+		if _, e := os.Stat(f); e == nil {
+			rel, _ := filepath.Rel(project, f)
+			out = append(out, ConfigFile{filepath.ToSlash(rel), f, true, false, true, "Subfolders"})
+		}
+	}
+	return out
+}
+
+var instructionFiles = []string{"CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md"}
+
+// inSubfolders lists the instruction files below dir, nearest first. It reads each folder
+// once and stops after 5000, which a home folder passes in a moment.
+func inSubfolders(dir string) []string {
+	var out []string
+	next := []string{dir}
+	for i := 0; i < len(next) && i < 5000; i++ {
+		entries, _ := os.ReadDir(next[i])
+		here := map[string]bool{}
+		for _, e := range entries {
+			here[strings.ToLower(e.Name())] = true
+			switch name := strings.ToLower(e.Name()); {
+			case !e.IsDir(), strings.HasPrefix(name, "."), name == "node_modules", name == "vendor", name == "dist", name == "build", name == "target":
+			default:
+				next = append(next, filepath.Join(next[i], e.Name()))
+			}
+		}
+		for _, f := range instructionFiles {
+			if first, _, _ := strings.Cut(f, "/"); i > 0 && here[strings.ToLower(first)] {
+				out = append(out, filepath.Join(next[i], f))
+			}
+		}
 	}
 	return out
 }
@@ -891,7 +1146,7 @@ func (a *App) GitChanges(dir string) (any, error) {
 		// A repo's own fsmonitor would run a command it names.
 		cmd := exec.Command("git", append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)...)
 		// No console at all: a hidden one fails to start (0xc0000142) under some parents.
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+		cmd.SysProcAttr = pty.Hidden()
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
 		out, e := cmd.Output()

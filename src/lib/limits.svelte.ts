@@ -1,8 +1,9 @@
 import { enabledAgents } from './agents';
 import { appState } from './stores.svelte';
-import { claudeUsage, codexUsage, limitsHistory, usageContext, usageCosts } from './ipc';
+import { claudeUsage, codexUsage, configFiles, readTextFile, limitsHistory, usageContext, usageCosts, usageHistoryError } from './ipc';
 import { codexLimits, planLimits, type PlanLimit } from './plan';
 import { dailyTotals, localDay } from './costs';
+import type { Json } from './claudeSettings';
 import type { CostRow } from '../types';
 
 /**
@@ -26,9 +27,12 @@ class PlanState {
   /** Every transcript's usage by hour, for the header's session stats. */
   costRows = $state.raw<CostRow[]>([]);
   costError = $state<string | null>(null);
+  historyError = $state('');
   /** Past readings, for how fast each limit fills (#27, #161). */
   claudeHistory = $state.raw<{ t: number; limits: PlanLimit[] }[]>([]);
   codexHistory = $state.raw<{ t: number; limits: PlanLimit[] }[]>([]);
+  /** Claude Code's own settings.json. */
+  claudeSettings = $state.raw<Json>({});
   /** How full each session's context window is, by `provider:sessionId`. */
   context = $state.raw<Record<string, { used: number; window: number; first?: number }>>({});
 }
@@ -80,12 +84,34 @@ export async function loadLimitsHistory() {
   }
 }
 
-export async function loadContext() {
+export async function loadClaudeSettings() {
   try {
-    planState.context = await usageContext();
+    const f = (await configFiles('')).find((c) => c.label === 'Claude settings');
+    planState.claudeSettings = f?.exists ? JSON.parse((await readTextFile(f.path)).trim() || '{}') : {};
+  } catch {
+    // Settings > Claude says why it can't be read.
+  }
+}
+
+async function loadContext() {
+  try {
+    const read = await usageContext();
+    // An OpenCode chat reports its own.
+    const chats = Object.entries(planState.context).filter(([k]) => k.startsWith('opencode:'));
+    planState.context = { ...Object.fromEntries(chats), ...read };
   } catch {
     // Keeps the last answer; the next transcript change asks again.
   }
+}
+let contextAt = 0;
+let contextTimer: ReturnType<typeof setTimeout> | undefined;
+/** Every 5 seconds at most: it looks at every transcript, and agents write all the time. */
+export function loadContextSoon() {
+  contextTimer ??= setTimeout(() => {
+    contextTimer = undefined;
+    contextAt = Date.now();
+    void loadContext();
+  }, Math.max(0, contextAt + 5000 - Date.now()));
 }
 
 /** Callers that arrive during a read share it. */
@@ -93,6 +119,7 @@ export function loadCosts(): Promise<void> {
   costsLoading ??= (async () => {
     try {
       planState.costRows = await usageCosts();
+      planState.historyError = await usageHistoryError();
       planState.today = dailyTotals(planState.costRows, 'cost').get(localDay(new Date())) ?? 0;
       planState.costError = null;
     } catch (e) {

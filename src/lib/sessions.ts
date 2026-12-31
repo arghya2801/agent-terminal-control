@@ -9,7 +9,7 @@ export function handoffPrompt(s: Pick<SessionMeta, 'provider' | 'id' | 'file'>, 
   const prompts = turns.filter((t) => t.role === 'user').slice(-3);
   const reply = turns.findLast((t) => t.role === 'assistant');
   return [
-    `Carry on from an earlier ${s.provider} session. Its id is ${s.id} and its transcript is ${s.file}; read it only if you need more than this.`,
+    `Carry on from an earlier ${s.provider} session. Its id is ${s.id} and ${s.provider === 'opencode' ? `\`opencode session export ${s.id}\` prints it` : `its transcript is ${s.file}`}; read it only if you need more than this.`,
     prompts.length && `Last prompts:\n${prompts.map((t) => `- ${clip(t.text, 400)}`).join('\n')}`,
     reply && `Last reply:\n${clip(reply.text, 800)}`,
     'Wait for my next instruction.',
@@ -19,6 +19,8 @@ export function handoffPrompt(s: Pick<SessionMeta, 'provider' | 'id' | 'file'>, 
 export interface TabRef {
   key: TabKey;
   provider?: AgentProvider | null;
+  /** ATC's own chat, which is told its session, so nothing is guessed for it. */
+  chat?: boolean;
   boundSession?: string | null;
   existingSessions?: string[];
   projectKey: string | null;
@@ -39,19 +41,19 @@ export function resolveSessions(tabs: TabRef[], projects: Project[]): Map<TabKey
   const plain = sessions.map(({ session }) => session);
   for (const tab of tabs) {
     const bound = out.get(tab.key);
-    const moved = bound ? resumedInto(tab, bound, plain, claimed) : null;
+    const moved = bound && !tab.chat ? resumedInto(tab, bound, plain, claimed) : null;
     if (moved) { out.set(tab.key, moved); claimed.add(moved); }
   }
   const candidates = new Map<TabKey, string[]>();
   for (const tab of tabs) {
     const provider = tab.provider ?? (tab.key.startsWith('claude:') ? 'claude' : null);
-    if (!provider || out.has(tab.key) || (!tab.cwd && !tab.projectKey)) continue;
+    if (!provider || tab.chat || out.has(tab.key) || (!tab.cwd && !tab.projectKey)) continue;
     let mine = sessions.filter(({ project, session: s }) => s.provider === provider &&
       (s.cwd && tab.cwd ? samePath(s.cwd, tab.cwd) : !s.cwd &&
         ((tab.projectKey && project.key === tab.projectKey) ||
           (tab.cwd && project.path && samePath(project.path, tab.cwd)))) &&
       !claimed.has(sessionKey(s)) && !tab.existingSessions?.includes(sessionKey(s)) &&
-      (provider === 'codex' ? s.createdAtMs ?? 0 : s.mtimeMs) >= tab.startedAt);
+      (provider === 'claude' ? s.mtimeMs : s.createdAtMs ?? 0) >= tab.startedAt);
     if (provider === 'claude' && tab.claudeName) {
       const named = mine.filter(({ session }) => session.label === tab.claudeName);
       if (named.length === 1) mine = named;

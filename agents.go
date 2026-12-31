@@ -7,24 +7,24 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"atc/internal/core"
 	"atc/internal/pty"
-	"golang.org/x/sys/windows"
 )
 
 // Agent sessions run in one Node process, the sidecar in sidecar/agent.ts, which drives
-// Claude through the Agent SDK and Codex through `codex app-server`. Go starts it with the
-// first session, gives each session the CLI and arguments from settings, and routes the
-// sidecar's lines to that session's channel.
+// Claude through the Agent SDK, Codex through `codex app-server` and OpenCode through its
+// background server. Go starts it with the first session, gives each session the CLI and
+// arguments from settings, and routes the sidecar's lines to that session's channel.
 type sidecar struct {
 	mu       sync.Mutex
 	wmu      sync.Mutex // orders writes to stdin
@@ -36,7 +36,7 @@ type sidecar struct {
 
 var nextAgent atomic.Uint64
 
-// AgentOpen starts a Claude or Codex session in cwd, resuming session when it is set, and
+// AgentOpen starts an agent session in cwd, resuming session when it is set, and
 // streams its events on channel. chat adds the chat arguments; model and effort, when set,
 // choose them for the session; account is the Claude account it runs as.
 func (a *App) AgentOpen(provider, cwd, session string, chat bool, model, effort, account, channel string) (string, error) {
@@ -44,12 +44,20 @@ func (a *App) AgentOpen(provider, cwd, session string, chat bool, model, effort,
 	if e != nil {
 		return "", e
 	}
+	if provider == "opencode" {
+		a.openCode.use(a)
+	}
 	op["op"], op["resume"], op["model"], op["effort"] = "open", session, model, effort
 	agent := core.Obj(a.getSettings()["agent"])
 	op["subagents"], op["suggestions"] = agent["showSubagents"] != false, agent["suggestions"] != false
 	// A chat start asks for an agent without tools.
-	op["tools"] = agent["atcTools"] != false && !chat
-	return a.agents.send(a, op, channel)
+	op["tools"], op["chat"] = agent["atcTools"] != false && !chat, chat
+	id, e := a.agents.send(a, op, channel)
+	if e == nil && provider == "opencode" {
+		a.openCode.chats.Store(id, true)
+	}
+	slog.Info("chat opened", "id", id, "provider", provider, "session", session, "cwd", op["cwd"], "exe", op["exe"], "model", model, "effort", effort, "error", e)
+	return id, e
 }
 
 // AgentCatalog lists a provider's models on channel, then exits, without starting a
@@ -67,7 +75,7 @@ func (a *App) AgentCatalog(provider, channel string) error {
 // launch is what starting provider in cwd takes: the CLI from settings, its arguments,
 // and Codex's home.
 func (a *App) launch(provider, cwd string, chat bool, account string) (core.Object, error) {
-	if provider != "claude" && provider != "codex" {
+	if !slices.Contains(core.Providers, provider) {
 		return nil, fmt.Errorf("unknown provider: %s", provider)
 	}
 	s := a.getSettings()
@@ -132,7 +140,7 @@ func (s *sidecar) send(a *App, op core.Object, channel string) (string, error) {
 // effort.
 func (a *App) AgentSend(id string, op core.Object) error {
 	switch core.Str(op["op"]) {
-	case "send", "interrupt", "stopTask", "btw", "answer", "mode", "model", "effort", "rewind", "files", "agents", "agentChat", "wake", "sleep", "rename", "callResult":
+	case "send", "interrupt", "stopTask", "btw", "answer", "mode", "model", "effort", "window", "rewind", "files", "agents", "agentChat", "wake", "sleep", "rename", "callResult", "shell", "redo", "ask":
 	default:
 		return fmt.Errorf("unknown agent operation: %v", op["op"])
 	}
@@ -142,14 +150,22 @@ func (a *App) AgentSend(id string, op core.Object) error {
 	if !live {
 		return fmt.Errorf("this session has ended; Resume it to keep going")
 	}
+	if _, ok := a.openCode.chats.Load(id); ok && op["op"] != "sleep" {
+		a.openCode.use(a)
+	}
 	op["id"] = id
-	return a.agents.write(op)
+	e := a.agents.write(op)
+	if e != nil {
+		slog.Error("chat operation not sent", "id", id, "op", op["op"], "error", e)
+	}
+	return e
 }
 
 // AgentClose ends a session and returns once its CLI has exited, or after 5 seconds: a
 // terminal resuming the session next must not find it still held (#227). The session
 // stays on disk to resume.
 func (a *App) AgentClose(id string) error {
+	a.openCode.chats.Delete(id)
 	s, done := &a.agents, make(chan struct{})
 	s.mu.Lock()
 	// A session whose CLI already exited has had its exit; none follows to wait for.
@@ -162,11 +178,13 @@ func (a *App) AgentClose(id string) error {
 		s.closing[id] = done
 	}
 	s.mu.Unlock()
+	slog.Info("chat closing", "id", id, "live", live)
 	e := s.write(core.Object{"op": "close", "id": id})
 	if e == nil && live {
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
+			slog.Warn("chat not closed after 5 s", "id", id)
 		}
 	}
 	s.mu.Lock()
@@ -175,14 +193,14 @@ func (a *App) AgentClose(id string) error {
 	return e
 }
 
-// agentExe is the CLI a session runs. npm installs both CLIs as .cmd shims: the SDK cannot
-// start Claude's, and cmd.exe would reparse Codex's arguments, so each gets its script.
+// agentExe is the CLI a session runs. npm installs them as .cmd shims: the SDK cannot start
+// Claude's, and cmd.exe would reparse Codex's arguments, so each gets what its shim runs.
 func agentExe(provider, command string) (string, error) {
 	path, e := exec.LookPath(command)
 	if e != nil {
 		return "", fmt.Errorf("`%s` not found. Set its path in Settings > Agents", command)
 	}
-	script := map[string]string{"claude": "@anthropic-ai/claude-code/cli.js", "codex": "@openai/codex/bin/codex.js"}[provider]
+	script := map[string]string{"claude": "@anthropic-ai/claude-code/cli.js", "codex": "@openai/codex/bin/codex.js", "opencode": "@opencode/cli/bin/opencode.exe"}[provider]
 	if strings.EqualFold(filepath.Ext(path), ".cmd") {
 		if js := filepath.Join(filepath.Dir(path), "node_modules", filepath.FromSlash(script)); func() bool { _, e := os.Stat(js); return e == nil }() {
 			return js, nil
@@ -216,12 +234,13 @@ func (s *sidecar) start(a *App) error {
 	}
 	cmd := exec.Command(runtime, script)
 	cmd.Env = pty.ChildEnv()
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = pty.Hidden()
 	// The last run's log says why it stopped; the next chat or Resume starts a new one.
 	logPath := filepath.Join(a.config, "sidecar.log")
 	_ = os.Rename(logPath, filepath.Join(a.config, "sidecar.old.log"))
 	logFile, e := os.Create(logPath)
 	if e != nil {
+		slog.Warn("no sidecar.log", "error", e)
 		cmd.Stderr = io.Discard
 	} else {
 		// The child has its own handle once started; holding ours keeps the next rename from working.
@@ -239,6 +258,7 @@ func (s *sidecar) start(a *App) error {
 	if e = cmd.Start(); e != nil {
 		return fmt.Errorf("starting the agent sidecar: %w", e)
 	}
+	slog.Info("sidecar started", "pid", cmd.Process.Pid, "runtime", runtime, "script", script)
 	s.cmd, s.stdin = cmd, stdin
 	if s.channels == nil {
 		s.channels = map[string]string{}
@@ -250,6 +270,7 @@ func (s *sidecar) start(a *App) error {
 // read routes each `{id, ev}` line to its session's channel. When the sidecar dies, every
 // session hears about it and the next session starts a new one.
 func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
+	started := time.Now()
 	r := bufio.NewReader(stdout)
 	for {
 		line, e := r.ReadBytes('\n')
@@ -278,10 +299,13 @@ func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
 			}
 		}
 		if e != nil {
+			if e != io.EOF {
+				slog.Warn("sidecar output", "error", e)
+			}
 			break
 		}
 	}
-	cmd.Wait()
+	e := cmd.Wait()
 	s.mu.Lock()
 	// After stop, a newer sidecar may own the state; this one's end must not wipe it (#226).
 	var gone map[string]string
@@ -292,6 +316,12 @@ func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
 		s.releaseClosing()
 	}
 	s.mu.Unlock()
+	end := []any{"pid", cmd.Process.Pid, "after", time.Since(started).Round(time.Second), "exit", cmd.ProcessState, "error", e}
+	if crashed {
+		slog.Error("sidecar stopped by itself", append(end, "chats", len(gone), "log", logTail(filepath.Join(a.config, "sidecar.log")))...)
+	} else {
+		slog.Info("sidecar ended", end...)
+	}
 	// Codex app-servers the dead sidecar started still name it as their parent.
 	if crashed {
 		pty.KillTree(uint32(cmd.Process.Pid))
@@ -299,6 +329,20 @@ func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
 	for _, channel := range gone {
 		a.emit(channel, core.Object{"t": "exit", "message": "The agent sidecar stopped. sidecar.log in the config folder says why."})
 	}
+}
+
+// logTail is the last lines of a log, on one line.
+func logTail(path string) string {
+	b, e := os.ReadFile(path)
+	if e != nil {
+		return e.Error()
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	lines = lines[max(0, len(lines)-10):]
+	for i := range lines {
+		lines[i] = clip(lines[i], 300)
+	}
+	return strings.Join(lines, " | ")
 }
 
 func (s *sidecar) write(v any) error {
@@ -338,6 +382,7 @@ func (s *sidecar) stop() {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
+		slog.Warn("sidecar still running after 2 s, so it is killed", "pid", cmd.Process.Pid)
 	}
 	// A CLI that outlived Node still names it as its parent.
 	pty.KillTree(uint32(cmd.Process.Pid))

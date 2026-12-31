@@ -452,6 +452,11 @@ func (s *Session) Busy() any {
 	return nil
 }
 
+// Hidden starts a console program without its window flashing up.
+func Hidden() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+}
+
 // Serves reports whether a program pid started, at any depth, listens on a TCP port.
 func Serves(pid uint32) bool {
 	parents := map[uint32]uint32{}
@@ -459,7 +464,7 @@ func Serves(pid uint32) bool {
 		parents[p.ProcessID] = p.ParentProcessID
 	}
 	cmd := exec.Command("netstat", "-ano")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = Hidden()
 	out, _ := cmd.Output()
 	for _, line := range strings.Split(string(out), "\n") {
 		// The state's name is translated, but a listener's far end is always port 0.

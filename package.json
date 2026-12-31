@@ -1,7 +1,7 @@
 {
   "name": "atc",
   "private": true,
-  "version": "0.8.5-beta",
+  "version": "0.8.5-beta.2",
   "type": "module",
   "description": "ATC - Agent Terminal Control. A project and session sidebar wrapped around a real terminal, for driving coding agents.",
   "scripts": {
@@ -19,7 +19,7 @@
     "desktop:build": "bun scripts/build.mjs",
     "desktop:dev": "bun scripts/dev.mjs",
     "test:go": "go test ./...",
-    "lint:go": "go vet ./... && bun -e \"const o=require('child_process').execSync('gofmt -l app.go app_test.go limits.go main.go parity_test.go internal')+'';if(o.trim()){console.error('Run gofmt -w on: '+o);process.exit(1)}\"",
+    "lint:go": "go vet ./... && bun -e \"const o=require('child_process').execSync('gofmt -l '+require('child_process').execSync('git ls-files *.go').toString().trim().split(/\\s+/).join(' '))+'';if(o.trim()){console.error('Run gofmt -w on: '+o);process.exit(1)}\"",
     "desktop:package": "bun scripts/package.mjs"
   },
   "dependencies": {
@@ -42,6 +42,7 @@
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.332",
+    "@opencode/client": "2.6.7",
     "@resvg/resvg-js": "^2.6.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tsconfig/svelte": "^5.0.9",

@@ -1,5 +1,5 @@
 /**
- * Path normalisation, mirroring the canonical key rule in `src-tauri/src/paths.rs`.
+ * Path normalisation, mirroring `PathKey` in `internal/core/index.go`.
  *
  * A project is identified by this key everywhere: the sidebar, the project a tab belongs
  * to, the pinned list. Two spellings of the same directory must produce one key, or the

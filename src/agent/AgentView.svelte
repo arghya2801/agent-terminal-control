@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, setContext } from 'svelte';
+  import { onDestroy, onMount, setContext, untrack } from 'svelte';
   import Composer from './Composer.svelte';
   import Markdown from './Markdown.svelte';
   import AgentMessage from './AgentMessage.svelte';
@@ -8,29 +8,33 @@
   import RequestCard from './RequestCard.svelte';
   import { MODES } from './delegate';
   import ToolLine, { toolIcon, toolStatus } from './ToolLine.svelte';
-  import ChipMenu, { type MenuSection } from './ChipMenu.svelte';
+  import ChipMenu, { type MenuItem, type MenuSection } from './ChipMenu.svelte';
   import Icon from '../lib/Icon.svelte';
+  import ModelIcon from '../lib/ModelIcon.svelte';
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
-  import { agents, answer, queuedImages, catalog, interrupt, askBtw, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, resumeAfterLimit, rewind, send, wake, setEffort, setMode, setModel, switchProvider } from './agent.svelte';
-  import { quotesOf } from './quotes.svelte';
-  import { activity, blocks, isComment, splitQuotes, STANDALONE, summarize, thoughtLine, type Block } from './work';
+  import { agents, answer, ask, queuedImages, catalog, interrupt, askBtw, redo, runShell, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, resumeAfterLimit, rewind, send, wake, setEffort, setMode, setModel, setWindow, switchProvider } from './agent.svelte';
+  import { attachments, drafts, quotesOf } from './quotes.svelte';
+  import type { Attached } from './stash.svelte';
+  import { activity, blocks, isComment, splitQuotes, withQuotes, STANDALONE, summarize, thoughtLine, type Block } from './work';
+  import GiveSecret from './GiveSecret.svelte';
   import { families, keptEffort, versionOf } from './models';
   import { RESET_SLACK } from './idle';
   import { getActiveKey, queuePrompt } from '../terminal/manager';
-  import { enabledAgents, providerName } from '../lib/agents';
+  import { enabledAgents, PROVIDERS, providerName } from '../lib/agents';
   import { clockTime, fullTime } from '../lib/format';
   import { pageZoom } from '../lib/desktop';
   import { cacheTtl, formatTokens, switchNote } from '../lib/costs';
   import { modelInputPrices } from '../lib/ipc';
   import { accountLabel, accountState, appState, runtimeDownload, saveSettings } from '../lib/stores.svelte';
+  import { viewer } from '../lib/viewed.svelte';
   const mb = (n: number) => Math.round(n / 1e6);
   import type { Answer, BackgroundTask, ChatItem, Model } from '../../sidecar/protocol';
   import type { AgentProvider, TabKey } from '../types';
 
   /** `queued`: a message waiting for the turn to end (the tab's queue, shared with the Open view).
    *  `ctx` and `lastMs`: the session's context size and when its transcript last changed. */
-  let { tabKey, provider, cwd, queued, ctx, lastMs, onTerminal, onNewSession }: {
+  let { tabKey, provider, cwd, queued, ctx, lastMs, onTerminal, onNewSession, onFork, onWorktree }: {
     tabKey: TabKey;
     provider: AgentProvider;
     cwd: string | null;
@@ -39,6 +43,10 @@
     lastMs?: number;
     onTerminal: () => void;
     onNewSession?: (model: string) => void;
+    /** OpenCode: a new chat with the conversation up to before `prompt`. */
+    onFork: (prompt: ChatItem) => void;
+    /** OpenCode: this chat moves to a worktree just made there, with what is in its box. */
+    onWorktree: (directory: string, text: string, images: Attached[]) => void;
   } = $props();
 
   setContext('cwd', () => cwd);
@@ -57,15 +65,15 @@
   const current = $derived(s?.models.find((m) => m.id === model));
   const chipLabel = $derived(current?.label ?? model);
 
-  // Until the first message the picker offers both providers' models; picking the other
-  // provider's moves the tab to it. After that the conversation belongs to one CLI.
-  const other = $derived<AgentProvider>(provider === 'claude' ? 'codex' : 'claude');
-  let others = $state<Model[]>([]);
-  const agentsOn = $derived(enabledAgents(appState.settings));
+  // Until the first message the picker offers every agent's models; picking another agent's
+  // moves the tab to it. After that the conversation belongs to one CLI.
+  let others = $state<Partial<Record<AgentProvider, Model[]>>>({});
+  const rest = $derived(enabledAgents(appState.settings).filter((p) => p !== provider));
   $effect(() => {
-    const p = other;
-    if (!s?.fresh || !s.ready || !agentsOn.includes(p)) return void (others = []);
-    catalog(p).then((m) => (others = m), () => (others = []));
+    let stale = false;
+    others = {};
+    if (s?.fresh && s.ready) for (const p of rest) catalog(p).then((m) => void (stale || (others = { ...others, [p]: m })), () => {});
+    return () => (stale = true);
   });
   const costs = $derived(appState.settings?.cost);
   const apiKey = $derived(accountState.list.find((a) => a.id === s?.account)?.kind === 'apiKey');
@@ -105,14 +113,18 @@
     // An effort the new model does not take would fail its next request.
     if (s && s.effort !== keptEffort(s.effort, s.models.find((m) => m.id === id))) setEffort(tabKey, null);
   }
-  /** The picker: Claude, then Codex, one row per family (Opus, Sonnet, Sol...). A row picks
+  /** The picker: a section per agent, one row per family (Opus, Sonnet, Sol...). A row picks
    *  the family's latest; its arrow lists the older versions. */
   const modelSections = $derived.by((): MenuSection[] => {
-    const lists = { [provider]: s?.models ?? [], [other]: s?.fresh ? others : [] } as Record<AgentProvider, Model[]>;
-    return (['claude', 'codex'] as const).filter((p) => lists[p].length).map((p) => ({
+    const lists: Partial<Record<AgentProvider, Model[]>> = { ...others, [provider]: s?.models };
+    const icons = { claude: claudeIcon, codex: codexIcon, opencode: opencodeIcon };
+    // OpenCode lists its models once its server runs, which only picking it starts.
+    const waits = !!s?.fresh && rest.includes('opencode') && !lists.opencode?.length;
+    return PROVIDERS.filter((p) => lists[p]?.length || (p === 'opencode' && waits)).map((p) => ({
       title: providerName(p),
-      icon: p === 'claude' ? claudeIcon : codexIcon,
-      items: families(p, lists[p]).map((f) => ({
+      icon: icons[p],
+      itemIcon: p === 'opencode' ? modelIcon : undefined,
+      items: !lists[p]?.length ? [{ value: 'opencode:', label: 'Start OpenCode', description: 'Lists its models once it runs' }] : families(p, lists[p]!).map((f) => ({
         value: `${p}:${f.latest.id}`,
         label: f.name,
         description: f.latest.description,
@@ -123,6 +135,7 @@
     }));
   });
   const MODE_HELP: Record<string, string> = {
+    build: "Edits files and runs commands, as OpenCode's permission settings allow",
     default: 'Asks before edits and commands',
     acceptEdits: 'Edits files without asking; asks before commands',
     plan: 'Reads and plans; changes nothing until you approve',
@@ -133,6 +146,7 @@
     'full-access': 'Edits and runs anything, anywhere, without asking',
   };
   const EFFORTS: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
+  let giving = $state(false);
   const effortName = (e: string) => EFFORTS[e] ?? e;
 
   /** A prompt, then everything the agent did for it, then how the turn ended. */
@@ -181,6 +195,8 @@
   /** Groups the user opened or closed; others follow `live`: the run being worked on stays
    *  open, and folds once something comes after it. */
   let opened = $state<Record<string, boolean>>({});
+  /** Whether calls may still run: in the turn being worked on, or a `!command`, which has none. */
+  const going = (items: ChatItem[], live: boolean) => live || items.some((i) => s?.background.some((x) => x.id === i.id));
   const groupStatus = (b: Block & { kind: 'group' }, live: boolean) => {
     const all = b.items.filter((it) => !it.declined).map((it) => toolStatus(it, live));
     return all.includes('running') ? 'running' : all.includes('failed') ? 'failed' : all.includes('stopped') ? 'stopped' : 'done';
@@ -263,15 +279,24 @@
     if (getActiveKey() === tabKey) (list?.parentElement?.querySelector('textarea') as HTMLTextAreaElement | null)?.focus();
   });
 
-  let draft = $state('');
+  const forked = splitQuotes(untrack(() => drafts[tabKey]) ?? '');
+  let draft = $state(forked.text);
+  let attached = $state<Attached[]>(untrack(() => attachments[tabKey]) ?? []);
   /** Cited text that goes in front of the draft. */
   const quotes = $derived(quotesOf[tabKey] ?? []);
   const setQuotes = (q: string[]) => void (quotesOf[tabKey] = q);
+  untrack(() => {
+    if (forked.quotes.length) setQuotes(forked.quotes);
+    delete drafts[tabKey];
+    delete attachments[tabKey];
+  });
   onDestroy(() => delete quotesOf[tabKey]);
   // Names starting `__` are the CLI's own plumbing, not something to type.
-  const BTW = { name: '/btw', description: 'Ask a side question; Claude keeps working and the answer stays out of the conversation', hint: '<question>' };
+  const BTW = $derived({ name: '/btw', description: `Ask a side question; ${name} keeps working and the answer stays out of the conversation`, hint: '<question>' });
+  /** OpenCode's own screen has these too, but its server doesn't list them. */
+  const HISTORY = [{ name: '/undo', description: 'Go back to before your last message, files included' }, { name: '/redo', description: 'Bring back what a rewind took' }, { name: '/fork', description: 'Carry on in a new chat with a copy of this one' }];
   const listed = $derived((s?.ready ? s.commands : knownCommands(provider, cwd ?? '')).filter((c) => !c.name.startsWith('/__')));
-  const commands = $derived([...(provider === 'claude' && !listed.some((c) => c.name === '/btw') ? [BTW] : []), ...listed, ...(s?.files ?? []).map((f) => ({ name: `@${f}`, description: '' }))]);
+  const commands = $derived([...(provider !== 'codex' && !listed.some((c) => c.name === '/btw') ? [BTW] : []), ...(provider === 'opencode' ? HISTORY : []), ...listed, ...(s?.files ?? []).map((f) => ({ name: `@${f}`, description: '' }))]);
   const plan = $derived(s?.plan ?? []);
   const doneSteps = $derived(plan.filter((p) => p.status === 'done').length);
   let planOpen = $state(true);
@@ -310,6 +335,48 @@
     if (appState.settings) saveSettings({ ...appState.settings, ui: { ...appState.settings.ui, hideToolCalls: !hideTools } });
   }
   let rewinding = $state<ChatItem | null>(null);
+  /** The rewound message back in the box, unless something is being written there. */
+  function goBack(p: ChatItem) {
+    rewind(tabKey, p);
+    const was = splitQuotes(p.text ?? '');
+    setQuotes(was.quotes);
+    draft = was.text;
+    undoneText = p.text ?? '';
+  }
+  let undoneText = '';
+  function bringBack() {
+    redo(tabKey);
+    if (withQuotes(quotes, draft) !== undoneText) return;
+    setQuotes([]);
+    draft = '';
+  }
+  /** Commands the page runs itself. True when `text` was one. */
+  function own(text: string): boolean {
+    const btw = provider !== 'codex' && /^\/btw\s+([\s\S]+)/.exec(text);
+    if (btw) return askBtw(tabKey, btw[1].trim()), true;
+    if (provider !== 'opencode') return false;
+    const command = /^!\s*([\s\S]*)/.exec(text)?.[1].trim();
+    if (command) return follow(), runShell(tabKey, command), true;
+    const p = turns.findLast((t) => t.prompt)?.prompt;
+    if (text === '/redo') return s?.undone ? bringBack() : void (appState.error = 'There is no rewind to undo'), true;
+    if (text === '/undo') return p && canRewind(p) ? goBack(p) : void (appState.error = s?.working ? 'Stop the turn first, then undo' : 'There is nothing to undo'), true;
+    if (text === '/fork') return onFork({ id: '', kind: 'user' }), true;
+    return false;
+  }
+
+  /** The name being typed for a new worktree; null when not asked for. */
+  let worktree = $state<string | null>(null);
+  let making = $state(false);
+  async function makeWorktree() {
+    making = true;
+    try {
+      const { directory } = await ask<{ directory: string }>(tabKey, 'worktree', { name: worktree });
+      onWorktree(directory, withQuotes(quotes, draft), $state.snapshot(attached));
+    } catch (e) {
+      appState.error = `Can't make the worktree: ${(e as Error).message}`;
+    }
+    making = false;
+  }
   // Codex commands such as /undo start no turn, so there is nothing to go back to.
   const canRewind = (p: ChatItem) => !!s && !s.working && !s.exited && (provider === 'claude' || !!p.turn);
 
@@ -350,25 +417,24 @@
   <ConfirmDialog
     confirmLabel="Rewind"
     onConfirm={() => {
-      rewind(tabKey, p);
-      const was = splitQuotes(p.text ?? '');
-      setQuotes(was.quotes);
-      draft = was.text;
+      goBack(p);
       rewinding = null;
     }}
     onCancel={() => (rewinding = null)}
   >
-    {#if provider === 'claude'}
-      Rewind to before this message? Files Claude changed since then go back to how they were, and the conversation after it is dropped.
+    {#if provider !== 'codex'}
+      Rewind to before this message? Files {name} changed since then go back to how they were, and the conversation after it is dropped.
     {:else}
       Rewind to before this message? The conversation after it is dropped. Files stay as they are, since Codex can't undo its edits.
     {/if}
-    The message goes back in the box.
+    The message goes back in the box.{#if provider === 'opencode'}{' '}You can redo this until you send the next one.{/if}
   </ConfirmDialog>
 {/if}
 
 {#snippet claudeIcon()}<ProviderIcon provider="claude" />{/snippet}
 {#snippet codexIcon()}<ProviderIcon provider="codex" />{/snippet}
+{#snippet opencodeIcon()}<ProviderIcon provider="opencode" />{/snippet}
+{#snippet modelIcon(it: MenuItem)}<ModelIcon model={it.value} size={16} />{/snippet}
 {#snippet contextPanel()}
   {#if ctx}
     {@const fill = ctx.used / ctx.window}
@@ -389,7 +455,7 @@
     <div class="effort" role="group" aria-label="Reasoning effort">
       <span class="lbl">Effort{provider === 'codex' ? ', from the next message' : ''}</span>
       <div class="seg">
-        <button class:on={!s.effort} onclick={() => setEffort(tabKey, null)} title={provider === 'claude' ? 'No effort passed: Claude uses effortLevel from ~/.claude/settings.json, else the model default' : 'No effort passed: Codex uses its config.toml, else the model default'}>{current.defaultEffort ? `CLI default (${effortName(current.defaultEffort).toLowerCase()})` : 'CLI default'}</button>
+        <button class:on={!s.effort} onclick={() => setEffort(tabKey, null)} title={provider === 'claude' ? 'No effort passed: Claude uses effortLevel from ~/.claude/settings.json, else the model default' : provider === 'codex' ? 'No effort passed: Codex uses its config.toml, else the model default' : 'No effort passed: OpenCode uses the model default'}>{current.defaultEffort ? `CLI default (${effortName(current.defaultEffort).toLowerCase()})` : 'CLI default'}</button>
         {#each current.efforts as e (e)}
           <button class:on={s.effort === e} onclick={() => setEffort(tabKey, e)}>{effortName(e)}</button>
         {/each}
@@ -397,10 +463,24 @@
       {#if switchHint(current)}<p class="locked">{switchHint(current)}</p>{/if}
     </div>
   {/if}
+  {#if s && provider === 'claude'}
+    {@const busy = s.working || s.background.length > 0 || s.requests.length > 0}
+    <div class="effort" role="group" aria-label="Context window">
+      <span class="lbl">Context window for this chat</span>
+      <div class="seg">
+        <button class:on={!s.window} disabled={busy} onclick={() => setWindow(tabKey, null)} title="The model's own, or what Settings > Claude says">CLI default</button>
+        {#each [200_000, 400_000, 700_000] as n (n)}
+          <button class:on={s.window === n} disabled={busy} onclick={() => setWindow(tabKey, n)} title="Compact the conversation as it nears {n / 1000}K tokens">{n / 1000}K</button>
+        {/each}
+      </div>
+      {#if s.window && ctx && ctx.used > s.window}<p class="locked">The conversation is already longer, so Claude compacts it at your next message.</p>{/if}
+      {#if busy}<p class="locked">You can change this once the agent stops.</p>{/if}
+    </div>
+  {/if}
   {#if bigContext}
     <label class="locked"><input type="checkbox" bind:checked={inNew} /> Switch in a new session: picking a model starts a new session from a short handoff of this one</label>
   {/if}
-  {#if s && !s.fresh}<p class="locked">This conversation stays on {name}. A new tab can use {providerName(other)}.</p>{/if}
+  {#if s && !s.fresh}<p class="locked">This conversation stays on {name}. {#if rest.length}A new tab can use {rest.map(providerName).join(' or ')}.{/if}</p>{/if}
 {/snippet}
 
 <!-- The selection a click clears is still there during its pointerup. -->
@@ -421,7 +501,18 @@
         <div class="empty">
           <span class="mark"><ProviderIcon {provider} size={20} /></span>
           <p class="lead">Ask {name} anything</p>
-          <p>Type <kbd>/</kbd> for {provider === 'codex' ? 'commands, ' : 'commands and skills, '}{#if provider === 'codex'}<kbd>$</kbd> for skills, {/if}<kbd>@</kbd> for files. <kbd>Enter</kbd> sends, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line. <kbd>Alt</kbd>+<kbd>↑</kbd> and <kbd>↓</kbd> jump between your messages.{#if (s?.modes.length ?? 0) > 1} <kbd>Shift</kbd>+<kbd>Tab</kbd> changes the permission mode.{/if}</p>
+          <p>Type <kbd>/</kbd> for {provider === 'codex' ? 'commands, ' : 'commands and skills, '}{#if provider === 'codex'}<kbd>$</kbd> for skills, {/if}<kbd>@</kbd> for files{#if provider === 'opencode'}, <kbd>!</kbd> to run a command yourself{/if}. <kbd>Enter</kbd> sends, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line. <kbd>Alt</kbd>+<kbd>↑</kbd> and <kbd>↓</kbd> jump between your messages.{#if (s?.modes.length ?? 0) > 1} <kbd>Shift</kbd>+<kbd>Tab</kbd> changes the permission mode.{/if}</p>
+          {#if provider === 'opencode' && s?.fresh}
+            {#if worktree === null}<button class="link" onclick={() => (worktree = '')}>Work in a new git worktree</button>
+            {:else}
+              <form class="worktree" onsubmit={(e) => (e.preventDefault(), void makeWorktree())}>
+                <input {@attach (el) => el.focus()} bind:value={worktree} disabled={making} spellcheck="false" placeholder="Branch name" aria-label="Branch name" onkeydown={(e) => e.key === 'Escape' && (worktree = null)} />
+                <button class="resume" disabled={making || !worktree.trim()}>{making ? 'Making it' : 'Start there'}</button>
+                <button type="button" class="link" onclick={() => (worktree = null)}>Cancel</button>
+              </form>
+              <p>A copy of the project's files on a branch of its own, so this chat's edits stay apart.</p>
+            {/if}
+          {/if}
         </div>
       {:else if !s?.ready && !s?.dormant && !s?.exited && !turns.length}
         <div class="empty">
@@ -448,11 +539,16 @@
                   {#if p.at}<time class="at" title="Sent {fullTime(p.at)}">{clockTime(p.at)}</time>{/if}
                   {#if p.text}<button class="act" onclick={() => copy(p.text ?? '', p.id)} title="Copy message" aria-label="Copy message"><Icon name={copied === p.id ? 'check' : 'copy'} size={13} /></button>{/if}
                   {#if canRewind(p)}<button class="act" onclick={() => (rewinding = p)} title="Rewind: go back to before this message" aria-label="Rewind"><Icon name="rewind" size={13} /></button>{/if}
+                  {#if provider === 'opencode' && p.turn && !s?.exited}<button class="act" onclick={() => onFork(p)} title="Fork: carry on from before this message in a new chat" aria-label="Fork"><Icon name="branch" size={13} /></button>{/if}
                 </div>
                 {#if p.images?.length}
-                  <div class="pics">{#each p.images as src, k (k)}<img {src} alt="Sent with the message" />{/each}</div>
+                  <div class="pics">{#each p.images as src, k (k)}<button onclick={() => (viewer.shown = { title: 'Image', kind: 'image', text: src })} title="Open the image" aria-label="Open the image"><img {src} alt="Sent with the message" /></button>{/each}</div>
+                {/if}
+                {#if p.files?.length}
+                  <div class="papers">{#each p.files as f, k (k)}<span title={f}><Icon name="file" size={13} />{f}</span>{/each}</div>
                 {/if}
                 {#if p.text}<Said text={p.text} />{/if}
+                {#if p.error}<p class="unsent">Not sent</p>{/if}
               </div>
             </div>
           {/if}
@@ -462,27 +558,28 @@
             <div class="work">
               {#each all as b, bi (b.kind === 'group' ? `g:${b.id}` : b.item.id)}
                 {#if b.kind === 'group'}
-                  {@const open = opened[b.id] ?? (!!appState.settings?.ui.toolsOpen || (live && bi === all.length - 1))}
-                  {@const st = groupStatus(b, live)}
+                  {@const on = going(b.items, live)}
+                  {@const open = opened[b.id] ?? (!!appState.settings?.ui.toolsOpen || (on && bi === all.length - 1))}
+                  {@const st = groupStatus(b, on)}
                   {@const failed = b.items.filter((x) => x.done && x.error && !x.declined).length}
                   {@const declined = b.items.filter((x) => x.declined).length}
                   <div class="step group {st}" class:sub={!!b.items[0].parent}>
                     <button class="row" aria-expanded={open} onclick={() => (opened[b.id] = !open)}>
                       <span class="icon"><Icon name={new Set(b.items.map((x) => toolIcon(x.tool))).size > 1 ? 'tool' : toolIcon(b.items[0].tool)} size={14} /></span>
-                      <span class="what">{summarize(b.items, live)}</span>
+                      <span class="what">{summarize(b.items, on)}</span>
                       <span class="chev" class:turned={open} aria-hidden="true"><Icon name="chevron" size={12} /></span>
                       {#if failed}<span class="badge">{failed} failed</span>{:else if declined}<span class="badge declined">{declined} declined</span>{:else if st === 'stopped'}<span class="badge declined">Stopped</span>{/if}
                     </button>
                     {#if open}
                       <div class="calls">
-                        {#each b.items as it (it.id)}<ToolLine item={it} {live} {cwd} children={kids.get(it.id) ?? []} />{/each}
+                        {#each b.items as it (it.id)}<ToolLine item={it} live={on} {cwd} children={kids.get(it.id) ?? []} />{/each}
                       </div>
                     {/if}
                   </div>
                 {:else}
                   {@const it = b.item}
                   {#if it.kind === 'tool'}
-                    <div class="step tool" class:sub={!!it.parent}><ToolLine item={it} {live} {cwd} children={kids.get(it.id) ?? []} /></div>
+                    <div class="step tool" class:sub={!!it.parent}><ToolLine item={it} live={going([it], live)} {cwd} children={kids.get(it.id) ?? []} /></div>
                   {:else if it.kind === 'assistant'}
                     {#if it.text}<div class="step text" class:sub={!!it.parent} class:final={fin.has(it.id)}><Markdown text={it.text} /></div>{/if}
                   {:else if it.kind === 'message'}
@@ -629,6 +726,12 @@
         <button class="link" onclick={() => s && (s.limit = null)}>Dismiss</button>
       </p>
     {/if}
+    {#if s?.undone && !s.exited}
+      <p class="aside">
+        <span>Rewound. Your next message makes it final.</span>
+        <button class="link" onclick={bringBack}>Redo</button>
+      </p>
+    {/if}
     {#if compactHint !== null && compactDismissed !== lastMs}
       <p class="aside">
         <span>Idle for a while: the prompt cache expires in about {compactHint} min. Compact now if you plan to continue.</span>
@@ -644,13 +747,15 @@
         <button class="link" onclick={() => queuePrompt(tabKey, null)}>Cancel</button>
       </p>
     {/if}
+    {#if giving}<GiveSecret {tabKey} onText={(t) => (draft = draft.trim() ? `${draft.trimEnd()}\n\n${t}` : t)} onClose={() => (giving = false)} />{/if}
     <Composer
       bind:text={draft}
       bind:quotes={() => quotes, setQuotes}
+      bind:images={attached}
       {name}
       {history}
       hints={turns.length > 0}
-      sigils={provider === 'claude' ? ['/', '@'] : ['/', '$', '@']}
+      sigils={provider === 'codex' ? ['/', '$', '@'] : ['/', '@']}
       {commands}
       ready={!!s?.ready || knownCommands(provider, cwd ?? '').length > 0}
       onCycleMode={(s?.modes.length ?? 0) > 1 && s?.mode ? cycleMode : undefined}
@@ -659,23 +764,23 @@
       working={!!s?.working}
       waiting={!!request}
       disabled={!s || s.exited}
+      opencode={provider === 'opencode'}
       suggestion={s?.suggestion}
       onDismiss={() => s && (s.suggestion = null)}
       onSend={(text, images) => {
-        const btw = provider === 'claude' && /^\/btw\s+([\s\S]+)/.exec(text);
-        if (btw) return askBtw(tabKey, btw[1].trim());
+        if (!images.length && own(text)) return;
         follow();
         send(tabKey, text, images);
       }}
-      onSendNow={(text, images) => (follow(), sendNow(tabKey, text, images))}
+      onSendNow={(text, images) => (!images.length && own(text)) || (follow(), sendNow(tabKey, text, images))}
       onStop={() => interrupt(tabKey)}
     >
       {#snippet toolbar()}
         {#if s?.models.length}
           <span class="model-chip">
-          <ChipMenu title="Model and effort" sections={modelSections} value="{provider}:{model}" onPick={pick} footer={modelFooter} width={380}>
+          <ChipMenu title="Model, effort and context" sections={modelSections} value="{provider}:{model}" onPick={pick} footer={modelFooter} width={380}>
             {#snippet label()}
-              <ProviderIcon {provider} />
+              {#if provider === 'opencode'}<ModelIcon model={model ?? ''} />{:else}<ProviderIcon {provider} />{/if}
               <span>{chipLabel}</span>
               {#if s?.effort}<span class="faint effort-chip">{effortName(s.effort).toLowerCase()}</span>{/if}
             {/snippet}
@@ -683,7 +788,7 @@
           </span>
         {/if}
         {#if s?.modes.length && s.mode}
-          <ChipMenu title="{provider === 'codex' ? 'Sandbox and approvals, from the next message' : 'Permission mode'}{s.modes.length > 1 ? ' (Alt+M)' : ''}" sections={[{ items: s.modes.map((m) => ({ value: m, label: MODES[m] ?? m, description: MODE_HELP[m] })) }]} value={s.mode ?? 'default'} onPick={(m) => setMode(tabKey, m)} width={340}>
+          <ChipMenu title="{provider === 'codex' ? 'Sandbox and approvals, from the next message' : provider === 'opencode' ? 'Agent' : 'Permission mode'}{s.modes.length > 1 ? ' (Alt+M)' : ''}" sections={[{ items: s.modes.map((m) => ({ value: m, label: MODES[m] ?? m, description: MODE_HELP[m] })) }]} value={s.mode ?? 'default'} onPick={(m) => setMode(tabKey, m)} width={340}>
             {#snippet label()}<span class:plan={s?.mode === 'plan'}>{MODES[s?.mode ?? 'default'] ?? s?.mode}</span>{/snippet}
           </ChipMenu>
           {#if s.modes.length > 1 && appState.settings?.ui.showModeKeyHint !== false}<span class="faint keyhint">Alt+M</span>{/if}
@@ -712,6 +817,7 @@
         {#if status}<span class="status" class:waiting={!!request}>{status}</span>{/if}
         <button class="tbtn txt" onclick={() => send(tabKey, '/compact')} disabled={!s || s.exited || s.working} title="Summarize the conversation so far to free up context (/compact)">Compact</button>
         <button class="tbtn" class:on={hideTools} onclick={toggleTools} aria-pressed={hideTools} title={hideTools ? 'Show tool calls' : 'Hide tool calls'} aria-label="Hide tool calls"><Icon name="tool" size={14} /></button>
+        <button class="tbtn" class:on={giving} onclick={() => (giving = !giving)} aria-pressed={giving} disabled={!s || s.exited} title="Give {name} a token or password without showing it in the chat" aria-label="Give a secret"><Icon name="key" size={14} /></button>
         <button class="tbtn" onclick={onTerminal} title="Open in terminal: resume this session in {name}'s own TUI" aria-label="Open in terminal"><Icon name="terminal" size={14} /></button>
       {/snippet}
     </Composer>
@@ -813,6 +919,11 @@
     gap: 6px;
     margin-bottom: calc(16px * var(--chat-gap, 1));
   }
+  .unsent {
+    margin: 4px 0 0;
+    color: var(--danger);
+    font-size: 0.85em;
+  }
   :global([data-user-left]) .you {
     flex-direction: row-reverse;
     justify-content: flex-end;
@@ -840,11 +951,59 @@
   .pics:last-child {
     margin-bottom: 4px;
   }
+  .pics button {
+    padding: 0;
+    border: none;
+    border-radius: calc(10px * var(--radius-scale, 1));
+    background: none;
+    cursor: zoom-in;
+  }
+  .pics button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   .pics img {
+    display: block;
     max-height: 180px;
     max-width: 280px;
     border-radius: calc(10px * var(--radius-scale, 1));
     object-fit: cover;
+  }
+  .papers {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin: 4px 0;
+    font-size: calc(12px * var(--chat-scale, 1));
+  }
+  .papers span {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border: 1px solid var(--border);
+    border-radius: calc(6px * var(--radius-scale, 1));
+    overflow-wrap: anywhere;
+  }
+  .papers :global(svg) {
+    flex: none;
+  }
+  .worktree {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+  .worktree input {
+    width: 200px;
+    padding: 5px 9px;
+    border: 1px solid var(--border);
+    border-radius: calc(6px * var(--radius-scale, 1));
+    background: var(--bg-surface);
+    color: var(--fg);
+    font: inherit;
   }
   .actions {
     position: absolute;
@@ -1410,6 +1569,9 @@
   }
   .plan {
     color: var(--info);
+  }
+  .effort + .effort {
+    margin-top: 10px;
   }
   .effort {
     display: grid;

@@ -12,6 +12,7 @@
     title,
     modal = false,
     wide = false,
+    fill = false,
     actions,
     onClose,
     children,
@@ -19,6 +20,8 @@
     title: string;
     modal?: boolean;
     wide?: boolean;
+    /** The content takes the whole page and scrolls by itself. */
+    fill?: boolean;
     /** Buttons in the header, beside Close, so they stay in view while the page scrolls. */
     actions?: Snippet;
     onClose: () => void;
@@ -32,7 +35,8 @@
     // left there the listener below never saw it (#105).
     root.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      // Only the page on top.
+      if (e.key === 'Escape' && [...document.querySelectorAll('.page')].at(-1) === root) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -47,6 +51,7 @@
   <div
     class="page"
     class:modal
+    class:fill
     tabindex="-1"
     bind:this={root}
     role={modal ? 'dialog' : undefined}
@@ -101,6 +106,18 @@
     border-radius: calc(12px * var(--radius-scale, 1));
     box-shadow: var(--shadow-pop);
     animation: atc-pop var(--enter) var(--ease-out);
+  }
+  .page.fill {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .fill .body {
+    display: flex;
+    flex: 1;
+    max-width: none;
+    min-height: 0;
+    padding: 0;
   }
   /* The sheet already pops in; its content rising too would be two motions at once. */
   .modal .body {

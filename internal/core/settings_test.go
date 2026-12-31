@@ -103,6 +103,20 @@ func TestLaunchAndChatArgumentsComeBeforeResume(t *testing.T) {
 		t.Fatal("an empty default effort leaves it to the CLI:", got)
 	}
 }
+func TestOpenCodeStartsItsSharedServerFirst(t *testing.T) {
+	s := Defaults()
+	if Obj(s["opencode"])["enabled"] != false {
+		t.Fatal("OpenCode is on by default")
+	}
+	Obj(s["opencode"])["defaultEffort"] = "high"
+	if got := AgentCommand(s, "opencode", "ses_1", true); got != "opencode service start | Out-Null; opencode --session ses_1" {
+		t.Fatal(got)
+	}
+	Obj(s["opencode"])["args"] = []any{"--standalone"}
+	if got := AgentCommand(s, "opencode", "", false); got != "opencode --standalone" {
+		t.Fatal(got)
+	}
+}
 func TestCodexAlwaysRunsStandalone(t *testing.T) {
 	if got := AgentCommand(Defaults(), "codex", "abc", false); got != "codex --no-daemon -c 'model_reasoning_effort=medium' resume abc" {
 		t.Fatal(got)
@@ -243,13 +257,15 @@ func TestOnlyDirectoryAndProjectionChangesNeedARescan(t *testing.T) {
 
 // --- settings/model.rs
 
-func TestAnEmptyObjectYieldsAllDefaultsAndUnknownFieldsAreIgnored(t *testing.T) {
+func TestAnEmptyObjectYieldsAllDefaultsAndUnknownFieldsAreKept(t *testing.T) {
+	s, e := ParseSettings([]byte(`{}`))
+	if e != nil || !reflect.DeepEqual(Clone(s), Clone(Defaults())) {
+		t.Fatal(s, e)
+	}
 	// A file written by a newer build must still load in an older one.
-	for _, text := range []string{`{}`, `{"somethingNew":42,"ui":{"whatever":true}}`} {
-		s, e := ParseSettings([]byte(text))
-		if e != nil || !reflect.DeepEqual(Clone(s), Clone(Defaults())) {
-			t.Fatal(text, s, e)
-		}
+	s, e = ParseSettings([]byte(`{"somethingNew":42,"ui":{"whatever":true}}`))
+	if e != nil || s["somethingNew"] != 42.0 || Obj(s["ui"])["whatever"] != true || Num(Obj(s["ui"])["zoom"]) != 1 {
+		t.Fatal(s, e)
 	}
 }
 func TestAPartialFileKeepsDefaultsForEverythingElse(t *testing.T) {
@@ -321,5 +337,22 @@ func TestShortcutOverridesReplaceTheMapAndMustBeStrings(t *testing.T) {
 	}
 	if _, e := ParseSettings([]byte(`{"ui":{"keys":{"newTab":5}}}`)); e == nil {
 		t.Fatal("a non-string shortcut was accepted")
+	}
+}
+
+func TestTheClaudeRootIsTheSettingThenTheVariableThenTheHomeFolder(t *testing.T) {
+	root := func(s Object) string { c, _ := Roots(s); return c }
+	s := Defaults()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if got := root(s); got != filepath.Join(Home(), ".claude", "projects") {
+		t.Fatal(got)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", `D:\claude`)
+	if got := root(s); got != `D:\claude\projects` {
+		t.Fatal(got)
+	}
+	Obj(s["projects"])["claudeProjectsDir"] = `D:\mine`
+	if got := root(s); got != `D:\mine` {
+		t.Fatal(got)
 	}
 }

@@ -3,14 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os/exec"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"atc/internal/pty"
 )
 
 // Machine is how busy this computer is, for the sidebar beside the chat (#361).
@@ -34,6 +36,19 @@ var (
 	cpuIdle, cpuTotal uint64
 )
 
+// memoryStatus is Windows' MEMORYSTATUSEX. The page figures count RAM and the page file.
+type memoryStatus struct {
+	length, load                                                                            uint32
+	totalPhys, availPhys, totalPage, availPage, totalVirtual, availVirtual, availExtVirtual uint64
+}
+
+func memoryNow() (memoryStatus, bool) {
+	mem := memoryStatus{}
+	mem.length = uint32(unsafe.Sizeof(mem))
+	ok, _, _ := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&mem)))
+	return mem, ok != 0
+}
+
 func (a *App) Machine(dir string) Machine {
 	m := Machine{}
 	var idle, kernel, user windows.Filetime
@@ -48,12 +63,7 @@ func (a *App) Machine(dir string) Machine {
 		cpuIdle, cpuTotal = i, total
 		cpuMu.Unlock()
 	}
-	mem := struct {
-		length, load                                                                            uint32
-		totalPhys, availPhys, totalPage, availPage, totalVirtual, availVirtual, availExtVirtual uint64
-	}{}
-	mem.length = uint32(unsafe.Sizeof(mem))
-	if ok, _, _ := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&mem))); ok != 0 {
+	if mem, ok := memoryNow(); ok {
 		m.MemoryTotal, m.MemoryUsed = mem.totalPhys, mem.totalPhys-mem.availPhys
 	}
 	if drive := filepath.VolumeName(dir); len(drive) == 2 {
@@ -86,9 +96,12 @@ func (a *App) PullRequest(dir string) *PullRequest {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", "pr", "view", "--json", "number,title,url,state,isDraft,baseRefName,statusCheckRollup")
 	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = pty.Hidden()
 	out, e := cmd.Output()
 	if e != nil {
+		if ctx.Err() != nil {
+			slog.Warn("gh pr view gave no answer in 20 s", "dir", dir)
+		}
 		return nil
 	}
 	return readPullRequest(out)

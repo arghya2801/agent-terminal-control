@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -318,6 +319,15 @@ type Index struct {
 	cache     map[string]*cachedSession
 	CachePath string
 	Hits      int // transcripts answered from the cache since it was (re)loaded
+	openCode  []Object
+	failed    error
+}
+
+// OpenCodeError is why the last scan could not read OpenCode's database, or nil.
+func (idx *Index) OpenCodeError() error {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	return idx.failed
 }
 
 // ProjectionKey identifies what the sidebar renders. Timestamps are left out: the watcher
@@ -344,6 +354,18 @@ func ProjectionKey(snap Object) string {
 	return string(b)
 }
 
+// Activity is when each session's transcript last changed, by provider:id.
+func Activity(snap Object) map[string]int64 {
+	out := map[string]int64{}
+	for _, p := range Arr(snap["projects"]) {
+		for _, v := range Arr(Obj(p)["sessions"]) {
+			s := Obj(v)
+			out[Str(s["provider"])+":"+Str(s["id"])] = number(s["mtimeMs"])
+		}
+	}
+	return out
+}
+
 func (idx *Index) Scan(settings Object, force bool) Object {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
@@ -353,8 +375,10 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 				Version int
 				Files   map[string]*cachedSession
 			}
-			if json.Unmarshal(b, &disk) == nil && disk.Version == 3 && disk.Files != nil {
+			if e := json.Unmarshal(b, &disk); e == nil && disk.Version == 3 && disk.Files != nil {
 				idx.cache = disk.Files
+			} else {
+				slog.Warn("session index not used, so every transcript is read again", "version", disk.Version, "error", e)
 			}
 		}
 	}
@@ -448,10 +472,23 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 		}
 	}
 	if dirty && idx.CachePath != "" {
-		_ = Save(idx.CachePath, struct {
+		if e := Save(idx.CachePath, struct {
 			Version int
 			Files   map[string]*cachedSession
-		}{3, idx.cache})
+		}{3, idx.cache}); e != nil {
+			slog.Warn("session index not saved", "error", e)
+		}
+	}
+	if OpenCodeOn(settings) {
+		// While the database can't be read, its last sessions stay.
+		list, e := openCodeSessions()
+		if e == nil {
+			idx.openCode = list
+		}
+		for _, s := range idx.openCode {
+			sessions = append(sessions, maps.Clone(s))
+		}
+		idx.failed = e
 	}
 	sort.Slice(sessions, func(i, j int) bool { return newerFirst(sessions[i], sessions[j]) })
 	unique := []Object{}

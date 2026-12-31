@@ -4,7 +4,7 @@
   import { cubicOut } from 'svelte/easing';
   import ProviderPicker from './lib/ProviderPicker.svelte';
   import SetupPanel from './settings/SetupPanel.svelte';
-  import { enabledAgents, providerName, sessionKey } from './lib/agents';
+  import { AGENTS, enabledAgents, providerName, sessionKey } from './lib/agents';
   import { checkClis } from './lib/clis.svelte';
   import InlineRename from './lib/InlineRename.svelte';
   import TabBar from './tabs/TabBar.svelte';
@@ -13,23 +13,26 @@
   import DebugOverlay from './debug/DebugOverlay.svelte';
   import ProjectFiles from './sidebar/ProjectFiles.svelte';
   import RightSidebar from './side/RightSidebar.svelte';
-  import { side, viewable } from './lib/viewed.svelte';
+  import SidePages from './side/SidePages.svelte';
+  import { side, viewable, viewer } from './lib/viewed.svelte';
   import Sidebar from './sidebar/Sidebar.svelte';
   import FindBar from './terminal/FindBar.svelte';
   import SettingsPanel from './settings/SettingsPanel.svelte';
   import UsagePanel from './usage/UsagePanel.svelte';
+  import StoragePage from './usage/StoragePage.svelte';
   import ShortcutsPanel from './settings/ShortcutsPanel.svelte';
   import ConfirmDialog from './lib/ConfirmDialog.svelte';
   import Icon from './lib/Icon.svelte';
   import Tooltip from './lib/Tooltip.svelte';
   import UsageChip from './tabs/UsageChip.svelte';
   import HeaderStats from './tabs/HeaderStats.svelte';
-  import { loadClaudeLimits, loadContext, planState } from './lib/limits.svelte';
+  import { loadClaudeLimits, loadContextSoon, planState } from './lib/limits.svelte';
   import {
     isPermissionGranted,
     requestPermission,
     sendNotification,
     pageZoom,
+    saveText,
     listen,
   } from './lib/desktop';
   import {
@@ -95,14 +98,19 @@
     unsplit,
     openAgentTab,
     setAgentTitle,
+    sendText,
     pressEsc,
     markDone,
     restoreStopped,
     type AttentionReason,
     type Tab,
+    parked,
   } from './terminal/manager';
   import AgentView from './agent/AgentView.svelte';
-  import { agents, interrupt, startAgent, whenClosed } from './agent/agent.svelte';
+  import { agents, ask, contextOf, interrupt, startAgent, whenClosed } from './agent/agent.svelte';
+  import { markdownOf } from './agent/export';
+  import { attachments, drafts } from './agent/quotes.svelte';
+  import type { Attached } from './agent/stash.svelte';
   import { planLimits, sessionLimit } from './lib/plan';
   import { actionList, chordFor, matchChord, type Action } from './lib/keymap';
   import CommandPalette, { type Command, type CommandAction } from './lib/CommandPalette.svelte';
@@ -110,10 +118,11 @@
   import type { IconName } from './lib/Icon.svelte';
   import { relativeTime } from './lib/format';
   import { parseSavedTabs, type SavedTab } from './lib/restore';
-  import { agentCommand, appendLog, firstRun, gitChanges, keepAwake, openLink, openPath, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
+  import { agentCommand, appendLog, firstRun, gitChanges, keepAwake, openLink, openPath, pickFolder, scratchDir, sessionPreview, signInCommand, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
   import { projectKey } from './lib/paths';
   import { handoffPrompt, resolveSessions, type TabRef } from './lib/sessions';
   import { zoomLabel } from './lib/zoom';
+  import type { ChatItem } from '../sidecar/protocol';
   import type { Account, AgentProvider, Project, SessionMeta, TabKey, TabSummary } from './types';
   import { describeThreads } from './lib/about.svelte';
   import { markTitle, tabMark, type SessionMark } from './lib/format';
@@ -170,25 +179,40 @@
     }
   });
 
+  $effect(() => {
+    if (restoring || !activeKey) return;
+    const start = parked.get(activeKey);
+    parked.delete(activeKey);
+    if (start) untrack(() => start());
+  });
+
   /**
-   * An agent tab: Claude or Codex as ATC's chat over the sidecar, or with `terminal` (by
-   * default the setting) the CLI's own TUI in a terminal. `session` resumes one; `task` is
-   * the first message.
+   * An agent tab: ATC's chat over the sidecar, or with `terminal` (by default the setting)
+   * the CLI's own TUI in a terminal. `session` resumes one; `task` is the first message.
    */
-  async function openAgent(key: TabKey, title: string, cwd: string, projectKey: string | null, provider: AgentProvider, o: { session?: string | null; chat?: boolean; task?: string; terminal?: boolean; account?: string; model?: string; resumeAt?: number } = {}) {
+  async function openAgent(key: TabKey, title: string, cwd: string, projectKey: string | null, provider: AgentProvider, o: { session?: string | null; chat?: boolean; task?: string; terminal?: boolean; account?: string; model?: string; effort?: string; mode?: string; resumeAt?: number } = {}) {
     if (o.chat) chatTabs.add(key);
     const account = provider === 'claude' ? (o.account ?? accountFor(o.session ? `claude:${o.session}` : null)) : '';
-    if (o.terminal ?? appState.settings?.ui.agentView === 'terminal') {
-      // Typed into PowerShell: single quotes take everything literally but a doubled quote.
-      const task = o.task ? ` '${o.task.replaceAll("'", "''")}'` : '';
+    const isNew = !getTab(key);
+    // One left by a tab closed before it was shown.
+    if (isNew) parked.delete(key);
+    const park = provider === 'opencode' && restoring;
+    // OpenCode's terminal can't start read-only: only a session made by the chat is.
+    const chatOnly = provider === 'opencode' && o.chat && !o.session;
+    if (!chatOnly && (o.terminal ?? appState.settings?.ui.agentView === 'terminal')) {
+      const command = (task?: string) => agentCommand(provider, session, o.chat, task);
       // A new session is found by what was not there before it started.
-      const known = o.session ? [] : appState.index.projects.flatMap((p) => p.sessions.map(sessionKey));
-      await guard(async () => openTab(key, title, { cwd, account, initialCommand: `${await agentCommand(provider, o.session ?? null, o.chat)}${task}` }, projectKey, provider, known));
+      const session = o.session ?? null;
+      const known = session ? [] : [...appState.sessions.keys()];
+      await guard(async () => {
+        await openTab(key, title, { cwd, account, initialCommand: park ? null : await command(o.task) }, projectKey, provider, known);
+        if (isNew && park) parked.set(key, (task) => void guard(async () => sendText(key, await command(task))));
+      });
       return;
     }
-    const isNew = !getTab(key);
     openAgentTab(key, title, cwd, projectKey, provider, account);
-    if (isNew) void startAgent(key, provider, cwd, { ...o, account });
+    const start = (task = o.task) => void startAgent(key, provider, cwd, { ...o, task, account });
+    if (isNew) park ? parked.set(key, start) : start();
   }
 
   /** What the switch warning is about; null when it is not showing. */
@@ -306,7 +330,7 @@
       };
       const done = { ...(t.done ? { done: true as const } : {}), ...(t.stoppedAt ? { since: t.stoppedAt } : {}), ...(t.startedBy ? { startedBy: t.startedBy.title } : {}) };
       const sessionId = sessionIdOf(t);
-      if (sessionId && t.cwd) return { kind: 'session', provider: t.provider ?? 'claude', sessionId, cwd: t.cwd, ...common, ...done, ...(agents[t.key]?.resumeAt ? { resumeAt: agents[t.key].resumeAt! } : {}) };
+      if (sessionId && t.cwd) return { kind: 'session', provider: t.provider ?? 'claude', sessionId, cwd: t.cwd, ...common, ...done, ...(agents[t.key]?.resumeAt ? { resumeAt: agents[t.key].resumeAt! } : {}), ...(t.provider === 'opencode' && !t.term && t.autoTitle ? { title: t.autoTitle } : {}) };
       if (t.provider && t.cwd) return { kind: 'agent', provider: t.provider, cwd: t.cwd, ...common, ...done };
       return { kind: 'shell', cwd: t.cwd, project: t.key.startsWith('project:'), projectKey: t.projectKey, customTitle: t.customTitle };
     });
@@ -338,17 +362,16 @@
       let key: TabKey;
       if (t.kind === 'session') {
         key = `session:${t.provider}:${t.sessionId}`;
-        const label = appState.index.projects
-          .flatMap((p) => p.sessions)
-          .find((s) => s.id === t.sessionId && s.provider === t.provider)?.label;
+        const label = appState.sessions.get(`${t.provider}:${t.sessionId}`)?.session.label;
         await openAgent(key, label ?? providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { session: t.sessionId, chat: t.chat, terminal: !!t.terminal, account: t.account, resumeAt: t.resumeAt });
+        if (t.title) setAgentTitle(key, t.title);
       } else if (t.kind === 'agent') {
         counter += 1;
         key = t.chat ? `agent:${t.provider}:chat-${counter}` : `agent:${t.provider}:${counter}`;
         await openAgent(key, providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { chat: t.chat, terminal: !!t.terminal, account: t.account });
       } else if (t.kind === 'shell' && t.project && t.projectKey) {
         key = `project:${t.projectKey}`;
-        const name = appState.index.projects.find((p) => p.key === t.projectKey)?.name ?? 'pwsh';
+        const name = appState.projects.get(t.projectKey)?.name ?? 'pwsh';
         await guard(() => openTab(key, name, { cwd: t.cwd }, t.projectKey));
       } else {
         // Fresh plain keys, so the counter cannot collide with a restored tab.
@@ -368,21 +391,25 @@
   }
   let showDebug = $state(false);
   let showFind = $state(false);
-  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup' | 'files';
+  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup' | 'files' | 'storage';
   let page = $state<PageName | null>(null);
-  let settingsAt = $state<string | undefined>();
   function openStorage() {
-    settingsAt = 's-storage';
-    page = 'settings';
+    side.page = null;
+    page = 'storage';
   }
-  $effect(() => {
-    if (page !== 'settings') settingsAt = undefined;
-  });
   /** Settings, setup and shortcuts open over the whole app, which waits behind them. */
-  const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup' || page === 'files');
+  const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup');
+  /** The folder of the tab in front. */
+  const activeFolder = $derived.by(() => {
+    const p = activeProject();
+    if (p?.path) return { path: p.path, name: p.name };
+    const cwd = shown?.cwd;
+    return cwd ? { path: cwd, name: cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd } : null;
+  });
   /** Whose instructions and memory the `files` page shows. */
   let filesOf = $state<{ path: string; name: string } | null>(null);
   function openFiles(path: string, name: string) {
+    side.page = null;
     filesOf = { path, name };
     page = 'files';
   }
@@ -414,11 +441,15 @@
   }
 
   let viewerDrag = $state<number | null>(null);
-  const viewerWidth = $derived(viewerDrag ?? appState.settings?.ui.viewerWidth ?? 440);
-  const toggleSide = () => (side.open ? side.close() : side.show());
+  const viewerWidth = $derived(viewerDrag ?? Math.min(360, appState.settings?.ui.viewerWidth ?? 300));
+  const toggleSide = () => (side.open = !side.open);
+  // One page at a time over the chat, but for a preview, which goes on top.
+  $effect(() => {
+    if (side.page) untrack(() => (page === 'usage' || page === 'files' || page === 'storage') && (page = null));
+  });
   function startViewerResize(e: PointerEvent) {
     const from = viewerWidth;
-    dragEdge(e, (dx) => (viewerDrag = Math.min(1600, Math.max(280, from - dx))), () => {
+    dragEdge(e, (dx) => (viewerDrag = Math.min(360, Math.max(240, from - dx))), () => {
       if (appState.settings && viewerDrag !== null) void saveSettings({ ...appState.settings, ui: { ...appState.settings.ui, viewerWidth: viewerDrag } });
       viewerDrag = null;
     });
@@ -491,7 +522,7 @@
     }));
     const nextActive = getActiveKey();
     // Picking a tab means the user wants the terminal, not the page covering it.
-    if (nextActive !== activeKey) page = null;
+    if (nextActive !== activeKey) page = side.page = viewer.shown = null;
     activeKey = nextActive;
     openProjectKeys = new Set(all.flatMap((t) => (t.projectKey ? [t.projectKey] : [])));
     // Before saveTabs: it asks which session each tab is showing, and that answer is
@@ -499,6 +530,7 @@
     tabSessions = all.map((t) => ({
       key: t.key,
       provider: t.provider,
+      chat: !!t.provider && !t.term,
       projectKey: t.projectKey,
       cwd: t.cwd,
       claudeName: t.claudeName,
@@ -592,11 +624,53 @@
     });
   }
   function newSessionOn(tab: TabKey, model: string) {
-    const id = tabToSession.get(tab);
-    for (const p of appState.index.projects) {
-      const s = p.sessions.find((x) => sessionKey(x) === id);
-      if (s) return freshFrom(p, s, model);
-    }
+    const at = appState.sessions.get(tabToSession.get(tab) ?? '');
+    if (at) freshFrom(at.project, at.session, model);
+  }
+
+  /** A copy of an OpenCode chat in a new tab, whole or up to before one of your messages,
+   *  which then waits in the new tab's box. */
+  function forkChat(key: TabKey, before?: ChatItem) {
+    const t = getTab(key);
+    if (!t?.cwd) return;
+    const { cwd, projectKey: pk } = t;
+    void guard(async () => {
+      const f = await ask<{ id: string; title: string }>(key, 'fork', before?.turn ? { before: before.turn } : {});
+      const next: TabKey = `session:opencode:${f.id}`;
+      if (before?.text) drafts[next] = before.text;
+      await openAgent(next, f.title, cwd, pk, 'opencode', { session: f.id, chat: chatTabs.has(key), terminal: false });
+    });
+  }
+
+  /** Reopens a chat that has not started yet in another folder. */
+  function moveTo(key: TabKey, cwd: string, text: string, images: Attached[]) {
+    const t = getTab(key);
+    if (!t?.provider) return;
+    const { provider, projectKey: pk, account } = t;
+    const title = displayTitle(t);
+    const chat = chatTabs.has(key);
+    const { model, mode, effort } = agents[key];
+    void guard(async () => {
+      await closeTab(key);
+      await whenClosed(key);
+      counter += 1;
+      const next: TabKey = chat ? `agent:${provider}:chat-${counter}` : `agent:${provider}:${counter}`;
+      drafts[next] = text;
+      attachments[next] = images;
+      await openAgent(next, title, cwd, pk, provider, { chat, account, terminal: false, model: model ?? undefined, mode: mode ?? undefined, effort: effort ?? undefined });
+    });
+  }
+
+  function exportChat(key: TabKey, as: 'md' | 'json') {
+    const t = getTab(key);
+    if (!t?.provider || !agents[key]) return;
+    const title = displayTitle(t);
+    const name = providerName(t.provider);
+    void guard(async () => {
+      const text = as === 'json' ? await ask<string>(key, 'export') : markdownOf(title, name, agents[key].items);
+      const file = title.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').trim().slice(0, 80) || 'chat';
+      await saveText({ defaultPath: `${file}.${as}`, filters: [{ name: as === 'json' ? 'JSON' : 'Markdown', extensions: [as] }] }, text);
+    });
   }
 
   /** Ask an agent, or with `chat` chat with one, in the scratch directory. */
@@ -627,7 +701,7 @@
   /** A folder as a project: the indexed one, else a new one named after the folder. */
   function folderProject(path: string): Project {
     const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-    return appState.index.projects.find((p) => p.key === projectKey(path)) ?? { key: projectKey(path), path, name, pinned: false, exists: true, lastActiveMs: 0, sessions: [] };
+    return appState.projects.get(projectKey(path)) ?? { key: projectKey(path), path, name, pinned: false, exists: true, lastActiveMs: 0, sessions: [] };
   }
 
   /** A folder that is not a project yet: pick it, then pick the agent to start there. */
@@ -711,6 +785,7 @@
   }
 
   function openUsage() {
+    side.page = null;
     page = 'usage';
   }
   function closeUsage() {
@@ -732,15 +807,16 @@
   const shownSession = $derived(shown ? (tabToSession.get(shown.key) ?? null) : null);
   const shownWhere = $derived.by(() => {
     if (!shown) return [];
-    const branch = allSessions.find((s) => sessionKey(s) === shownSession)?.gitBranch;
-    return [appState.index.projects.find((p) => p.key === shown.projectKey)?.name, branch].filter((x): x is string => !!x);
+    const branch = appState.sessions.get(shownSession ?? '')?.session.gitBranch;
+    return [appState.projects.get(shown.projectKey ?? '')?.name, branch].filter((x): x is string => !!x);
   });
   $effect(() => setThemeProject(activeProject()?.path ?? ''));
-  // The index updates whenever a transcript is written, which is when context changes.
+  // Context changes when a transcript is written.
   const hasAgentTab = $derived(tabs.some((t) => t.provider));
   $effect(() => {
     void appState.index;
-    if (hasAgentTab) void untrack(loadContext);
+    void appState.activity;
+    if (hasAgentTab) untrack(loadContextSoon);
   });
   // What each tab's agent has changed, read when it stops working rather than on a timer (#162).
   let changes = $state<Record<TabKey, GitChanges | null>>({});
@@ -763,7 +839,7 @@
       void gitChanges(t.cwd).then((c) => void (changeSeq.get(t.key) === seq && (changes = { ...changes, [t.key]: c })), () => {});
     }
   });
-  const sessionMtimes = $derived(new Map(appState.index.projects.flatMap((p) => p.sessions.map((x) => [sessionKey(x), x.mtimeMs] as const))));
+  const sessionMtimes = $derived(new Map(appState.index.projects.flatMap((p) => p.sessions.map((x) => [sessionKey(x), appState.activity[sessionKey(x)] ?? x.mtimeMs] as const))));
   const worktrees = $derived.by(() => {
     const branch = new Map(allSessions.flatMap((s) => (s.worktree ? [[sessionKey(s), s.worktree] as const] : [])));
     return new Map([...tabToSession].flatMap(([tab, s]) => (branch.has(s) ? [[tab, branch.get(s)!] as const] : [])));
@@ -771,7 +847,7 @@
   /** How full each agent tab's context window is, 0..1. */
   const contextFill = $derived(
     new Map(tabs.flatMap((t) => {
-      const c = planState.context[tabToSession.get(t.key) ?? ''];
+      const c = contextOf(t.key, tabToSession.get(t.key));
       return c ? [[t.key, c.used / c.window] as const] : [];
     })),
   );
@@ -793,8 +869,7 @@
   }
   const namingTabs = $derived(new Set(tabs.filter((t) => naming.has(tabToSession.get(t.key) ?? '')).map((t) => t.key)));
   function nameTabs(keys: TabKey[]) {
-    const all = appState.index.projects.flatMap((p) => p.sessions);
-    const sessions = keys.flatMap((k) => all.filter((s) => sessionKey(s) === tabToSession.get(k)));
+    const sessions = keys.flatMap((k) => appState.sessions.get(tabToSession.get(k) ?? '')?.session ?? []);
     if (sessions.length) nameSessionsAndTabs(sessions);
     else appState.error = 'No open tab has a session to name yet';
   }
@@ -805,14 +880,21 @@
     setTimeout(focusActiveTerminal);
   }
 
+  /** `opencode auth login` in a tab of its own; OpenCode asks for the provider there. */
+  async function connectProvider() {
+    page = null;
+    counter += 1;
+    const key: TabKey = `plain:${counter}`;
+    await guard(async () => openTab(key, 'Connect a provider', { cwd: null, initialCommand: `${await agentCommand('opencode', null)} auth login` }));
+  }
+
   /** Get a token (#252): `claude setup-token` in a tab of its own. The token it prints goes
    *  back to Settings, filled in, to check against the tab and save. */
   async function signIn(a: Account) {
     page = null;
     counter += 1;
     const key: TabKey = `plain:${counter}`;
-    const exe = appState.settings?.claude.command || 'claude';
-    await guard(() => openTab(key, `Sign in: ${a.label}`, { cwd: null, initialCommand: `& '${exe.replaceAll("'", "''")}' setup-token` }));
+    await guard(async () => openTab(key, `Sign in: ${a.label}`, { cwd: null, initialCommand: await signInCommand() }));
     const until = Date.now() + 15 * 60_000;
     let seen = '';
     const timer = setInterval(() => {
@@ -864,19 +946,15 @@
   // --- command palette
   let paletteOpen = $state(false);
   /** Right-click in the Open view (#253): a project per row, the most recently used first,
-   *  with Claude, Codex and a shell as buttons; or any folder, picked first. */
+   *  with the agents and a shell as buttons; or any folder, picked first. */
   let launcher = $state(false);
   function launchActions(project: () => Project | null | Promise<Project | null>): CommandAction[] {
     const go = (open: (p: Project) => unknown) => async () => {
       const p = await project();
       if (p) void open(p);
     };
-    const agents: Record<AgentProvider, CommandAction> = {
-      claude: { label: 'Claude', icon: 'claude', colour: 'var(--claude)', run: go((p) => newAgentIn(p, 'claude')) },
-      codex: { label: 'Codex', icon: 'codex', colour: 'var(--codex)', run: go((p) => newAgentIn(p, 'codex')) },
-    };
     return [
-      ...enabledAgents(appState.settings).map((p) => agents[p]),
+      ...enabledAgents(appState.settings).map((a): CommandAction => ({ label: providerName(a), icon: a, colour: `var(--${a})`, run: go((p) => newAgentIn(p, a)) })),
       { label: 'Shell', icon: 'terminal', colour: 'var(--accent)', run: go(newShellIn) },
     ];
   }
@@ -919,7 +997,7 @@
 
   /** Built when the palette opens, from what is open and indexed at that moment. */
   function paletteCommands(): { all: Command[]; initial: Command[] } {
-    const projectName = (key: string | null) => appState.index.projects.find((p) => p.key === key)?.name;
+    const projectName = (key: string | null) => appState.projects.get(key ?? '')?.name;
     const tabCmds: Command[] = tabs.map((t) => ({
       id: `t:${t.key}`,
       label: t.title,
@@ -930,17 +1008,17 @@
     const on = enabledAgents(appState.settings);
     const extras: Command[] = [
       { id: 'x:folder', label: 'Open a folder…', detail: 'Pick a folder, then an agent', icon: 'folder', run: () => void openFolder() },
-      { id: 'x:claude', label: 'Ask Claude', detail: 'In the scratch directory', icon: 'claude', run: () => askAgent('claude') },
-      { id: 'x:codex', label: 'Ask Codex', detail: 'In the scratch directory', icon: 'codex', run: () => askAgent('codex') },
-      { id: 'x:chat-claude', label: 'Chat with Claude', detail: 'No tools or MCP servers: it cannot run commands or touch files', icon: 'claude', run: () => inScratch('claude', true) },
-      { id: 'x:chat-codex', label: 'Chat with Codex', detail: 'Read-only sandbox: its commands cannot change files', icon: 'codex', run: () => inScratch('codex', true) },
+      ...on.map((p): Command => ({ id: `x:${p}`, label: `Ask ${providerName(p)}`, detail: 'In the scratch directory', icon: p, run: () => askAgent(p) })),
+      ...on.map((p): Command => ({ id: `x:chat-${p}`, label: `Chat with ${providerName(p)}`, detail: AGENTS[p].chatDetail, icon: p, run: () => inScratch(p, true) })),
+      ...(enabledAgents(appState.settings).includes('opencode') ? [{ id: 'x:connect', label: 'Connect a provider', detail: "Sign in to a model provider or add its key, for OpenCode's models", icon: 'opencode' as const, run: () => void connectProvider() }] : []),
       { id: 'x:update', label: 'Check for updates', detail: 'Download and install a newer ATC', icon: 'chevron', run: () => void sidebar?.checkForUpdates() },
-    ].filter((c) => !/claude|codex/.test(c.id) || on.some((p) => c.id.endsWith(p))) as Command[];
+    ];
     const pages: Command[] = [
       { id: 'g:usage', label: 'Usage and spend', icon: 'usage', chord: chordFor('openUsage'), run: openUsage },
       { id: 'g:settings', label: 'Settings', icon: 'settings', chord: chordFor('openSettings'), run: () => (page = 'settings') },
       { id: 'g:storage', label: 'Free disk space', detail: 'What ATC, Claude Code and Codex keep on disk', icon: 'folder', run: openStorage },
-      ...(activeProject()?.path ? [{ id: 'g:files', label: `Instructions and memory of ${activeProject()!.name}`, icon: 'pencil' as const, run: () => openFiles(activeProject()!.path!, activeProject()!.name) }] : []),
+      ...(activeFolder ? [{ id: 'g:files', label: `Instructions and memory of ${activeFolder.name}`, icon: 'pencil' as const, run: () => openFiles(activeFolder!.path, activeFolder!.name) }] : []),
+      ...(shown?.cwd ? [{ id: 'g:changes', label: 'Changes', icon: 'pencil' as const, run: () => (side.page = 'changes') }] : []),
       { id: 'g:shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', chord: chordFor('showShortcuts'), run: () => (page = 'shortcuts') },
     ];
     // The pages are listed above, so their actions are not listed twice.
@@ -994,7 +1072,7 @@
       void closeTab(key);
       return;
     }
-    const agent = tab.provider && /codex|claude|node/i.test(running);
+    const agent = tab.provider && /claude|codex|opencode|node/i.test(running);
     closing = { key, title: displayTitle(tab), what: agent ? `${providerName(tab.provider!)} session` : running };
   }
 
@@ -1052,7 +1130,7 @@
 
   function activeProject(): Project | undefined {
     const key = activeKey ? getTab(activeKey)?.projectKey : null;
-    return key ? appState.index.projects.find((p) => p.key === key) : undefined;
+    return key ? appState.projects.get(key) : undefined;
   }
 
   // One implementation of every chord, so a shortcut behaves identically whether focus
@@ -1367,7 +1445,7 @@
     <button class="bar-btn" onclick={() => requestSwitch(shown.key)} title="{label} ({chord('toggleAgentView') ?? 'no shortcut'})" aria-label={label}><Icon name={shown.terminal ? 'chat' : 'terminal'} size={14} /></button>
   {/if}
   {@render actions?.()}
-  <button class="bar-btn" class:on={side.open} onclick={toggleSide} title="Right sidebar: overview, changes, agents and instructions ({chord('toggleSide') ?? 'no shortcut'})" aria-label="Toggle right sidebar" aria-pressed={side.open}><Icon name="sideRight" /></button>
+  <button class="bar-btn" class:on={side.open} onclick={toggleSide} title="Overview of this tab ({chord('toggleSide') ?? 'no shortcut'})" aria-label="Toggle the overview" aria-pressed={side.open}><Icon name="sideRight" /></button>
   <button class="bar-btn more" onclick={moreMenu} title="Usage, settings and shortcuts" aria-label="More"><Icon name="more" /></button>
 {/snippet}
 
@@ -1415,6 +1493,8 @@
         onRenameTab={startRename}
         sessions={tabToSession}
         onCopySession={copySessionId}
+        onExport={exportChat}
+        onFork={forkChat}
         onNameSessions={nameSessionsAndTabs}
         onProjectFiles={openFiles}
         onFreshFrom={freshFrom}
@@ -1482,7 +1562,7 @@
       {@const tab = t.provider ? getTab(t.key) : undefined}
       {#if tab && !tab.term && t.provider}
         <div use:portal={tab.container}>
-          <AgentView tabKey={t.key} provider={t.provider} cwd={t.cwd} queued={t.queued} ctx={planState.context[tabToSession.get(t.key) ?? '']} lastMs={sessionMtimes.get(tabToSession.get(t.key) ?? '')} onTerminal={() => requestSwitch(t.key)} onNewSession={(m) => newSessionOn(t.key, m)} />
+          <AgentView tabKey={t.key} provider={t.provider} cwd={t.cwd} queued={t.queued} ctx={contextOf(t.key, tabToSession.get(t.key))} lastMs={sessionMtimes.get(tabToSession.get(t.key) ?? '')} onTerminal={() => requestSwitch(t.key)} onNewSession={(m) => newSessionOn(t.key, m)} onFork={(p) => forkChat(t.key, p)} onWorktree={(dir, text, images) => moveTo(t.key, dir, text, images)} />
         </div>
       {/if}
     {/each}
@@ -1503,6 +1583,13 @@
     {#if page === 'usage'}
       <UsagePanel onClose={closeUsage} sessionKey={activeSessionId} />
     {/if}
+    {#if page === 'files' && filesOf}
+      <ProjectFiles {...filesOf} onClose={() => (page = null)} />
+    {/if}
+    {#if page === 'storage'}
+      <StoragePage openIds={tabs.flatMap((t) => tabToSession.get(t.key)?.split(':')[1] ?? [])} onClose={() => (page = null)} />
+    {/if}
+    <SidePages tab={shown} changes={shown ? changes[shown.key] : null} />
     {#if showFind}
       <FindBar onClose={() => (showFind = false)} />
     {/if}
@@ -1586,21 +1673,19 @@
   </section>
 
   {#if side.open}
-    <aside class="viewer" aria-label="Right sidebar" inert={popup}>
-      <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the right sidebar" title="Drag to resize" onpointerdown={startViewerResize}></div>
-      <RightSidebar tab={shown} session={shownSession} project={activeProject()?.path ?? shown?.cwd ?? ''} changes={shown ? changes[shown.key] : null} onUsage={openUsage} onStorage={openStorage} />
+    <aside class="viewer" aria-label="Overview" inert={popup}>
+      <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the overview" title="Drag to resize" onpointerdown={startViewerResize}></div>
+      <RightSidebar tab={shown} session={shownSession} changes={shown ? changes[shown.key] : null} copied={!!shown && copiedId === shown.key} onCopySession={() => shown && void copySessionId(shown.key)} onUsage={openUsage} onStorage={openStorage} onFiles={activeFolder ? () => openFiles(activeFolder!.path, activeFolder!.name) : undefined} />
     </aside>
   {/if}
 
   <!-- Popups, outside everything they make inert. -->
   {#if page === 'settings'}
-    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} project={activeProject()?.path ?? ''} section={settingsAt} openIds={tabs.flatMap((t) => tabToSession.get(t.key)?.split(':')[1] ?? [])} />
+    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} onConnect={connectProvider} project={activeProject()?.path ?? ''} />
   {:else if page === 'setup'}
     <SetupPanel onClose={() => (page = null)} onSettings={() => (page = 'settings')} />
   {:else if page === 'shortcuts'}
     <ShortcutsPanel onClose={() => (page = null)} />
-  {:else if page === 'files' && filesOf}
-    <ProjectFiles {...filesOf} onClose={() => (page = null)} />
   {/if}
 </div>
 <Tooltip />

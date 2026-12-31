@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -39,9 +40,14 @@ type Costs struct {
 	// Every row last written to usage-history.json, and a hash of its bytes.
 	ledger []Object
 	sum    [32]byte
+	// Why the history is incomplete.
+	history string
 	// The price table and the price files' sizes and times it was read at.
 	priceKey string
 	rates    Object
+	// OpenCode's rows, and its database's sizes and times they were read at.
+	openCodeKey string
+	openCode    []any
 }
 type tokens struct{ input, output, cached, write, reasoning, total int64 }
 
@@ -81,15 +87,19 @@ func RefreshPrices(config string) {
 	c := http.Client{Timeout: 15 * time.Second}
 	res, e := c.Get(pricesURL)
 	if e != nil {
+		slog.Warn("prices not refreshed", "error", e)
 		return
 	}
 	defer res.Body.Close()
 	b, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	var p Object
 	if e != nil || res.StatusCode != http.StatusOK || json.Unmarshal(b, &p) != nil || len(Arr(p["codex"])) == 0 || len(Arr(p["claude"])) == 0 {
+		slog.Warn("prices not refreshed", "status", res.StatusCode, "error", e)
 		return
 	}
-	_ = WriteFile(filepath.Join(config, "prices-latest.json"), b)
+	if e := WriteFile(filepath.Join(config, "prices-latest.json"), b); e != nil {
+		slog.Warn("prices not saved", "error", e)
+	}
 }
 func prices(config string) Object {
 	var p Object
@@ -116,11 +126,13 @@ func RefreshLitellm(config string) {
 	c := http.Client{Timeout: 30 * time.Second}
 	res, e := c.Get(litellmURL)
 	if e != nil {
+		slog.Warn("LiteLLM prices not refreshed", "error", e)
 		return
 	}
 	defer res.Body.Close()
 	var all map[string]Object
 	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(&all) != nil {
+		slog.Warn("LiteLLM prices not refreshed", "status", res.StatusCode)
 		return
 	}
 	keep := Object{}
@@ -136,7 +148,9 @@ func RefreshLitellm(config string) {
 		}
 	}
 	if len(keep) > 0 {
-		_ = Save(filepath.Join(config, "prices-litellm.json"), keep)
+		if e := Save(filepath.Join(config, "prices-litellm.json"), keep); e != nil {
+			slog.Warn("LiteLLM prices not saved", "error", e)
+		}
 	}
 }
 
@@ -252,6 +266,9 @@ func (c *Costs) Rows(settings Object, config string) []any {
 	rates := c.pricesCached(settings, config)
 	out := c.claudeRows(paths["claude"], rates)
 	out = append(out, c.codexRows(paths["codex"], rates)...)
+	if OpenCodeOn(settings) {
+		out = append(out, c.openCodeRows()...)
+	}
 	return c.remember(config, out)
 }
 
@@ -428,14 +445,45 @@ func (c *Costs) scan(settings Object) map[string][]string {
 	return paths
 }
 
+// HistoryError is why older usage is missing from the last Rows, or empty.
+func (c *Costs) HistoryError() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.history
+}
+
 // remember keeps rows for sessions whose transcripts are gone. Claude Code deletes
 // transcripts after 30 days by default, which used to drop those days from the history.
 // ponytail: rewrites the whole ledger when anything changes; split it by month if it grows large.
 func (c *Costs) remember(config string, fresh []any) []any {
 	path := filepath.Join(config, "usage-history.json")
 	if c.ledger == nil {
-		b, _ := os.ReadFile(path)
-		_ = json.Unmarshal(b, &c.ledger)
+		before := c.history
+		defer func() {
+			if c.history != "" && c.history != before {
+				slog.Error("usage history not read", "error", c.history)
+			}
+		}()
+		var ledger []Object
+		b, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			// Writing now would drop the sessions that only the file still has.
+			c.history = fmt.Sprintf("Usage history is incomplete: usage-history.json could not be read: %v", err)
+			return fresh
+		}
+		c.history = ""
+		if err == nil {
+			if err = json.Unmarshal(b, &ledger); err != nil {
+				ledger = nil
+				bad, e := KeepBad(path, b)
+				if e != nil {
+					c.history = fmt.Sprintf("Usage history is incomplete: usage-history.json is damaged (%v) and could not be copied: %v", err, e)
+					return fresh
+				}
+				c.history = "Usage history is incomplete: usage-history.json was damaged. A copy is in " + bad
+			}
+		}
+		c.ledger = ledger
 	}
 	live := map[string]bool{}
 	for _, r := range fresh {
@@ -448,7 +496,9 @@ func (c *Costs) remember(config string, fresh []any) []any {
 	}
 	if b, e := json.Marshal(fresh); e == nil && sha256.Sum256(b) != c.sum {
 		c.sum = sha256.Sum256(b)
-		_ = WriteFile(path, b)
+		if e := WriteFile(path, b); e != nil {
+			slog.Error("usage history not saved", "error", e)
+		}
 		c.ledger = make([]Object, len(fresh))
 		for i, r := range fresh {
 			c.ledger[i] = Obj(r)

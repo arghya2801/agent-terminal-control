@@ -61,6 +61,11 @@ export class ConfigFile {
     "global": boolean;
     "project": boolean;
 
+    /**
+     * Group is the heading it is listed under.
+     */
+    "group": string;
+
     /** Creates a new ConfigFile instance. */
     constructor($$source: Partial<ConfigFile> = {}) {
         if (!("label" in $$source)) {
@@ -77,6 +82,9 @@ export class ConfigFile {
         }
         if (!("project" in $$source)) {
             this["project"] = false;
+        }
+        if (!("group" in $$source)) {
+            this["group"] = "";
         }
 
         Object.assign(this, $$source);
@@ -338,7 +346,7 @@ export class PullRequest {
 }
 
 /**
- * StorageEntry is a file or folder in Settings > Storage (#436).
+ * StorageEntry is a file or folder on the Free disk space page (#436).
  */
 export class StorageEntry {
     "name": string;

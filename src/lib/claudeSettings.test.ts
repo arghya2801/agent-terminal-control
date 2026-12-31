@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { edited, read } from './claudeSettings';
+import { compactsAt, edited, read } from './claudeSettings';
 
 const file = '{\n    "hooks": { "Stop": [] },\n    "permissions": { "allow": ["Bash(ls)"] },\n    "model": "opus"\n}\n';
 
 describe('claude settings', () => {
+  it('compacts at the size picked for the chat, else the one in the file', () => {
+    const set = { autoCompactWindow: 700_000 };
+    expect(compactsAt(set, null, 1_000_000)).toBe(700_000);
+    expect(compactsAt(set, 400_000, 1_000_000)).toBe(400_000);
+    expect(compactsAt(set, null, 200_000)).toBeNull();
+    expect(compactsAt({}, null, 1_000_000)).toBeNull();
+    expect(compactsAt({ ...set, autoCompactEnabled: false }, 400_000, 1_000_000)).toBeNull();
+  });
   it('changes one value and keeps the rest, its order and its indent', () => {
     const out = edited(file, 'permissions.defaultMode', 'plan');
     expect(JSON.parse(out)).toEqual({ hooks: { Stop: [] }, permissions: { allow: ['Bash(ls)'], defaultMode: 'plan' }, model: 'opus' });

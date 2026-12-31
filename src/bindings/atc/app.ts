@@ -62,12 +62,16 @@ export function AgentClose(id: string): $CancellablePromise<void> {
     return $Call.ByID(831405146, id);
 }
 
-export function AgentCommand(provider: string, sessionID: string, chat: boolean): $CancellablePromise<string> {
-    return $Call.ByID(3268285279, provider, sessionID, chat);
+/**
+ * AgentCommand is the line typed into a terminal to start an agent, with task as its first
+ * message. run says it is about to run, and not only copied.
+ */
+export function AgentCommand(provider: string, sessionID: string, chat: boolean, task: string, run: boolean): $CancellablePromise<string> {
+    return $Call.ByID(3268285279, provider, sessionID, chat, task, run);
 }
 
 /**
- * AgentOpen starts a Claude or Codex session in cwd, resuming session when it is set, and
+ * AgentOpen starts an agent session in cwd, resuming session when it is set, and
  * streams its events on channel. chat adds the chat arguments; model and effort, when set,
  * choose them for the session; account is the Claude account it runs as.
  */
@@ -91,8 +95,7 @@ export function AgentSend(id: string, op: core$0.$Object): $CancellablePromise<v
 }
 
 /**
- * AppendLog adds one timestamped line to atc.log in the config folder, dropping lines
- * more than two days old.
+ * AppendLog adds a line from the page to atc.log in the config folder.
  */
 export function AppendLog(line: string): $CancellablePromise<void> {
     return $Call.ByID(3871155845, line);
@@ -122,8 +125,8 @@ export function CliUpdate(provider: string): $CancellablePromise<string> {
 }
 
 /**
- * CliVersions compares the Claude and Codex CLIs with their latest releases on npm, which
- * native installs share version numbers with.
+ * CliVersions compares the agent CLIs with their latest releases on npm, which native
+ * installs share version numbers with.
  */
 export function CliVersions(): $CancellablePromise<$models.Cli[]> {
     return $Call.ByID(740453448).then(($result: any) => {
@@ -393,8 +396,8 @@ export function SearchTranscripts(query: string): $CancellablePromise<$models.Hi
 }
 
 /**
- * SecretGive writes a secret to a new file only this Windows user can read and returns its
- * path. An empty value takes the one kept for the project.
+ * SecretGive writes a secret to a file only this Windows user can read and returns its path,
+ * the same one each time. An empty value takes the one kept for the project.
  */
 export function SecretGive(project: string, name: string, value: string, keep: boolean): $CancellablePromise<string> {
     return $Call.ByID(261957048, project, name, value, keep);
@@ -444,6 +447,13 @@ export function SetWindowTheme(light: boolean): $CancellablePromise<void> {
     return $Call.ByID(2182416316, light);
 }
 
+/**
+ * SettingsError is why settings.json last failed to load, or empty.
+ */
+export function SettingsError(): $CancellablePromise<string> {
+    return $Call.ByID(4009243190);
+}
+
 export function SettingsGet(): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(3976832780).then(($result: any) => {
         return $$createType8($result);
@@ -461,6 +471,13 @@ export function Shells(): $CancellablePromise<string[]> {
 }
 
 /**
+ * SignInCommand prints a subscription token for a new Claude account (#252).
+ */
+export function SignInCommand(): $CancellablePromise<string> {
+    return $Call.ByID(4286401808);
+}
+
+/**
  * StorageDelete deletes files and folders from the lists above, or moves them to the
  * Recycle Bin. It goes on past what it cannot delete and reports it.
  */
@@ -471,7 +488,7 @@ export function StorageDelete(paths: string[], forGood: boolean): $CancellablePr
 }
 
 /**
- * StorageFolder lists what is in a folder, largest first.
+ * StorageFolder lists what is in a folder, largest first, with sizes from the last scan.
  */
 export function StorageFolder(path: string): $CancellablePromise<$models.StorageEntry[]> {
     return $Call.ByID(2677955966, path).then(($result: any) => {
@@ -489,12 +506,29 @@ export function StorageRoots(): $CancellablePromise<$models.StorageEntry[]> {
 }
 
 /**
+ * StorageScan measures everything again. Without force a scan from the last minute will do.
+ */
+export function StorageScan(force: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1982045307, force);
+}
+
+/**
  * StorageSuggested lists files made again when needed, and temporary ones unchanged for
  * a week.
  */
 export function StorageSuggested(): $CancellablePromise<$models.StorageEntry[]> {
     return $Call.ByID(2024216965).then(($result: any) => {
         return $$createType25($result);
+    });
+}
+
+/**
+ * SubfolderConfigFiles lists the instruction files in the folders below project. It is apart
+ * from ConfigFiles because a big project takes seconds when Windows has not cached its folders.
+ */
+export function SubfolderConfigFiles(project: string): $CancellablePromise<$models.ConfigFile[]> {
+    return $Call.ByID(1616439518, project).then(($result: any) => {
+        return $$createType5($result);
     });
 }
 
@@ -522,6 +556,13 @@ export function UsageCosts(): $CancellablePromise<any[]> {
     return $Call.ByID(1276991634).then(($result: any) => {
         return $$createType10($result);
     });
+}
+
+/**
+ * UsageHistoryError is why UsageCosts lacks older sessions, or empty.
+ */
+export function UsageHistoryError(): $CancellablePromise<string> {
+    return $Call.ByID(2300330110);
 }
 
 /**

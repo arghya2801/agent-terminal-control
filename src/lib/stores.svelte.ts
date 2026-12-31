@@ -13,6 +13,7 @@ import {
   indexRefresh,
   indexSnapshot,
   settingsGet,
+  settingsError,
   settingsSet,
   notesGet,
   userCss,
@@ -35,6 +36,7 @@ import { findTheme, loadThemes } from './themes';
 import type { Account, IndexSnapshot, SessionMeta, Settings } from '../types';
 
 const EVENT_INDEX_UPDATED = 'index://updated';
+const EVENT_ACTIVITY_UPDATED = 'activity://updated';
 const EVENT_SETTINGS_UPDATED = 'settings://updated';
 const EVENT_NOTES_UPDATED = 'notes://updated';
 const EVENT_USER_CSS_UPDATED = 'usercss://updated';
@@ -50,6 +52,9 @@ const SETTINGS_SAVE_DEBOUNCE_MS = 400;
 /// A class so `index` can be raw: it is only ever replaced, and proxying every session is slow.
 class AppState {
   index = $state.raw<IndexSnapshot>({ projects: [], sessionCount: 0 });
+  projects = $derived(new Map(this.index.projects.map((p) => [p.key, p] as const)));
+  /** By `provider:id`, each with its project. */
+  sessions = $derived(new Map(this.index.projects.flatMap((p) => p.sessions.map((s) => [sessionKey(s), { project: p, session: s }] as const))));
   settings = $state<Settings | null>(null);
   /** notes.md, the Open view's notes pad (#132). */
   notes = $state('');
@@ -58,6 +63,10 @@ class AppState {
   loadError = $state<string | null>(null);
   /** Any other failure; shown as a dismissable line above the list. */
   error = $state<string | null>(null);
+  /** settings.json did not load; shown at the bottom of the sidebar in either view. */
+  settingsError = $state('');
+  /** When transcripts changed since the last snapshot, by `provider:sessionId`. */
+  activity = $state.raw<Record<string, number>>({});
   /** Bumped on every applied snapshot, so the debug overlay can show whether the
    *  watcher is causing a re-render storm. */
   indexRevision = $state(0);
@@ -124,6 +133,7 @@ export function toggleAllProjects() {
 
 function applySnapshot(snap: IndexSnapshot) {
   appState.index = snap;
+  appState.activity = {};
   appState.indexRevision += 1;
 }
 
@@ -218,6 +228,7 @@ export async function initStores() {
     appState.settings = await settingsGet();
     appState.settings.ui.sidebarView = appState.settings.ui.defaultSidebarView === 'sessions' ? 'sessions' : 'open';
     applySettings(appState.settings);
+    appState.settingsError = await settingsError();
     appState.notes = await notesGet();
     applyUserCss(await userCss());
     await loadAccounts();
@@ -232,6 +243,8 @@ export async function initStores() {
   // Go emits only when the rendered projection actually changed, so this is not a
   // firehose even while a session is being written to.
   await listen<IndexSnapshot>(EVENT_INDEX_UPDATED, applySnapshot);
+  // A transcript grew, which the sidebar does not show.
+  await listen<Record<string, number>>(EVENT_ACTIVITY_UPDATED, (moved) => (appState.activity = { ...appState.activity, ...moved }));
 
   // settings.json edited outside the app. Go only emits when it genuinely differs
   // from what is loaded, so our own saves do not bounce back.
@@ -239,6 +252,8 @@ export async function initStores() {
     appState.settings = s;
     applySettings(s);
   });
+
+  await listen<string>('settings://error', (e) => (appState.settingsError = e));
 
   // notes.md edited outside the app.
   await listen<string>(EVENT_NOTES_UPDATED, (t) => (appState.notes = t));
@@ -276,7 +291,7 @@ export const renameModelName = () => (appState.settings?.ui.renameModel === 'lun
 
 /** A project's name by its key. A tab restored from before its worktree was listed under the
  *  repo still has the worktree's key. */
-export const projectName = (key: string | null) => (key ? appState.index.projects.find((p) => p.key === (appState.index.worktrees?.[key] ?? key))?.name ?? '' : '');
+export const projectName = (key: string | null) => (key ? appState.projects.get(appState.index.worktrees?.[key] ?? key)?.name ?? '' : '');
 
 /** Sessions being named by the rename model, by session key. */
 export const naming = new SvelteSet<string>();

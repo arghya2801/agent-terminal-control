@@ -1,10 +1,13 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"atc/internal/core"
 )
@@ -40,5 +43,37 @@ func TestAccounts(t *testing.T) {
 	}
 	if a.accountEnv(acc.ID) != nil || a.accountEnv("") != nil {
 		t.Fatal("a removed or empty account still gives env")
+	}
+}
+
+func TestAKeyCheckDoesNotHoldUpOtherSaves(t *testing.T) {
+	asked, answer := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(asked)
+		<-answer
+	}))
+	defer srv.Close()
+	url := keyCheckURL
+	keyCheckURL = srv.URL
+	defer func() { keyCheckURL = url }()
+	a := NewApp(t.TempDir())
+	saved, noted := make(chan error, 1), make(chan error, 1)
+	go func() {
+		_, e := a.AccountSave(core.Account{Label: "Key", Kind: "apiKey", Secret: "sk-ant-api03-abc"})
+		saved <- e
+	}()
+	<-asked
+	go func() { noted <- a.NotesSet("x") }()
+	select {
+	case e := <-noted:
+		if e != nil {
+			t.Error(e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("NotesSet waited for the key check")
+	}
+	close(answer)
+	if e := <-saved; e != nil {
+		t.Fatal(e)
 	}
 }

@@ -25,14 +25,16 @@
   const claude = $derived(planState.claude && on.includes('claude') ? planLimits(planState.claude) : []);
   const codex = $derived(planState.codex && on.includes('codex') ? codexLimits(planState.codex) : []);
   const top = $derived(chipLimit(claude, codex, provider));
-  $effect(() => {
-    if (provider === 'codex' && !planState.codexMissing && Date.now() - planState.codexAt > refreshMs('codex')) void loadCodexLimits();
-  });
   // The reset countdown ticks between polls.
   let now = $state(Date.now());
   onMount(() => {
-    const clock = setInterval(() => (now = Date.now()), 30_000);
+    const clock = setInterval(() => (now = Date.now()), 15_000);
     return () => clearInterval(clock);
+  });
+  // Each read starts a `codex app-server`, so only while a Codex tab is in front.
+  $effect(() => {
+    const age = Math.max(now, Date.now()) - planState.codexAt;
+    if (provider === 'codex' && !document.hidden && !planState.codexMissing && age > refreshMs('codex')) void loadCodexLimits();
   });
   const reset = $derived(appState.settings?.ui.usageResetTime === false ? '' : resetsShort(top?.resetsAt ?? null, now));
   const level = (p: number) => (p >= 95 ? 'full' : p >= 80 ? 'hot' : '');

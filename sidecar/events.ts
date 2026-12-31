@@ -1,8 +1,54 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { AgentEvent } from './protocol.ts';
+import type { AgentEvent, Answer, Image, SubAgent } from './protocol.ts';
+import type { Calls } from './tools.ts';
+
+/** How an agent's CLI starts, from settings: the program, its arguments, extra environment. */
+export type Launch = { cwd: string; exe: string; args: string[]; env?: Record<string, string> };
+
+/** What agent.ts asks of a session, whichever agent runs it. */
+export interface AgentSession {
+  readonly cwd: string;
+  readonly calls: Calls;
+  send(text: string, images?: Image[], priority?: 'next'): void;
+  interrupt(): void;
+  btw(question: string): void;
+  stopTask(task: string): void;
+  answer(request: string, a: Answer): void;
+  mode(mode: string): void;
+  model(model: string): void;
+  effort(effort: string | null): void;
+  rename(title: string): void;
+  rewind(to: string): unknown;
+  wake(): unknown;
+  sleep(): void;
+  subagents(): Promise<SubAgent[]>;
+  agentChat(agent: string): Promise<AgentEvent[]>;
+  /** OpenCode only. */
+  shell?(command: string): void;
+  redo?(): void;
+  manage?(what: string, args: Record<string, any>): Promise<unknown>;
+  close(): unknown;
+}
+
+/** ATC passes npm's script or program, not its .cmd shim; a shim given by path only starts
+ *  through cmd.exe, so each argument is quoted for it. */
+export function spawnCli(exe: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }): ChildProcessWithoutNullStreams {
+  if (exe.endsWith('.js')) return spawn(process.execPath, [exe, ...args], opts);
+  const shim = /\.(cmd|bat)$/i.test(exe);
+  // ponytail: cmd.exe still expands %VAR% inside quotes; resolve the shim if that matters.
+  const quote = (a: string) => `"${a.replace(/"/g, '""')}"`;
+  return spawn(shim ? quote(exe) : exe, shim ? args.map(quote) : args, { ...opts, shell: shim });
+}
+
+/** Ends a program and what it started. On Windows kill() ends only the script host (or cmd.exe),
+ *  which never forwards it to the real program. */
+export function killTree(p: ChildProcess) {
+  if (process.platform !== 'win32' || !p.pid) return void p.kill();
+  spawn('taskkill', ['/T', '/F', '/PID', String(p.pid)], { windowsHide: true }).on('error', () => p.kill());
+}
 
 /** One line to Go, which routes it to the session's channel. */
 const exec = promisify(execFile);
@@ -34,13 +80,44 @@ export async function listFiles(cwd: string): Promise<string[]> {
   }
 }
 
+/** What an event says in the log: how a session is doing, never what is said in it. */
+function noted(ev: AgentEvent): string | undefined {
+  switch (ev.t) {
+    case 'exit':
+    case 'error':
+      return `${ev.t}${ev.message ? `: ${ev.message}` : ''}`;
+    case 'session':
+      return `session ${ev.id}`;
+    case 'process':
+      return `process ${ev.pid}`;
+    case 'request':
+      return `asks: ${ev.request.kind} ${ev.request.tool}`;
+    case 'call':
+      return `calls ${ev.tool}`;
+    case 'model':
+      return `model ${ev.model}`;
+    case 'mode':
+      return `mode ${ev.mode}`;
+    case 'working':
+      return ev.on ? 'working' : 'turn over';
+    case 'ready':
+    case 'dormant':
+    case 'limited':
+    case 'resolved':
+    case 'rewound':
+      return ev.t;
+  }
+}
+
 export function emit(id: string, ev: AgentEvent) {
+  const note = noted(ev);
+  if (note) log(id, note);
   process.stdout.write(JSON.stringify({ id, ev }) + '\n');
 }
 
 /** Goes to Go's sidecar.log. */
 export function log(...parts: unknown[]) {
-  process.stderr.write(parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ') + '\n');
+  process.stderr.write(`${new Date().toLocaleString('sv')} ` + parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ') + '\n');
 }
 
 /** Messages waiting for an async consumer, here the SDK's streaming prompt. */
@@ -89,6 +166,7 @@ const diff = (old: string, next: string) =>
 export function summarize(tool: string, input: Record<string, unknown>): { input: string; body: string } {
   switch (tool) {
     case 'Bash':
+    case 'Shell':
       return { input: firstLine(str(input.command)), body: clip(str(input.command)) };
     case 'Edit':
       return { input: str(input.file_path), body: clip(diff(str(input.old_string), str(input.new_string))) };

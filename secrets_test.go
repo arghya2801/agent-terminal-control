@@ -57,6 +57,19 @@ func TestSecrets(t *testing.T) {
 	if b, _ := os.ReadFile(again); e != nil || string(b) != value {
 		t.Fatalf("kept value: %q, %v", b, e)
 	}
+	if again != once {
+		t.Fatal("the path changed")
+	}
+	if e := a.SecretSave(project, "TOKEN", "new"); e != nil {
+		t.Fatal(e)
+	}
+	if b, _ := os.ReadFile(once); string(b) != "new" {
+		t.Fatalf("the agent's file still holds %q", b)
+	}
+	fresh, e := a.SecretGive(project, "OTHER", value, false)
+	if e != nil {
+		t.Fatal(e)
+	}
 	if _, e := a.SecretGive(`C:\work\other`, "TOKEN", "", false); e == nil {
 		t.Fatal("another project got the secret")
 	}
@@ -72,7 +85,7 @@ func TestSecrets(t *testing.T) {
 	if _, e := os.Stat(once); !os.IsNotExist(e) {
 		t.Fatal("an old file stayed")
 	}
-	if _, e := os.Stat(again); e != nil {
+	if _, e := os.Stat(fresh); e != nil {
 		t.Fatal("a new file went")
 	}
 	a.dropSecrets()

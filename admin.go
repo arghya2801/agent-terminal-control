@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +16,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"atc/internal/core"
 	"golang.org/x/sys/windows"
 )
 
@@ -36,8 +38,8 @@ $out.AutoFlush = $true
 $global:LASTEXITCODE = 0
 $code = 0
 try {
-  Set-Location -LiteralPath '%s' -ErrorAction Stop
-  & ([scriptblock]::Create('%s')) 2>&1 | Out-String -Stream -Width 200 | ForEach-Object { $out.WriteLine($_); [Console]::WriteLine($_) }
+  Set-Location -LiteralPath %s -ErrorAction Stop
+  & ([scriptblock]::Create(%s)) 2>&1 | Out-String -Stream -Width 200 | ForEach-Object { $out.WriteLine($_); [Console]::WriteLine($_) }
   $code = $global:LASTEXITCODE
 } catch { $out.WriteLine(($_ | Out-String)); $code = 1 }
 exit $code
@@ -46,7 +48,12 @@ exit $code
 // RunAsAdmin runs one PowerShell command as administrator after Windows' own prompt and
 // returns what it printed. ATC itself stays as it is. The page has asked the user first.
 func (a *App) RunAsAdmin(command, cwd string) (string, error) {
-	return runElevated("runas", command, cwd, adminWait)
+	slog.Info("administrator command asked for", "characters", len(command), "cwd", cwd)
+	start := time.Now()
+	out, e := runElevated("runas", command, cwd, adminWait)
+	result, _, _ := strings.Cut(out, "\n")
+	slog.Info("administrator command ended", "took", time.Since(start).Round(time.Millisecond), "result", result, "error", e)
+	return out, e
 }
 
 // runElevated passes the command on the command line and reads the output from a pipe: a
@@ -54,10 +61,6 @@ func (a *App) RunAsAdmin(command, cwd string) (string, error) {
 func runElevated(verb, command, cwd string, wait time.Duration) (string, error) {
 	if n := len(utf16.Encode([]rune(command))); n == 0 || n > adminCommandMax {
 		return "", fmt.Errorf("the command must have 1 to %d characters", adminCommandMax)
-	}
-	quote := func(s string) string {
-		// PowerShell takes the curly single quotes as quotes too.
-		return strings.NewReplacer("'", "''", "‘", "‘‘", "’", "’’", "‚", "‚‚", "‛", "‛‛").Replace(s)
 	}
 	name := "atc-admin-" + rand.Text()
 	system, e := windows.GetSystemDirectory()
@@ -71,7 +74,7 @@ func runElevated(verb, command, cwd string, wait time.Duration) (string, error) 
 	if e != nil {
 		return "", e
 	}
-	script := utf16.Encode([]rune(fmt.Sprintf(adminScript, name, quote(cwd), quote(command))))
+	script := utf16.Encode([]rune(fmt.Sprintf(adminScript, name, core.Quote(cwd), core.Quote(command))))
 	raw := make([]byte, 0, len(script)*2)
 	for _, c := range script {
 		raw = binary.LittleEndian.AppendUint16(raw, c)

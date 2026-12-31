@@ -40,6 +40,13 @@ export function read(settings: Json, path: string): unknown {
   return commit === '' && pr === '' ? false : 'custom';
 }
 
+/** Where Claude compacts a chat before its window is full: the size picked for the chat, else
+ *  the one in settings.json. Null when it uses the whole window or does not compact. */
+export function compactsAt(settings: Json, picked: number | null | undefined, window: number): number | null {
+  const at = picked ?? settings.autoCompactWindow;
+  return settings.autoCompactEnabled !== false && typeof at === 'number' && at < window ? at : null;
+}
+
 /** A copy with the value set, or with the key removed when it is undefined. The rest of the
  *  file, and the order of its keys, stays. */
 export function write(settings: Json, path: string, value: unknown): Json {

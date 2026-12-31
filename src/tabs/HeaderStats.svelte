@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { contextOf } from '../agent/agent.svelte';
   import { formatTokens, monetary, modelLabel, sessionStats } from '../lib/costs';
   import { changesText, sparkPath } from '../lib/format';
   import type { GitChanges } from '../lib/ipc';
@@ -18,7 +19,7 @@
   } = $props();
 
   const stats = $derived(sessionKey ? sessionStats(planState.costRows, sessionKey) : null);
-  const context = $derived(sessionKey ? planState.context[sessionKey] : undefined);
+  const context = $derived(contextOf(tabKey, sessionKey));
 
   let now = $state(Date.now());
   onMount(() => {
@@ -50,7 +51,7 @@
     <span title="This session's cost at API prices: {formatTokens(stats.tokens)} tokens, {Math.round(stats.cacheShare * 100)}% of input from the prompt cache">{monetary(stats)}</span>
   {/if}
   {#if changes && (changes.files || changes.untracked)}
-    <button onclick={() => side.show('changes')} title="{changesText(changes)}, since the agent last stopped. Click to see them">{changes.files + changes.untracked} <small>{changes.files + changes.untracked === 1 ? 'file' : 'files'}</small> <ins>+{changes.insertions}</ins> <del>−{changes.deletions}</del></button>
+    <button onclick={() => (side.page = 'changes')} title="{changesText(changes)}, since the agent last stopped. Click to see them">{changes.files + changes.untracked} <small>{changes.files + changes.untracked === 1 ? 'file' : 'files'}</small> <ins>+{changes.insertions}</ins> <del>−{changes.deletions}</del></button>
   {/if}
   {#if context}
     {@const fill = context.used / context.window}

@@ -12,6 +12,8 @@ export interface AgentState {
   mode: string | null;
   /** Null is the CLI's default. */
   effort: string | null;
+  /** The context size picked for this chat (Claude), or null. */
+  window: number | null;
   sessionId: string | null;
   ready: boolean;
   working: boolean;
@@ -22,6 +24,10 @@ export interface AgentState {
   dormant: boolean;
   plan: Step[];
   background: BackgroundTask[];
+  /** A rewind that can still be undone (OpenCode). */
+  undone: boolean;
+  /** Goes up when an OpenCode MCP server, skill or plugin changed. */
+  toolsAt: number;
   /** The last /btw side question, until dismissed. */
   btw: { question: string; answer?: string; error?: string } | null;
   /** The last turn stopped at the plan limit, which resets at `at` when that is known. */
@@ -38,7 +44,7 @@ export interface AgentState {
 }
 
 export function emptyState(): AgentState {
-  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, limit: null, resumeAt: null, suggestion: null, files: [], subagents: [], agentChat: null };
+  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, window: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], undone: false, toolsAt: 0, btw: null, limit: null, resumeAt: null, suggestion: null, files: [], subagents: [], agentChat: null };
 }
 
 /** Its own background agents, which it waits for once its turn is over (#351, #423): `local_agent`,
@@ -62,7 +68,7 @@ const LIVE_OUTPUT = 8192;
 export function withSentImages(ev: AgentEvent, items: ChatItem[], sent: string[][]): AgentEvent {
   if (ev.t !== 'item' || !ev.item.sentImages) return ev;
   const { sentImages: _, ...item } = ev.item;
-  return { ...ev, item: items.some((i) => i.id === item.id) ? item : { ...item, images: sent.shift() ?? [] } };
+  return { ...ev, item: items.some((i) => i.id === item.id) ? item : { ...item, images: (sent.shift() ?? []).filter((u) => u.startsWith('data:image/')) } };
 }
 
 /** Apply one event in place. Items are matched by id, so a streamed draft, its final text
@@ -90,7 +96,7 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       return;
     }
     case 'clear':
-      Object.assign(s, { items: [], requests: [], plan: [], suggestion: null, subagents: [], agentChat: null });
+      Object.assign(s, { items: [], requests: [], plan: [], suggestion: null, subagents: [], agentChat: null, undone: false });
       return;
     case 'dormant':
       s.dormant = true;
@@ -100,8 +106,15 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       if (at >= 0) s.items.splice(at);
       s.requests = [];
       s.suggestion = null;
+      s.undone = !!ev.redo;
       return;
     }
+    case 'kept':
+      s.undone = false;
+      return;
+    case 'tools':
+      s.toolsAt++;
+      return;
     case 'item': {
       const said = ev.item.kind === 'user' ? fromAgent(ev.item.text ?? '') : null;
       const item: ChatItem = said ? { ...ev.item, ...said, kind: 'message' } : ev.item;
@@ -151,6 +164,9 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
     case 'mode':
       s.mode = ev.mode;
       return;
+    case 'window':
+      s.window = ev.tokens;
+      break;
     case 'effort':
       s.effort = ev.effort;
       return;

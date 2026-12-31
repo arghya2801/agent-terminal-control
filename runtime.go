@@ -2,24 +2,20 @@ package main
 
 import (
 	"archive/zip"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
-	"net/http"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"atc/internal/core"
+	"atc/internal/pty"
 	"golang.org/x/sys/cpu"
-	"golang.org/x/sys/windows"
 )
 
 // The Bun that agent chats run on when none is on PATH. Bumping it means new hashes from
@@ -70,6 +66,7 @@ func (a *App) agentRuntime() (string, error) {
 		if e == nil {
 			return bun, nil
 		}
+		slog.Error("no Bun to run chats", "error", e)
 		if node, ne := exec.LookPath("node"); ne == nil && !strings.EqualFold(choice, "bun") {
 			return node, nil
 		}
@@ -92,7 +89,8 @@ func findBun(look func(string) (string, error)) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	if older(v, bunMin) {
+	// A prerelease of the minimum is new enough.
+	if release, _, _ := strings.Cut(v, "-"); newer(bunMin, release) {
 		return "", fmt.Errorf("bun %s on PATH is older than %s", v, bunMin)
 	}
 	return bun, nil
@@ -100,25 +98,9 @@ func findBun(look func(string) (string, error)) (string, error) {
 
 func bunVersionOf(exe string) (string, error) {
 	cmd := exec.Command(exe, "--version")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = pty.Hidden()
 	b, e := cmd.Output()
 	return strings.TrimSpace(string(b)), e
-}
-
-// older compares dotted versions numerically; a pre-release suffix is ignored.
-func older(v, than string) bool {
-	a, b := strings.Split(strings.SplitN(v, "-", 2)[0], "."), strings.Split(than, ".")
-	for i := range b {
-		x, y := 0, 0
-		if i < len(a) {
-			x, _ = strconv.Atoi(a[i])
-		}
-		y, _ = strconv.Atoi(b[i])
-		if x != y {
-			return x < y
-		}
-	}
-	return false
 }
 
 // runtimeProgress reports a download to the page at most four times a second.
@@ -145,11 +127,12 @@ func ensureBun(config string, progress func(got, total int64)) (string, error) {
 		return "", e
 	}
 	build := bunBuildF()
+	slog.Info("downloading Bun", "version", bunVersion, "file", build.asset)
 	archive := exe + ".zip.part"
 	defer os.Remove(dir) // only if a failure left it empty; runs after the archive is gone
 	defer os.Remove(archive)
-	if e := downloadBun(fmt.Sprintf(bunURL, bunVersion, build.asset), archive, build.sha256, progress); e != nil {
-		return "", e
+	if e := download(fmt.Sprintf(bunURL, bunVersion, build.asset), archive, build.sha256, progress); e != nil {
+		return "", fmt.Errorf("downloading Bun: %w", e)
 	}
 	if e := unzipOne(archive, "bun.exe", exe); e != nil {
 		return "", e
@@ -166,35 +149,6 @@ func ensureBun(config string, progress func(got, total int64)) (string, error) {
 		}
 	}
 	return exe, nil
-}
-
-// downloadBun is updates.go's download plus a checksum and progress.
-func downloadBun(url, to, sum string, progress func(got, total int64)) error {
-	client := &http.Client{Timeout: 10 * time.Minute}
-	res, e := client.Get(url)
-	if e != nil {
-		return fmt.Errorf("downloading Bun: %w", e)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("downloading Bun: HTTP %d", res.StatusCode)
-	}
-	f, e := os.Create(to)
-	if e != nil {
-		return e
-	}
-	h := sha256.New()
-	_, e = io.Copy(io.MultiWriter(f, h, &counter{total: res.ContentLength, progress: progress}), res.Body)
-	if ce := f.Close(); e == nil {
-		e = ce
-	}
-	if e != nil {
-		return fmt.Errorf("downloading Bun: %w", e)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		return fmt.Errorf("the downloaded Bun failed its checksum (got %s)", got)
-	}
-	return nil
 }
 
 type counter struct {

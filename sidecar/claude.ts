@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { relative } from 'node:path';
-import { getSessionMessages, getSubagentMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { clip, emit, Inbox, log, summarize, textOf } from './events.ts';
+import { getSubagentMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { clip, emit, Inbox, log, summarize, textOf, type AgentSession } from './events.ts';
 import type { AgentEvent, AgentRequest, Answer, BackgroundTask, Image, Model, Step, SubAgent } from './protocol.ts';
 import { claudeSubagents } from './subagents.ts';
+import { sessionMessages } from './transcript.ts';
 import { ALLOWED, bareName, Calls } from './tools.ts';
 
 /** How a Claude process starts, from settings: the CLI, its arguments, extra environment. */
@@ -56,6 +57,13 @@ const MODES = ['default', 'acceptEdits', 'plan', 'auto'];
 /** How a refused call's result starts: ATC's own denial, or the CLI's. History has no other mark. */
 const DECLINED = /^(The user declined this|The user doesn't want to proceed)/;
 const STATUS: Record<string, Step['status']> = { pending: 'pending', in_progress: 'active', completed: 'done' };
+
+/** The variables that change how Claude reaches the API, by name: a proxy's value can hold a password. */
+export const networkNames = (env: Record<string, string | undefined>) => Object.keys(env).filter((k) => env[k] && /proxy|cert|ssl|tls|_CA$|^ANTHROPIC_BASE_URL$/i.test(k)).sort();
+
+/** The size of each image in a message, tool results included, in KB. */
+const imageSizes = (blocks: Block[]): number[] =>
+  blocks.flatMap((b) => (b.type === 'image' ? [Math.round(((b.source?.data?.length ?? 0) * 3) / 4096)] : b.type === 'tool_result' && Array.isArray(b.content) ? imageSizes(b.content) : []));
 
 /** Settings arguments as the SDK's extraArgs: `--flag value`, `--flag=value` or `--flag`. */
 export function extraArgs(args: string[]): Record<string, string | null> {
@@ -124,7 +132,7 @@ export function timedHistory<M extends { type: string; message?: unknown }>(mess
 
 /** One Claude Code session through the Agent SDK: the same CLI, settings, hooks, skills
  *  and session files as in a terminal, without the TUI. */
-export class Claude {
+export class Claude implements AgentSession {
   private id: string;
   private o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean };
   private inbox!: Inbox<SDKUserMessage>;
@@ -167,6 +175,15 @@ export class Claude {
   /** The CLI's cost so far: its results carry the running total, not the turn's. */
   private spent = 0;
 
+  /** The context size picked for this chat, for the next CLI process too. */
+  private tokens: number | null = null;
+
+  /** For the log: Claude Code's version, the size in KB of each image in the conversation, and
+   *  how many came before each prompt. */
+  private version = '';
+  private images: number[] = [];
+  private imagesBefore = new Map<string, number>();
+
   constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean }) {
     this.id = id;
     this.o = { ...o };
@@ -190,6 +207,7 @@ export class Claude {
         permissionMode: mode as never,
         model: this.o.model || undefined,
         effort: (this.o.effort || undefined) as never,
+        ...(this.tokens ? { settings: { autoCompactWindow: this.tokens } } : {}),
         systemPrompt: { type: 'preset', preset: 'claude_code' },
         includePartialMessages: true,
         forwardSubagentText: !!this.o.subagents,
@@ -203,10 +221,13 @@ export class Claude {
         spawnClaudeCodeProcess: (s) => {
           const p = spawn(s.command, s.args, { cwd: s.cwd, env: s.env as NodeJS.ProcessEnv, signal: s.signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
           this.stderr = '';
+          log(this.id, 'claude process', p.pid, 'network variables:', networkNames(s.env));
           p.stderr.on('data', (d) => {
             this.stderr = (this.stderr + d).slice(-2000);
             log(this.id, 'claude:', String(d).trimEnd());
           });
+          p.on('exit', (code, signal) => log(this.id, 'claude process', p.pid, 'ended:', code ?? signal));
+          p.on('error', (e) => log(this.id, 'claude process:', String(e)));
           if (p.pid) this.live({ t: 'process', pid: p.pid });
           return p;
         },
@@ -240,7 +261,7 @@ export class Claude {
     if (o.resume) {
       let history: AgentEvent[] = [];
       try {
-        history = timedHistory(await getSessionMessages(o.resume, { dir: o.cwd }), (m, out) => this.handle(m as unknown as SDKMessage, out));
+        history = timedHistory(await sessionMessages(o.resume, o.cwd), (m, out) => this.handle(m as unknown as SDKMessage, out));
       } catch (e) {
         log(this.id, 'history:', String(e));
       }
@@ -301,7 +322,7 @@ export class Claude {
 
   private chain(uuid: string | undefined, parent: string | null, prompt = false) {
     if (!uuid || parent) return;
-    if (prompt) this.before.set(uuid, this.last);
+    if (prompt) this.before.set(uuid, this.last), this.imagesBefore.set(uuid, this.images.length);
     this.last = uuid;
   }
 
@@ -311,12 +332,13 @@ export class Claude {
       case 'system':
         if (m.subtype === 'init') {
           this.session = m.session_id;
+          if (m.claude_code_version !== this.version) log(this.id, 'Claude Code', (this.version = m.claude_code_version));
           out({ t: 'session', id: m.session_id });
           out({ t: 'model', model: m.model });
           this.current = m.permissionMode;
           out({ t: 'mode', mode: m.permissionMode });
-        } else if (m.subtype === 'compact_boundary') out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: 'Conversation compacted' } });
-        else if (m.subtype === 'api_retry') out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error, retrying (attempt ${m.attempt} of ${m.max_retries})` } });
+        } else if (m.subtype === 'compact_boundary') (this.images = []), out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: 'Conversation compacted' } });
+        else if (m.subtype === 'api_retry') log(this.id, 'API retry', m.attempt, 'of', m.max_retries, { status: m.error_status, error: m.error, noResponse: m.no_response }), out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error, retrying (attempt ${m.attempt} of ${m.max_retries})` } });
         else if (m.subtype === 'local_command_output') out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: clip(m.content) } });
         else if (m.subtype === 'background_tasks_changed') {
           const was = this.bg;
@@ -367,6 +389,11 @@ export class Claude {
             }
           }
         }
+        if (m.error && out === this.live) {
+          // Only the CLI's own words: a reply cut short also has an error.
+          const text = m.message.model === '<synthetic>' ? textOf(m.message.content).replace(/\/\/[^/\s@]+@/g, '//').slice(0, 1000) : undefined;
+          log(this.id, 'API error:', { error: m.error, text, request: m.request_id, subagent: !!parent, imagesKB: this.images });
+        }
         if (m.error === 'rate_limit' && !parent) this.refused = true;
         if (m.error) out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error: ${m.error}` } });
         if (parent && m.message.model) out({ t: 'item', item: { id: parent, kind: 'tool', agentModel: m.message.model } });
@@ -378,6 +405,8 @@ export class Claude {
         if (typeof content === 'string') {
           const ev = promptOf(content);
           if (ev?.t === 'item') out({ t: 'item', item: { ...ev.item, id: m.uuid ?? `u${++this.n}`, parent } });
+          // A resumed session has nothing from before its summary to rewind to.
+          if (ev?.t === 'item' && ev.item.tool === 'Compact' && out !== this.live) this.before.clear(), (this.images = []);
           this.chain(m.uuid, parent, ev?.t === 'item' && ev.item.kind === 'user');
           return;
         }
@@ -399,6 +428,7 @@ export class Claude {
         const ev = text ? promptOf(text) : images.length ? { t: 'item' as const, item: { id: '', kind: 'user' as const, text: '' } } : null;
         if (ev?.t === 'item') out({ t: 'item', item: { ...ev.item, id: m.uuid ?? `u${++this.n}`, parent, ...(images.length && ev.item.kind === 'user' ? { images } : {}) } });
         this.chain(m.uuid, parent, ev?.t === 'item' && ev.item.kind === 'user');
+        if (!parent) this.images.push(...imageSizes(blocks));
         return;
       }
       case 'rate_limit_event':
@@ -416,7 +446,7 @@ export class Claude {
           out({ t: 'item', item: { id: m.uuid, kind: 'turn', durationMs: m.duration_ms, costUsd: m.total_cost_usd - this.spent, tokens } });
         }
         this.spent = m.total_cost_usd;
-        if (m.subtype !== 'success') out({ t: 'item', item: { id: `${m.uuid}:e`, kind: 'notice', text: m.errors.join('\n') || m.subtype } });
+        if (m.subtype !== 'success') log(this.id, 'turn failed:', m.subtype, m.errors), out({ t: 'item', item: { id: `${m.uuid}:e`, kind: 'notice', text: m.errors.join('\n') || m.subtype } });
         if (this.refused) out({ t: 'limited', resetsAt: this.resetsAt && this.resetsAt * 1000 });
         this.refused = false;
         this.resetsAt = undefined;
@@ -477,7 +507,7 @@ export class Claude {
 
   send(text: string, images: Image[] = [], priority?: 'next') {
     // `/clear` starts the CLI on a fresh conversation; the view starts over with it.
-    if (text.trim() === '/clear') this.live({ t: 'clear' });
+    if (text.trim() === '/clear') (this.images = []), this.live({ t: 'clear' });
     const uuid = randomUUID();
     this.chain(uuid, null, !priority);
     this.live({ t: 'item', item: { id: uuid, kind: 'user', text, ...(images.length ? { sentImages: images.length } : {}) } });
@@ -491,6 +521,7 @@ export class Claude {
     const content = images.length
       ? [...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), ...(text ? [{ type: 'text', text }] : [])]
       : text;
+    if (images.length) this.images.push(...imageSizes(content as Block[]));
     this.inbox.push({ type: 'user', uuid, message: { role: 'user', content }, parent_tool_use_id: null, session_id: '', ...(priority ? { priority } : {}) } as SDKUserMessage);
     if (priority) this.unblock();
   }
@@ -541,6 +572,7 @@ export class Claude {
     old.close();
     void this.run(this.q);
     this.last = at ?? null;
+    this.images.length = Math.min(this.images.length, this.imagesBefore.get(to) ?? 0);
     this.live({ t: 'rewound', to });
     this.live({ t: 'item', item: { id: `rw${++this.n}`, kind: 'notice', text: files ? `Rewound. Restored ${files}` : 'Rewound. No files had changed since then' } });
   }
@@ -602,6 +634,14 @@ export class Claude {
         this.live({ t: 'mode', mode });
       })
       .catch((e) => this.live({ t: 'error', message: `Can't switch to ${mode}: ${e?.message ?? e}` }));
+  }
+
+  window(tokens: number | null) {
+    // The CLI reads it only as it starts, so the next message starts it again.
+    this.sleep();
+    if (this.q && !this.ended) return this.live({ t: 'error', message: "Can't change the context window while something runs in this chat" });
+    this.tokens = tokens;
+    this.live({ t: 'window', tokens });
   }
 
   effort(effort: string | null) {

@@ -6,6 +6,51 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+## [0.8.5-beta.2] - 2026-12-31
+
+### Added
+- OpenCode is a third agent, as a chat or in its own terminal UI. It is off by default: turn it on in Settings > Agents. It needs OpenCode 2. Past sessions are in the sidebar, with preview, search and usage, and chats have ATC's own tools. OpenCode's server starts when you open an OpenCode tab and stops once nothing uses it. (#287)
+- OpenCode chats: fork, `/undo` and `/redo`, `/btw`, `!command`, attachments that aren't images, `@file#20-45`, and a new chat in a git worktree. (#287)
+- A Tools page, opened from the overview, for OpenCode's MCP servers, automations, plugins, skills and saved permissions. (#287)
+- OpenCode's free models show their maker's logo in the model picker. (#287)
+- Export a chat as Markdown from its tab's right-click menu; OpenCode chats also as JSON.
+- ATC keeps a record of its own crashes. `crash.log` in the config folder takes what a crash prints, `atc.log` covers the whole app, chats' processes, the page, and failed or slow calls, and the next start says when the last run ended without quitting. Prompts, commands and secrets stay out of the logs.
+- Click an image you sent to open it. (#444)
+- Collapse or expand every file in Changes at once, and jump to a file from the list beside the diff. (#448, #458)
+- Pick a smaller context window for one Claude chat in the model menu: 200K, 400K or 700K. Claude compacts the conversation as it nears that size. (#446)
+- The overview shows plan limits, CPU, memory and disk as boxes that fill up as gauges.
+- A line on the overview's context bar shows where Claude compacts the chat: the context window picked in the model menu, or Compact at in Settings > Claude.
+- The buttons beside This computer show CPU, memory and disk as tiles, bars or one line.
+- The overview shows the session id. Click it to copy it.
+- Give an agent a secret before it asks, with the key button under the message box. The message gets the path of a file, never the value. A new value goes into the same file, so the agent does not have to ask again. (#445)
+
+### Changed
+- Free disk space is its own page, no longer in Settings. Open it from the overview or the command palette. ATC measures the folders once after it starts, so the page and its folders open at once.
+- The right sidebar is now only the overview. It is narrower and open by default. (#449)
+- Changes and subagents open as pages over the chat. (#458)
+- HTML pages, images and CSV files preview in the chat, with a button to enlarge them. (#458)
+- Instructions and memory is a full page with a formatted Markdown editor. Source shows the plain text. Saving changes only the blocks you edited. (#447)
+- Instructions and memory also finds .claude/CLAUDE.md, rules in subfolders, your own rules, CLAUDE.md and AGENTS.md files in the folders above and below the project, AGENTS.override.md, and a worktree's shared memory. (#447)
+
+### Fixed
+- Codex's plan limits in the overview and the tab bar refresh while a Codex tab is in front, as often as Settings says.
+- An idle chat no longer takes the title, cost and session id of another session that runs in the same folder.
+- A settings.json that does not load is no longer replaced with defaults: ATC keeps a copy next to it and says why it did not load. (#460)
+- A damaged or unreadable usage-history.json is no longer overwritten, and the Usage page says the history is incomplete. (#461)
+- Going back to an older version no longer removes the settings it does not know. (#468)
+- An update is run only when the downloaded file matches the release's SHA-256. (#467)
+- Links to more kinds of file that can run code, such as macro documents and disk images, show the file in Explorer and do not open it. (#470)
+- Saving an API key no longer makes other saves wait while the key is checked. (#464)
+- The sidebar keeps updating while agents write without a pause. (#466)
+- The sidebar and the Usage page find your Claude sessions when CLAUDE_CONFIG_DIR is set. (#469)
+- A curly apostrophe in a task or a path no longer breaks the command typed into a terminal. (#462)
+- A reopened Claude chat shows the messages from before it was compacted. Rewind still can't go back past a compaction. (#457)
+- Reading a subagent's conversation while it runs no longer jumps to the bottom when you have scrolled up. (#451)
+- The sidebar's count of failed tool calls no longer touches the number before it. (#450)
+- Context use and the idle hints update while a Claude session runs. (#463)
+- Fast typing in a terminal and quick changes to settings or notes always arrive in order. (#465)
+- The overview stops reading CPU, memory and disk use while the window is hidden. (#452)
+
 ## [0.8.5-beta] - 2026-12-29
 
 ### Added

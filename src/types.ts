@@ -1,8 +1,8 @@
-export type AgentProvider = 'claude' | 'codex';
+export type AgentProvider = import('../sidecar/protocol').Provider;
 
-/** Mirrors the Go types in src-tauri/src/pty. Keep the two in sync by hand. */
+/** Mirrors the Go types in internal/pty. Keep the two in sync by hand. */
 
-/** Output and lifecycle share one ordered stream — see PtyEvent in session.rs. */
+/** Output and lifecycle share one ordered stream — see internal/pty. */
 export type PtyEvent =
   | { t: 'o'; d: string }
   | { t: 'x'; code: number | null }
@@ -164,6 +164,8 @@ export interface Settings {
     groupByBranch: boolean;
     /** Which list the sidebar shows. Unknown values read as sessions. */
     sidebarView: string;
+    /** How the overview shows CPU, memory and disk: `tiles`, `bars` or `line`. */
+    machineView: string;
     /** `on`, `off`, or anything else to follow Windows' "Show animations". */
     animations: string;
     /** Multiplies animation speed: 2 is twice as fast, 0.5 half. */
@@ -283,6 +285,7 @@ export interface Settings {
   /** `enabled` off leaves the agent out of menus, limits and update checks. */
   codex: { enabled: boolean; command: string; args: string[]; chatArgs: string[]; resumeArgs: string[]; homeDir: string | null; defaultEffort: string };
   claude: { enabled: boolean; command: string; args: string[]; chatArgs: string[]; resumeArgs: string[]; scratchDir: string | null; atcLabel: boolean; account: string; defaultEffort: string };
+  opencode: { enabled: boolean; command: string; args: string[]; resumeArgs: string[]; defaultEffort: string };
   cost: CostSettings;
 }
 
@@ -310,6 +313,7 @@ export interface ConfigFile {
   /** Offered even when missing. */
   global: boolean;
   project: boolean;
+  group: string;
 }
 
 export interface TerminalSettings {
@@ -326,7 +330,7 @@ export interface TerminalSettings {
   gpuTabs: number;
 }
 
-/** Mirrors `CostRow` in src-tauri/src/index/cost.rs. */
+/** Mirrors the rows `Costs.Rows` makes in internal/core/costs.go. */
 export interface CostRow {
   provider: AgentProvider;
   totalTokens: number;

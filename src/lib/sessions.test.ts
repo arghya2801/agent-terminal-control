@@ -66,6 +66,16 @@ describe('resolveSessions', () => {
     expect(resolveSessions([claudeTab()], [p]).has('claude:1' as TabKey)).toBe(false);
   });
 
+  it('goes by creation time for OpenCode, whose old sessions can still be written to', () => {
+    const old = session('old', { provider: 'opencode', createdAtMs: T0 - 5000, mtimeMs: T0 + 900 });
+    const fresh = session('fresh', { provider: 'opencode', createdAtMs: T0 + 500, mtimeMs: T0 + 500 });
+    const tab = claudeTab({ key: 'agent:opencode:1' as TabKey, provider: 'opencode' });
+
+    const got = resolveSessions([tab], [project('D:\\Coding\\app', [old, fresh])]);
+
+    expect(got.get('agent:opencode:1' as TabKey)).toBe('opencode:fresh');
+  });
+
   it('prefers an exact name match over recency', () => {
     const named = session('named', { mtimeMs: T0 + 10, label: 'my session' });
     const newer = session('newer', { mtimeMs: T0 + 9999, label: 'something else' });
@@ -210,6 +220,16 @@ describe('a /resume inside a tab (#75)', () => {
       session('resumed', { mtimeMs: T0 + 50 }),
     ])];
     expect(resolveSessions([tab], projects).get(tab.key)).toBe('claude:resumed');
+  });
+
+  it('leaves a chat alone, which knows its session', () => {
+    const projects = [project('D:\\Coding\\app', [
+      session('first', { mtimeMs: T0 + 10 }),
+      session('other', { mtimeMs: T0 + 50 }),
+    ])];
+    const fresh = claudeTab({ key: 'agent:claude:2' as TabKey, provider: 'claude', chat: true });
+    const got = resolveSessions([{ ...tab, chat: true }, fresh], projects);
+    expect([...got]).toEqual([[tab.key, 'claude:first']]);
   });
 
   it('stays put while its own session is the latest', () => {
