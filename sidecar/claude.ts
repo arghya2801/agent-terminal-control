@@ -207,6 +207,8 @@ export class Claude {
             this.stderr = (this.stderr + d).slice(-2000);
             log(this.id, 'claude:', String(d).trimEnd());
           });
+          p.on('exit', (code, signal) => log(this.id, 'claude process', p.pid, 'ended:', code ?? signal));
+          p.on('error', (e) => log(this.id, 'claude process:', String(e)));
           if (p.pid) this.live({ t: 'process', pid: p.pid });
           return p;
         },
@@ -316,7 +318,7 @@ export class Claude {
           this.current = m.permissionMode;
           out({ t: 'mode', mode: m.permissionMode });
         } else if (m.subtype === 'compact_boundary') out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: 'Conversation compacted' } });
-        else if (m.subtype === 'api_retry') out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error, retrying (attempt ${m.attempt} of ${m.max_retries})` } });
+        else if (m.subtype === 'api_retry') log(this.id, 'API retry', m.attempt, 'of', m.max_retries), out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error, retrying (attempt ${m.attempt} of ${m.max_retries})` } });
         else if (m.subtype === 'local_command_output') out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: clip(m.content) } });
         else if (m.subtype === 'background_tasks_changed') {
           const was = this.bg;
@@ -367,6 +369,7 @@ export class Claude {
             }
           }
         }
+        if (m.error && out === this.live) log(this.id, 'API error:', m.error);
         if (m.error === 'rate_limit' && !parent) this.refused = true;
         if (m.error) out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error: ${m.error}` } });
         if (parent && m.message.model) out({ t: 'item', item: { id: parent, kind: 'tool', agentModel: m.message.model } });
@@ -416,7 +419,7 @@ export class Claude {
           out({ t: 'item', item: { id: m.uuid, kind: 'turn', durationMs: m.duration_ms, costUsd: m.total_cost_usd - this.spent, tokens } });
         }
         this.spent = m.total_cost_usd;
-        if (m.subtype !== 'success') out({ t: 'item', item: { id: `${m.uuid}:e`, kind: 'notice', text: m.errors.join('\n') || m.subtype } });
+        if (m.subtype !== 'success') log(this.id, 'turn failed:', m.subtype, m.errors), out({ t: 'item', item: { id: `${m.uuid}:e`, kind: 'notice', text: m.errors.join('\n') || m.subtype } });
         if (this.refused) out({ t: 'limited', resetsAt: this.resetsAt && this.resetsAt * 1000 });
         this.refused = false;
         this.resetsAt = undefined;

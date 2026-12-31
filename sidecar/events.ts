@@ -34,13 +34,44 @@ export async function listFiles(cwd: string): Promise<string[]> {
   }
 }
 
+/** What an event says in the log: how a session is doing, never what is said in it. */
+function noted(ev: AgentEvent): string | undefined {
+  switch (ev.t) {
+    case 'exit':
+    case 'error':
+      return `${ev.t}${ev.message ? `: ${ev.message}` : ''}`;
+    case 'session':
+      return `session ${ev.id}`;
+    case 'process':
+      return `process ${ev.pid}`;
+    case 'request':
+      return `asks: ${ev.request.kind} ${ev.request.tool}`;
+    case 'call':
+      return `calls ${ev.tool}`;
+    case 'model':
+      return `model ${ev.model}`;
+    case 'mode':
+      return `mode ${ev.mode}`;
+    case 'working':
+      return ev.on ? 'working' : 'turn over';
+    case 'ready':
+    case 'dormant':
+    case 'limited':
+    case 'resolved':
+    case 'rewound':
+      return ev.t;
+  }
+}
+
 export function emit(id: string, ev: AgentEvent) {
+  const note = noted(ev);
+  if (note) log(id, note);
   process.stdout.write(JSON.stringify({ id, ev }) + '\n');
 }
 
 /** Goes to Go's sidecar.log. */
 export function log(...parts: unknown[]) {
-  process.stderr.write(parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ') + '\n');
+  process.stderr.write(`${new Date().toLocaleString('sv')} ` + parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ') + '\n');
 }
 
 /** Messages waiting for an async consumer, here the SDK's streaming prompt. */

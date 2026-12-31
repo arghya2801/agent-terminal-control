@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -86,7 +87,7 @@ func storageKind(root storageRoot, rel string) (kind, note string) {
 	switch root.id {
 	case "atc":
 		switch {
-		case match("cache", "prices-*.json", "sidecar.old.log", "atc.log"):
+		case match("cache", "prices-*.json", "sidecar.old.log", "atc.log", "atc.old.log", "crash.old.log"):
 			return "safe", ""
 		case match("scratch", "chats") && deep:
 			return "yours", "Files made in the scratch folder"
@@ -280,6 +281,7 @@ func (a *App) StorageFolder(path string) ([]StorageEntry, error) {
 // StorageSuggested lists files made again when needed, and temporary ones unchanged for
 // a week.
 func (a *App) StorageSuggested() []StorageEntry {
+	defer timed("storage scan", 10*time.Second)()
 	out := []StorageEntry{}
 	for _, root := range a.storageRoots() {
 		rels := []string{}
@@ -315,7 +317,9 @@ func (a *App) StorageSuggested() []StorageEntry {
 func (a *App) StorageDelete(paths []string, forGood bool) []StorageFailure {
 	failed := []StorageFailure{}
 	for _, path := range paths {
-		if e := a.storageDelete(path, forGood); e != nil && !errors.Is(e, fs.ErrNotExist) {
+		e := a.storageDelete(path, forGood)
+		slog.Info("storage delete", "path", path, "forGood", forGood, "error", e)
+		if e != nil && !errors.Is(e, fs.ErrNotExist) {
 			failed = append(failed, StorageFailure{path, e.Error()})
 		}
 	}

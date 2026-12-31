@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -62,7 +63,9 @@ func (a *App) AccountSave(acc core.Account) (core.Account, error) {
 	} else {
 		list[i] = acc
 	}
-	return acc.Masked(), core.SaveAccounts(a.config, list)
+	e = core.SaveAccounts(a.config, list)
+	slog.Info("account saved", "id", acc.ID, "kind", acc.Kind, "new", i < 0, "error", e)
+	return acc.Masked(), e
 }
 
 func (a *App) AccountRemove(id string) error {
@@ -72,11 +75,15 @@ func (a *App) AccountRemove(id string) error {
 	if e != nil {
 		return e
 	}
+	slog.Info("account removed", "id", id)
 	return core.SaveAccounts(a.config, slices.DeleteFunc(list, func(x core.Account) bool { return x.ID == id }))
 }
 
 func (a *App) account(id string) (core.Account, bool) {
-	list, _ := core.LoadAccounts(a.config)
+	list, e := core.LoadAccounts(a.config)
+	if e != nil {
+		slog.Error("accounts not read", "error", e)
+	}
 	i := slices.IndexFunc(list, func(x core.Account) bool { return x.ID == id })
 	if id == "" || i < 0 {
 		return core.Account{}, false
@@ -124,6 +131,7 @@ func checkSecret(acc core.Account) error {
 	req.Header.Set("anthropic-version", "2023-06-01")
 	res, e := http.DefaultClient.Do(req)
 	if e != nil {
+		slog.Warn("API key not checked", "error", e)
 		return nil
 	}
 	res.Body.Close()

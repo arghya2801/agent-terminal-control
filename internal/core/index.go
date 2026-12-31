@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -353,8 +354,10 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 				Version int
 				Files   map[string]*cachedSession
 			}
-			if json.Unmarshal(b, &disk) == nil && disk.Version == 3 && disk.Files != nil {
+			if e := json.Unmarshal(b, &disk); e == nil && disk.Version == 3 && disk.Files != nil {
 				idx.cache = disk.Files
+			} else {
+				slog.Warn("session index not used, so every transcript is read again", "version", disk.Version, "error", e)
 			}
 		}
 	}
@@ -448,10 +451,12 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 		}
 	}
 	if dirty && idx.CachePath != "" {
-		_ = Save(idx.CachePath, struct {
+		if e := Save(idx.CachePath, struct {
 			Version int
 			Files   map[string]*cachedSession
-		}{3, idx.cache})
+		}{3, idx.cache}); e != nil {
+			slog.Warn("session index not saved", "error", e)
+		}
 	}
 	sort.Slice(sessions, func(i, j int) bool { return newerFirst(sessions[i], sessions[j]) })
 	unique := []Object{}

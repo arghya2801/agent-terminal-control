@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,6 +56,9 @@ type App struct {
 	searches     atomic.Uint64 // the latest transcript search; older ones stop scanning
 	open         string        // the folder from --open, until the page takes it
 	secretFiles  []string      // handed to agents by this run; deleted on quit
+	log          logFile
+	crash        *os.File // crash.log, open for the whole run
+	quitting     atomic.Bool
 }
 
 // TakeOpen returns the folder ATC was started with `--open`, once (#278).
@@ -69,6 +73,7 @@ func (a *App) TakeOpen() string {
 // secondLaunch runs when ATC starts while this copy runs: this one comes forward and opens
 // the folder the other was given, which then exits.
 func (a *App) secondLaunch(d application.SecondInstanceData) {
+	slog.Info("ATC was started again; this copy comes forward")
 	a.bringForward()
 	if dir := openArg(d.Args); dir != "" {
 		a.emit("open://dir", dir)
@@ -94,7 +99,7 @@ func openArg(args []string) string {
 }
 
 func NewApp(config string) *App {
-	return &App{config: config, ptys: map[string]*pty.Session{}, index: core.Index{CachePath: filepath.Join(config, "index-go.json")}}
+	return &App{config: config, log: logFile{dir: config}, ptys: map[string]*pty.Session{}, index: core.Index{CachePath: filepath.Join(config, "index-go.json")}}
 }
 
 // bringForward shows the window without changing its size: a maximised window stays
@@ -127,13 +132,19 @@ func (a *App) startup(ctx context.Context) {
 	if on, _ := core.Obj(a.getSettings()["prices"])["litellm"].(bool); on {
 		go core.RefreshLitellm(a.config)
 	}
-	a.watcher, _ = fsnotify.NewWatcher()
+	var e error
+	if a.watcher, e = fsnotify.NewWatcher(); e != nil {
+		slog.Error("no file watcher, so the sidebar will not follow changes", "error", e)
+	}
 	if a.watcher != nil {
 		a.arm()
 		go a.watch()
 	}
 }
 func (a *App) shutdown() {
+	defer a.quit()
+	slog.Info("quitting")
+	a.quitting.Store(true)
 	a.cancel()
 	a.dropSecrets()
 	if a.watcher != nil {
@@ -163,6 +174,7 @@ func killWait(sessions []*pty.Session) {
 		select {
 		case <-p.Done():
 		case <-time.After(2 * time.Second):
+			slog.Warn("terminal still running 2 s after its kill", "pid", p.PID)
 		}
 	}
 }
@@ -177,7 +189,10 @@ func (a *App) load() {
 	}
 	_, e := os.Stat(path)
 	a.firstRun = os.IsNotExist(e)
-	a.settings, _ = core.LoadSettings(path)
+	var bad error
+	if a.settings, bad = core.LoadSettings(path); bad != nil {
+		slog.Error("settings.json not read", "error", bad)
+	}
 	a.lastSettings = jsonText(a.settings)
 	// Tasks were retired for notes.md (#132). Copy them over once; tasks.json stays on disk.
 	notes := filepath.Join(a.config, "notes.md")
@@ -249,7 +264,9 @@ func (a *App) arm() {
 	}
 	for p := range desired {
 		if !existing[p] {
-			_ = a.watcher.Add(p)
+			if e := a.watcher.Add(p); e != nil {
+				slog.Warn("folder not watched", "path", p, "error", e)
+			}
 		}
 	}
 }
@@ -263,10 +280,11 @@ func (a *App) watch() {
 				timer.Stop()
 			}
 			return
-		case _, ok := <-a.watcher.Errors:
+		case e, ok := <-a.watcher.Errors:
 			if !ok {
 				return
 			}
+			slog.Warn("file watcher", "error", e)
 		case e, ok := <-a.watcher.Events:
 			if !ok {
 				return
@@ -336,9 +354,12 @@ func (a *App) refreshFiles() {
 		}
 		a.mu.Unlock()
 		if changed {
+			slog.Info("settings.json changed on disk")
 			a.emit("settings://updated", s)
 			a.arm()
 		}
+	} else {
+		slog.Warn("settings.json not read", "error", e)
 	}
 	if b, e := os.ReadFile(filepath.Join(a.config, "notes.md")); e == nil {
 		a.mu.Lock()
@@ -395,6 +416,7 @@ func (a *App) FrontendReady(pageID string) {
 		a.pageID = pageID
 	}
 	a.mu.Unlock()
+	slog.Info("page ready", "replacesAnother", replaced, "terminalsEnded", len(old))
 	if replaced {
 		a.agents.stop()
 	}
@@ -464,9 +486,15 @@ func (a *App) NotesSet(text string) error {
 }
 
 // IndexScan returns the sidebar's projects and sessions; force rereads every transcript.
-func (a *App) IndexScan(force bool) any { return a.index.Scan(a.getSettings(), force) }
+func (a *App) IndexScan(force bool) any {
+	defer timed("index scan", 2*time.Second, "force", force)()
+	return a.index.Scan(a.getSettings(), force)
+}
 
-func (a *App) UsageCosts() []any { return a.costs.Rows(a.getSettings(), a.config) }
+func (a *App) UsageCosts() []any {
+	defer timed("usage costs", 5*time.Second)()
+	return a.costs.Rows(a.getSettings(), a.config)
+}
 
 func (a *App) UsageContext() core.Object { return a.costs.Context(a.getSettings(), a.config) }
 func (a *App) ModelInputPrices(models []string) core.Object {
@@ -502,24 +530,10 @@ func (a *App) NewerRelease() (any, error) { return newerRelease(appVersion) }
 
 func (a *App) Shells() []string { return pty.Shells() }
 
-var logMu sync.Mutex
-
-// AppendLog adds one timestamped line to atc.log in the config folder, dropping lines
-// more than two days old.
+// AppendLog adds a line from the page to atc.log in the config folder.
 func (a *App) AppendLog(line string) error {
-	const layout = "2006-01-02 15:04:05.000"
-	logMu.Lock()
-	defer logMu.Unlock()
-	path, now := filepath.Join(a.config, "atc.log"), time.Now()
-	old, _ := os.ReadFile(path)
-	keep := []string{}
-	for l := range strings.SplitSeq(string(old), "\n") {
-		if t, e := time.ParseInLocation(layout, l[:min(len(l), len(layout))], time.Local); e == nil && now.Sub(t) < 48*time.Hour {
-			keep = append(keep, l)
-		}
-	}
-	keep = append(keep, now.Format(layout)+" "+strings.ReplaceAll(line, "\n", " "))
-	return core.WriteFile(path, []byte(strings.Join(keep, "\n")+"\n"))
+	_, e := a.log.Write([]byte("page: " + line))
+	return e
 }
 
 func (a *App) AgentCommand(provider, sessionID string, chat bool) (string, error) {
@@ -539,7 +553,12 @@ func (a *App) PtySpawn(opts pty.Options, channel string) (string, error) {
 	a.mu.Lock()
 	page := a.pageID
 	a.mu.Unlock()
-	p, e := pty.Spawn(opts, func(event pty.Event) { a.emit(channel, event) })
+	p, e := pty.Spawn(opts, func(event pty.Event) {
+		if event.T == "x" && event.Code != nil {
+			slog.Info("terminal exited", "id", id, "code", *event.Code)
+		}
+		a.emit(channel, event)
+	})
 	if e != nil {
 		return "", e
 	}
@@ -553,6 +572,7 @@ func (a *App) PtySpawn(opts pty.Options, channel string) (string, error) {
 		p.Kill()
 		return "", fmt.Errorf("page reloaded during spawn")
 	}
+	slog.Info("terminal started", "id", id, "pid", p.PID, "shell", opts.Shell, "cwd", opts.Cwd, "cols", opts.Cols, "rows", opts.Rows)
 	return id, nil
 }
 
@@ -586,6 +606,7 @@ func (a *App) PtyKill(id string) error {
 	if e != nil {
 		return e
 	}
+	slog.Info("terminal closed", "id", id, "pid", p.PID)
 	p.Kill()
 	a.mu.Lock()
 	delete(a.ptys, id)

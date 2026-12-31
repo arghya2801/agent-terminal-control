@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -81,15 +82,19 @@ func RefreshPrices(config string) {
 	c := http.Client{Timeout: 15 * time.Second}
 	res, e := c.Get(pricesURL)
 	if e != nil {
+		slog.Warn("prices not refreshed", "error", e)
 		return
 	}
 	defer res.Body.Close()
 	b, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	var p Object
 	if e != nil || res.StatusCode != http.StatusOK || json.Unmarshal(b, &p) != nil || len(Arr(p["codex"])) == 0 || len(Arr(p["claude"])) == 0 {
+		slog.Warn("prices not refreshed", "status", res.StatusCode, "error", e)
 		return
 	}
-	_ = WriteFile(filepath.Join(config, "prices-latest.json"), b)
+	if e := WriteFile(filepath.Join(config, "prices-latest.json"), b); e != nil {
+		slog.Warn("prices not saved", "error", e)
+	}
 }
 func prices(config string) Object {
 	var p Object
@@ -116,11 +121,13 @@ func RefreshLitellm(config string) {
 	c := http.Client{Timeout: 30 * time.Second}
 	res, e := c.Get(litellmURL)
 	if e != nil {
+		slog.Warn("LiteLLM prices not refreshed", "error", e)
 		return
 	}
 	defer res.Body.Close()
 	var all map[string]Object
 	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(&all) != nil {
+		slog.Warn("LiteLLM prices not refreshed", "status", res.StatusCode)
 		return
 	}
 	keep := Object{}
@@ -136,7 +143,9 @@ func RefreshLitellm(config string) {
 		}
 	}
 	if len(keep) > 0 {
-		_ = Save(filepath.Join(config, "prices-litellm.json"), keep)
+		if e := Save(filepath.Join(config, "prices-litellm.json"), keep); e != nil {
+			slog.Warn("LiteLLM prices not saved", "error", e)
+		}
 	}
 }
 
@@ -435,7 +444,9 @@ func (c *Costs) remember(config string, fresh []any) []any {
 	path := filepath.Join(config, "usage-history.json")
 	if c.ledger == nil {
 		b, _ := os.ReadFile(path)
-		_ = json.Unmarshal(b, &c.ledger)
+		if e := json.Unmarshal(b, &c.ledger); e != nil && len(b) > 0 {
+			slog.Error("usage history not read", "error", e)
+		}
 	}
 	live := map[string]bool{}
 	for _, r := range fresh {
@@ -448,7 +459,9 @@ func (c *Costs) remember(config string, fresh []any) []any {
 	}
 	if b, e := json.Marshal(fresh); e == nil && sha256.Sum256(b) != c.sum {
 		c.sum = sha256.Sum256(b)
-		_ = WriteFile(path, b)
+		if e := WriteFile(path, b); e != nil {
+			slog.Error("usage history not saved", "error", e)
+		}
 		c.ledger = make([]Object, len(fresh))
 		for i, r := range fresh {
 			c.ledger[i] = Obj(r)
