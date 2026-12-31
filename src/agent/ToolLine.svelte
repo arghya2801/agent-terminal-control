@@ -22,7 +22,8 @@
   import Tokens from './Tokens.svelte';
   import { cleanCommand, relativePaths, toolVerb } from './work';
   import FileEditor from '../lib/FileEditor.svelte';
-  import { side, viewable, viewer } from '../lib/viewed.svelte';
+  import { side, viewable, type Viewed } from '../lib/viewed.svelte';
+  import Viewer from '../lib/Viewer.svelte';
   import { clippedLines } from '../../sidecar/clip';
   import { formatTokens } from '../lib/costs';
   import HtmlCard from './HtmlCard.svelte';
@@ -64,6 +65,7 @@
 
   const path = $derived(/^(Edit|MultiEdit|Write)$/.test(item.tool ?? '') && status === 'done' && !(item.input ?? '').includes(', ') ? (item.input ?? '').trim() : '');
   let editing = $state(false);
+  let preview = $state<Viewed | null>(null);
 </script>
 
 {#if item.tool === 'show_html' && status === 'done' && item.body}
@@ -97,7 +99,7 @@
       {/each}
     </details>
   {/if}
-  {#if toolAction(item.tool) === 'agent' && !item.declined}<button class="open-chat" onclick={() => side.showAgent(item.agentId ?? item.id)} title="Read along in the sidebar">Open its chat</button>{/if}
+  {#if toolAction(item.tool) === 'agent' && !item.declined}<button class="open-chat" onclick={() => side.showAgent(item.agentId ?? item.id)} title="Read along">Open its chat</button>{/if}
   {#if status === 'failed' && !open && why}<p class="why">{why}</p>{/if}
   {#if open}
     <div class="detail">
@@ -111,9 +113,10 @@
         {:else}
           <div class="file">
             <button class="btn" onclick={() => (editing = true)}>Edit file</button>
-            {#if viewable(path)}<button class="btn" onclick={() => (viewer.shown = { path })}>Preview</button>{/if}
+            {#if viewable(path)}<button class="btn" onclick={() => (preview = preview ? null : { path })}>{preview ? 'Hide preview' : 'Preview'}</button>{/if}
           </div>
         {/if}
+        {#if preview}<Viewer inline shown={preview} onShow={(v) => (preview = v)} />{/if}
       {/if}
     </div>
   {/if}

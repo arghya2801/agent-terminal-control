@@ -8,6 +8,12 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ### Added
 - Click an image you sent to open it. (#444)
+- Collapse or expand every file in Changes at once, and jump to a file from the list beside the diff. (#448, #458)
+
+### Changed
+- The right sidebar is now only the overview. It is narrower and open by default. (#449)
+- Changes and subagents open as pages over the chat. (#458)
+- HTML pages, images and CSV files preview in the chat, with a button to enlarge them. (#458)
 
 ### Fixed
 - A settings.json that does not load is no longer replaced with defaults: ATC keeps a copy next to it and says why it did not load. (#460)

@@ -50,7 +50,7 @@
     <span title="This session's cost at API prices: {formatTokens(stats.tokens)} tokens, {Math.round(stats.cacheShare * 100)}% of input from the prompt cache">{monetary(stats)}</span>
   {/if}
   {#if changes && (changes.files || changes.untracked)}
-    <button onclick={() => side.show('changes')} title="{changesText(changes)}, since the agent last stopped. Click to see them">{changes.files + changes.untracked} <small>{changes.files + changes.untracked === 1 ? 'file' : 'files'}</small> <ins>+{changes.insertions}</ins> <del>−{changes.deletions}</del></button>
+    <button onclick={() => (side.page = 'changes')} title="{changesText(changes)}, since the agent last stopped. Click to see them">{changes.files + changes.untracked} <small>{changes.files + changes.untracked === 1 ? 'file' : 'files'}</small> <ins>+{changes.insertions}</ins> <del>−{changes.deletions}</del></button>
   {/if}
   {#if context}
     {@const fill = context.used / context.window}

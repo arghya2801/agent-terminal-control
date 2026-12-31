@@ -13,7 +13,7 @@
   import type { TabSummary } from '../types';
 
   /** The focused tab's folder, session and limits at a glance (#361). */
-  let { tab, session, changes, onUsage, onStorage }: { tab: TabSummary; session: string | null; changes?: GitChanges | null; onUsage: () => void; onStorage: () => void } = $props();
+  let { tab, session, changes, onUsage, onStorage, onFiles }: { tab: TabSummary; session: string | null; changes?: GitChanges | null; onUsage: () => void; onStorage: () => void; onFiles?: () => void } = $props();
 
   const s = $derived(agents[tab.key]);
   const stats = $derived(session ? sessionStats(planState.costRows, session) : null);
@@ -80,10 +80,11 @@
     <button class="row" onclick={() => open(openInExplorer(cwd))} title="Open {cwd} in Explorer"><Icon name="folder" size={14} /><span class="text">{cwd}</span></button>
     {#if changes}
       <div class="row"><Icon name="branch" size={14} /><span class="text">{changes.branch || 'No commits yet'}</span></div>
-      <button class="row" onclick={() => (side.tab = 'changes')}><Icon name="pencil" size={14} /><span class="text" title="{changesText(changes)}, since the agent last stopped">
+      <button class="row" onclick={() => (side.page = 'changes')}><Icon name="pencil" size={14} /><span class="text" title="{changesText(changes)}, since the agent last stopped">
         {#if changes.files || changes.untracked}{changes.files + changes.untracked} changed <ins>+{changes.insertions}</ins> <del>−{changes.deletions}</del>{:else}No changes{/if}
       </span></button>
     {/if}
+    {#if onFiles}<button class="row" onclick={onFiles}><Icon name="file" size={14} /><span class="text">Instructions and memory</span></button>{/if}
     {#if pr}
       {@const p = pr}
       <button class="row" onclick={() => open(openUrl(p.url))} title="{p.title}. Open on GitHub">
@@ -121,7 +122,7 @@
       <p class="note">Nothing sent yet.</p>
     {/if}
     {#if s?.subagents.length}
-      <button class="row" onclick={() => (side.tab = 'agents')}><Icon name="agent" size={14} /><span class="text">{s.subagents.length} {s.subagents.length === 1 ? 'subagent' : 'subagents'}</span>{#if running}<span class="value">{running} running</span>{/if}</button>
+      <button class="row" onclick={() => side.showAgent(null)}><Icon name="agent" size={14} /><span class="text">{s.subagents.length} {s.subagents.length === 1 ? 'subagent' : 'subagents'}</span>{#if running}<span class="value">{running} running</span>{/if}</button>
     {/if}
   </section>
 {/if}
