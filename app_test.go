@@ -129,6 +129,29 @@ func TestASaveKeepsSettingsThisVersionDoesNotKnow(t *testing.T) {
 		t.Fatal(saved, e)
 	}
 }
+func TestConstantWritesDoNotHoldBackTheRefresh(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	settings, _ := json.Marshal(core.Object{"projects": core.Object{"claudeProjectsDir": t.TempDir()}, "codex": core.Object{"homeDir": t.TempDir()}})
+	os.WriteFile(filepath.Join(dir, "settings.json"), settings, 0600)
+	a := NewApp(dir)
+	a.load()
+	events := make(chan fsnotify.Event)
+	a.watcher = &fsnotify.Watcher{Events: events, Errors: make(chan error)}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.ctx = ctx
+	done := make(chan struct{})
+	go func() { a.watch(); close(done) }()
+	defer func() { cancel(); <-done }()
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("x"), 0600)
+	for start := time.Now(); time.Since(start) < 4*time.Second; time.Sleep(50 * time.Millisecond) {
+		events <- fsnotify.Event{Name: filepath.Join(dir, "notes.md"), Op: fsnotify.Write}
+		if a.NotesGet() == "x" {
+			return
+		}
+	}
+	t.Fatal("no refresh while the writes went on")
+}
 func TestInvalidSettingsAreNeverRewrittenOnLoad(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ATC_CONFIG_DIR", dir)
@@ -191,8 +214,11 @@ func TestLinksAndCommands(t *testing.T) {
 	if e := a.PtyWrite("missing", ""); e == nil {
 		t.Fatal("missing terminal accepted")
 	}
-	if _, e := a.AgentCommand("wrong", "", false, true); e == nil {
+	if _, e := a.AgentCommand("wrong", "", false, "", true); e == nil {
 		t.Fatal("invalid provider accepted")
+	}
+	if cmd, e := a.AgentCommand("opencode", "", false, "it's", false); e != nil || !strings.HasSuffix(cmd, " --prompt 'it''s'") {
+		t.Fatal(cmd, e)
 	}
 	if e := a.OpenInExplorer(os.Args[0]); e == nil {
 		t.Fatal("opened a file, which would run it")
@@ -588,9 +614,15 @@ func TestOpenPathRefusesBadTargets(t *testing.T) {
 	a := &App{}
 	exe := filepath.Join(t.TempDir(), "x.exe")
 	os.WriteFile(exe, nil, 0600)
-	for _, p := range []string{"x.EXE", "a.ps1", "a.py"} {
+	for _, p := range []string{"x.EXE", "a.ps1", "a.py", "a.xll", "a.wsc", "a.jnlp", "a.inf", "a.iso", "a.vhdx", "a.rdp", "a.search-ms",
+		"a.docm", "a.dotm", "a.xlsm", "a.xltm", "a.xlam", "a.pptm", "a.potm", "a.ppsm", "a.ppam", "a.sldm"} {
 		if !runsCode(p) {
 			t.Errorf("runsCode(%q) is false", p)
+		}
+	}
+	for _, p := range []string{"a.txt", "a.md", "a.pdf", "a.png", "a.docx", "noextension"} {
+		if runsCode(p) {
+			t.Errorf("runsCode(%q) is true", p)
 		}
 	}
 	for _, p := range []string{"relative.md", `\\server\share\a.md`, filepath.Join(t.TempDir(), "missing.md"), exe + "::$DATA"} {

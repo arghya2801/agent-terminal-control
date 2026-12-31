@@ -75,11 +75,7 @@ func claudeUsage(acc *core.Account) (any, error) {
 		}
 		return oauthUsage(acc.Secret, nil)
 	}
-	home := os.Getenv("CLAUDE_CONFIG_DIR")
-	if home == "" {
-		home = filepath.Join(core.Home(), ".claude")
-	}
-	b, e := os.ReadFile(filepath.Join(home, ".credentials.json"))
+	b, e := os.ReadFile(filepath.Join(core.ClaudeDir(), ".credentials.json"))
 	if e != nil {
 		return nil, fmt.Errorf("not signed in: run `claude` and log in first")
 	}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,8 +21,9 @@ type release struct {
 	Tag    string `json:"tag_name"`
 	URL    string `json:"html_url"`
 	Assets []struct {
-		Name string `json:"name"`
-		URL  string `json:"browser_download_url"`
+		Name   string `json:"name"`
+		URL    string `json:"browser_download_url"`
+		Digest string `json:"digest"`
 	} `json:"assets"`
 }
 
@@ -53,36 +56,50 @@ func installKind(exe string) string {
 	return ""
 }
 
-// assetURL is the release file that updates an install of this kind.
-func assetURL(r release, kind string) string {
+// releaseAsset is the release file that updates an install of this kind, and its digest.
+func releaseAsset(r release, kind string) (url, digest string) {
 	for _, a := range r.Assets {
 		ok := map[string]bool{"msi": strings.HasSuffix(a.Name, ".msi"), "setup": strings.HasSuffix(a.Name, "-setup.exe"), "portable": a.Name == "atc.exe"}[kind]
 		if ok && strings.HasPrefix(a.URL, releaseDownloads) {
-			return a.URL
+			return a.URL, a.Digest
 		}
 	}
-	return ""
+	return "", ""
 }
 
-func download(url, file string) error {
-	c := http.Client{Timeout: 10 * time.Minute}
-	res, e := c.Get(url)
+// download saves url as the file to and checks it against sum, a hex SHA-256. A file that
+// does not arrive whole and matching is removed.
+func download(url, to, sum string, progress func(got, total int64)) (err error) {
+	client := http.Client{Timeout: 10 * time.Minute}
+	res, e := client.Get(url)
 	if e != nil {
 		return e
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("download failed: %s", res.Status)
+		return fmt.Errorf("HTTP %d", res.StatusCode)
 	}
-	f, e := os.Create(file)
+	f, e := os.Create(to)
 	if e != nil {
 		return e
 	}
-	if _, e = io.Copy(f, res.Body); e != nil {
-		f.Close()
+	defer func() {
+		if err != nil {
+			os.Remove(to)
+		}
+	}()
+	h := sha256.New()
+	_, e = io.Copy(io.MultiWriter(f, h, &counter{total: res.ContentLength, progress: progress}), res.Body)
+	if ce := f.Close(); e == nil {
+		e = ce
+	}
+	if e != nil {
 		return e
 	}
-	return f.Close()
+	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, sum) {
+		return fmt.Errorf("the file failed its checksum (got %s)", got)
+	}
+	return nil
 }
 
 // InstallUpdate downloads the latest release's file for this kind of install, starts it,
@@ -101,39 +118,13 @@ func (a *App) InstallUpdate() error {
 	if e != nil {
 		return e
 	}
-	url := assetURL(r, kind)
+	url, digest := releaseAsset(r, kind)
 	if url == "" {
 		return fmt.Errorf("release %s has no file for this install", r.Tag)
 	}
-	var cmd *exec.Cmd
-	if kind == "portable" {
-		// Beside the exe, so the swap is a rename on one volume.
-		next, old := exe+".new", exe+".old"
-		if e := download(url, next); e != nil {
-			return e
-		}
-		_ = os.Remove(old)
-		if e := os.Rename(exe, old); e != nil {
-			return e
-		}
-		if e := os.Rename(next, exe); e != nil {
-			_ = os.Rename(old, exe)
-			return e
-		}
-		cmd = exec.Command(exe)
-	} else {
-		dir, e := os.MkdirTemp("", "atc-update-")
-		if e != nil {
-			return e
-		}
-		file := filepath.Join(dir, filepath.Base(url))
-		if e := download(url, file); e != nil {
-			return e
-		}
-		cmd = exec.Command(file)
-		if kind == "msi" {
-			cmd = exec.Command("msiexec", "/i", file)
-		}
+	cmd, e := prepareUpdate(kind, exe, url, digest)
+	if e != nil {
+		return fmt.Errorf("update %s: %w", r.Tag, e)
 	}
 	if e := cmd.Start(); e != nil {
 		return e
@@ -141,4 +132,42 @@ func (a *App) InstallUpdate() error {
 	slog.Info("update started, so ATC quits", "to", r.Tag, "pid", cmd.Process.Pid)
 	go a.wapp.Quit()
 	return nil
+}
+
+// prepareUpdate downloads and checks the new version and returns the command that starts
+// it. A portable exe has been swapped by then.
+func prepareUpdate(kind, exe, url, digest string) (*exec.Cmd, error) {
+	sum, ok := strings.CutPrefix(digest, "sha256:")
+	if !ok {
+		return nil, fmt.Errorf("the release has no SHA-256 for this file; download it by hand")
+	}
+	if kind == "portable" {
+		// Beside the exe, so the swap is a rename on one volume.
+		next, old := exe+".new", exe+".old"
+		if e := download(url, next, sum, nil); e != nil {
+			return nil, e
+		}
+		_ = os.Remove(old)
+		if e := os.Rename(exe, old); e != nil {
+			return nil, e
+		}
+		if e := os.Rename(next, exe); e != nil {
+			_ = os.Rename(old, exe)
+			return nil, e
+		}
+		return exec.Command(exe), nil
+	}
+	dir, e := os.MkdirTemp("", "atc-update-")
+	if e != nil {
+		return nil, e
+	}
+	file := filepath.Join(dir, filepath.Base(url))
+	if e := download(url, file, sum, nil); e != nil {
+		os.Remove(dir)
+		return nil, e
+	}
+	if kind == "msi" {
+		return exec.Command("msiexec", "/i", file), nil
+	}
+	return exec.Command(file), nil
 }

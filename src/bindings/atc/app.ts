@@ -63,11 +63,11 @@ export function AgentClose(id: string): $CancellablePromise<void> {
 }
 
 /**
- * AgentCommand is the line that starts an agent in a terminal. run says it is about to, and
- * not only copied.
+ * AgentCommand is the line typed into a terminal to start an agent, with task as its first
+ * message. run says it is about to run, and not only copied.
  */
-export function AgentCommand(provider: string, sessionID: string, chat: boolean, run: boolean): $CancellablePromise<string> {
-    return $Call.ByID(3268285279, provider, sessionID, chat, run);
+export function AgentCommand(provider: string, sessionID: string, chat: boolean, task: string, run: boolean): $CancellablePromise<string> {
+    return $Call.ByID(3268285279, provider, sessionID, chat, task, run);
 }
 
 /**
@@ -469,6 +469,13 @@ export function Shells(): $CancellablePromise<string[]> {
     return $Call.ByID(3911918).then(($result: any) => {
         return $$createType21($result);
     });
+}
+
+/**
+ * SignInCommand prints a subscription token for a new Claude account (#252).
+ */
+export function SignInCommand(): $CancellablePromise<string> {
+    return $Call.ByID(4286401808);
 }
 
 /**

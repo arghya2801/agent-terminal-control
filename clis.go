@@ -163,12 +163,8 @@ func latestCli(provider string) (string, error) {
 
 // claudeChannel is "stable" when Claude Code's own settings ask for it, else "latest".
 func claudeChannel() string {
-	dir := os.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		dir = filepath.Join(core.Home(), ".claude")
-	}
 	var s struct{ AutoUpdatesChannel string }
-	b, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
+	b, _ := os.ReadFile(filepath.Join(core.ClaudeDir(), "settings.json"))
 	if json.Unmarshal(b, &s); s.AutoUpdatesChannel == "stable" {
 		return "stable"
 	}

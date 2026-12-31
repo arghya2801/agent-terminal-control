@@ -18,6 +18,12 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - A settings.json that does not load is no longer replaced with defaults: ATC keeps a copy next to it and says why it did not load. (#460)
 - A damaged or unreadable usage-history.json is no longer overwritten, and the Usage page says the history is incomplete. (#461)
 - Going back to an older version no longer removes the settings it does not know. (#468)
+- An update is run only when the downloaded file matches the release's SHA-256. (#467)
+- Links to more kinds of file that can run code, such as macro documents and disk images, show the file in Explorer and do not open it. (#470)
+- Saving an API key no longer makes other saves wait while the key is checked. (#464)
+- The sidebar keeps updating while agents write without a pause. (#466)
+- The sidebar and the Usage page find your Claude sessions when CLAUDE_CONFIG_DIR is set. (#469)
+- A curly apostrophe in a task or a path no longer breaks the command typed into a terminal. (#462)
 
 ## [0.8.5-beta] - 2026-12-29
 

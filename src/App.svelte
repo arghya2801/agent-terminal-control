@@ -116,7 +116,7 @@
   import type { IconName } from './lib/Icon.svelte';
   import { relativeTime } from './lib/format';
   import { parseSavedTabs, type SavedTab } from './lib/restore';
-  import { agentCommand, appendLog, firstRun, gitChanges, keepAwake, openLink, openPath, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
+  import { agentCommand, appendLog, firstRun, gitChanges, keepAwake, openLink, openPath, pickFolder, scratchDir, sessionPreview, signInCommand, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
   import { projectKey } from './lib/paths';
   import { handoffPrompt, resolveSessions, type TabRef } from './lib/sessions';
   import { zoomLabel } from './lib/zoom';
@@ -198,8 +198,7 @@
     // OpenCode's terminal can't start read-only: only a session made by the chat is.
     const chatOnly = provider === 'opencode' && o.chat && !o.session;
     if (!chatOnly && (o.terminal ?? appState.settings?.ui.agentView === 'terminal')) {
-      // Typed into PowerShell: single quotes take everything literally but a doubled quote.
-      const command = async (task?: string) => `${await agentCommand(provider, session, o.chat)}${task ? `${provider === 'opencode' ? ' --prompt' : ''} '${task.replaceAll("'", "''")}'` : ''}`;
+      const command = (task?: string) => agentCommand(provider, session, o.chat, task);
       // A new session is found by what was not there before it started.
       const session = o.session ?? null;
       const known = session ? [] : appState.index.projects.flatMap((p) => p.sessions.map(sessionKey));
@@ -888,8 +887,7 @@
     page = null;
     counter += 1;
     const key: TabKey = `plain:${counter}`;
-    const exe = appState.settings?.claude.command || 'claude';
-    await guard(() => openTab(key, `Sign in: ${a.label}`, { cwd: null, initialCommand: `& '${exe.replaceAll("'", "''")}' setup-token` }));
+    await guard(async () => openTab(key, `Sign in: ${a.label}`, { cwd: null, initialCommand: await signInCommand() }));
     const until = Date.now() + 15 * 60_000;
     let seen = '';
     const timer = setInterval(() => {

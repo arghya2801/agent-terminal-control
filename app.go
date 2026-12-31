@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"atc/internal/core"
 	"atc/internal/pty"
@@ -354,6 +355,7 @@ func (a *App) arm() {
 func (a *App) watch() {
 	var timer *time.Timer
 	var tick <-chan time.Time
+	var burst time.Time // when the events now waiting for a refresh began
 	// Windows reports no write to a database its program keeps open.
 	poll := time.NewTicker(2 * time.Second)
 	defer poll.Stop()
@@ -385,13 +387,18 @@ func (a *App) watch() {
 			if !refreshNeeded(e, a.config, c, x) {
 				continue
 			}
+			if burst.IsZero() {
+				burst = time.Now()
+			}
+			// Wait for quiet, but not forever: agents can write without a pause.
 			if timer == nil {
 				timer = time.NewTimer(300 * time.Millisecond)
 				tick = timer.C
-			} else {
+			} else if time.Since(burst) < 2*time.Second {
 				timer.Reset(300 * time.Millisecond)
 			}
 		case <-tick:
+			burst = time.Time{}
 			a.refreshFiles()
 		case <-poll.C:
 			if !core.OpenCodeOn(a.getSettings()) {
@@ -637,16 +644,32 @@ func (a *App) AppendLog(line string) error {
 	return e
 }
 
-// AgentCommand is the line that starts an agent in a terminal. run says it is about to, and
-// not only copied.
-func (a *App) AgentCommand(provider, sessionID string, chat, run bool) (string, error) {
+// AgentCommand is the line typed into a terminal to start an agent, with task as its first
+// message. run says it is about to run, and not only copied.
+func (a *App) AgentCommand(provider, sessionID string, chat bool, task string, run bool) (string, error) {
 	if !slices.Contains(core.Providers, provider) {
 		return "", fmt.Errorf("unknown provider: %s", provider)
 	}
 	if run && provider == "opencode" {
 		a.openCode.use(a)
 	}
-	return core.AgentCommand(a.getSettings(), provider, sessionID, chat), nil
+	cmd := core.AgentCommand(a.getSettings(), provider, sessionID, chat)
+	if task != "" {
+		if provider == "opencode" {
+			cmd += " --prompt"
+		}
+		cmd += " " + core.Quote(task)
+	}
+	return cmd, nil
+}
+
+// SignInCommand prints a subscription token for a new Claude account (#252).
+func (a *App) SignInCommand() string {
+	exe := core.Str(core.Obj(a.getSettings()["claude"])["command"])
+	if exe == "" {
+		exe = "claude"
+	}
+	return "& " + core.Quote(exe) + " setup-token"
 }
 
 // PtySpawn starts a shell and streams its output as events on channel.
@@ -768,9 +791,24 @@ func (a *App) OpenSettingsFile() error {
 	return openTarget(path)
 }
 
+var assocIsDangerous = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocIsDangerous")
+
 // runsCode reports whether opening the file would execute it.
 func runsCode(path string) bool {
-	return strings.Contains(";.exe;.com;.bat;.cmd;.msi;.ps1;.vbs;.vbe;.js;.jse;.wsf;.hta;.scr;.lnk;.cpl;.reg;.jar;.py;.pyw;.sh;.msc;.pif;.url;.wsh;.ws;.scf;.msp;.chm;.appref-ms;.application;.settingcontent-ms;.diagcab;.pyc;.pyz;.pyzw;.msix;.appinstaller;", ";"+strings.ToLower(filepath.Ext(path))+";")
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext == "" {
+		return false
+	}
+	if strings.Contains(";.exe;.com;.bat;.cmd;.msi;.ps1;.vbs;.vbe;.js;.jse;.wsf;.hta;.scr;.lnk;.cpl;.reg;.jar;.py;.pyw;.sh;.msc;.pif;.url;.wsh;.ws;.scf;.msp;.chm;.appref-ms;.application;.settingcontent-ms;.diagcab;.pyc;.pyz;.pyzw;.msix;.appinstaller;.xll;.wsc;.inf;.iso;.vhdx;.jnlp;.rdp;.search-ms;.docm;.dotm;.xlsm;.xltm;.xlam;.pptm;.potm;.ppsm;.ppam;.sldm;", ";"+ext+";") {
+		return true
+	}
+	// Windows knows types the list lacks, and the other way round.
+	name, err := windows.UTF16PtrFromString(ext)
+	if err != nil {
+		return true
+	}
+	dangerous, _, _ := assocIsDangerous.Call(uintptr(unsafe.Pointer(name)))
+	return dangerous != 0
 }
 
 // OpenPath opens a file or folder from a link with its default app, if it exists. A
@@ -888,10 +926,7 @@ type ConfigFile struct {
 var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 
 func (a *App) ConfigFiles(project string) []ConfigFile {
-	claude := os.Getenv("CLAUDE_CONFIG_DIR")
-	if claude == "" {
-		claude = filepath.Join(core.Home(), ".claude")
-	}
+	claude := core.ClaudeDir()
 	_, codex := core.Roots(a.getSettings())
 	var out []ConfigFile
 	inProject := false

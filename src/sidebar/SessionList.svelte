@@ -275,7 +275,7 @@
         {
           label: 'Copy resume command',
           icon: 'copy',
-          run: () => void agentCommand(s.provider, s.id, false, false).then(copy).catch(e => appState.error = String(e)),
+          run: () => void agentCommand(s.provider, s.id, false, '', false).then(copy).catch(e => appState.error = String(e)),
         },
         {
           label: 'Open in Explorer',
