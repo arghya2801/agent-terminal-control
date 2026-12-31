@@ -15,6 +15,8 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - ATC keeps a record of its own crashes. `crash.log` in the config folder takes what a crash prints, `atc.log` covers the whole app, chats' processes, the page, and failed or slow calls, and the next start says when the last run ended without quitting. Prompts, commands and secrets stay out of the logs.
 - Click an image you sent to open it. (#444)
 - Collapse or expand every file in Changes at once, and jump to a file from the list beside the diff. (#448, #458)
+- Pick a smaller context window for one Claude chat in the model menu: 200K, 400K or 700K. Claude compacts the conversation as it nears that size. (#446)
+- Give an agent a secret before it asks, with the key button under the message box. The message gets the path of a file, never the value. A new value goes into the same file, so the agent does not have to ask again. (#445)
 
 ### Changed
 - The right sidebar is now only the overview. It is narrower and open by default. (#449)

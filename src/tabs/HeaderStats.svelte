@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { contextOf } from '../agent/agent.svelte';
   import { formatTokens, monetary, modelLabel, sessionStats } from '../lib/costs';
   import { changesText, sparkPath } from '../lib/format';
   import type { GitChanges } from '../lib/ipc';
@@ -18,7 +19,7 @@
   } = $props();
 
   const stats = $derived(sessionKey ? sessionStats(planState.costRows, sessionKey) : null);
-  const context = $derived(sessionKey ? planState.context[sessionKey] : undefined);
+  const context = $derived(contextOf(tabKey, sessionKey));
 
   let now = $state(Date.now());
   onMount(() => {

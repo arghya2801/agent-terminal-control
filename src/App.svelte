@@ -106,7 +106,7 @@
     parked,
   } from './terminal/manager';
   import AgentView from './agent/AgentView.svelte';
-  import { agents, ask, interrupt, startAgent, whenClosed } from './agent/agent.svelte';
+  import { agents, ask, contextOf, interrupt, startAgent, whenClosed } from './agent/agent.svelte';
   import { markdownOf } from './agent/export';
   import { attachments, drafts } from './agent/quotes.svelte';
   import type { Attached } from './agent/stash.svelte';
@@ -854,7 +854,7 @@
   /** How full each agent tab's context window is, 0..1. */
   const contextFill = $derived(
     new Map(tabs.flatMap((t) => {
-      const c = planState.context[tabToSession.get(t.key) ?? ''];
+      const c = contextOf(t.key, tabToSession.get(t.key));
       return c ? [[t.key, c.used / c.window] as const] : [];
     })),
   );
@@ -1570,7 +1570,7 @@
       {@const tab = t.provider ? getTab(t.key) : undefined}
       {#if tab && !tab.term && t.provider}
         <div use:portal={tab.container}>
-          <AgentView tabKey={t.key} provider={t.provider} cwd={t.cwd} queued={t.queued} ctx={planState.context[tabToSession.get(t.key) ?? '']} lastMs={sessionMtimes.get(tabToSession.get(t.key) ?? '')} onTerminal={() => requestSwitch(t.key)} onNewSession={(m) => newSessionOn(t.key, m)} onFork={(p) => forkChat(t.key, p)} onWorktree={(dir, text, images) => moveTo(t.key, dir, text, images)} />
+          <AgentView tabKey={t.key} provider={t.provider} cwd={t.cwd} queued={t.queued} ctx={contextOf(t.key, tabToSession.get(t.key))} lastMs={sessionMtimes.get(tabToSession.get(t.key) ?? '')} onTerminal={() => requestSwitch(t.key)} onNewSession={(m) => newSessionOn(t.key, m)} onFork={(p) => forkChat(t.key, p)} onWorktree={(dir, text, images) => moveTo(t.key, dir, text, images)} />
         </div>
       {/if}
     {/each}

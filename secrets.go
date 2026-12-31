@@ -39,7 +39,12 @@ func (a *App) SecretSave(project, name, value string) error {
 	if !secretName.MatchString(name) || project == "" || value == "" {
 		return fmt.Errorf("a secret needs a project, a value and a name of letters, digits, _ . and -")
 	}
-	return a.changeSecrets(project, name, &core.Secret{Project: project, Name: name, Value: value})
+	if e := a.changeSecrets(project, name, &core.Secret{Project: project, Name: name, Value: value}); e != nil {
+		return e
+	}
+	// An agent that has the file reads the new value from it.
+	_, e := a.rewriteSecret(project, name, value)
+	return e
 }
 
 func (a *App) SecretRemove(project, name string) error { return a.changeSecrets(project, name, nil) }
@@ -59,8 +64,21 @@ func (a *App) changeSecrets(project, name string, to *core.Secret) error {
 	return core.SaveSecrets(a.config, list)
 }
 
-// SecretGive writes a secret to a new file only this Windows user can read and returns its
-// path. An empty value takes the one kept for the project.
+func secretKey(project, name string) string { return strings.ToLower(project) + "\n" + name }
+
+// rewriteSecret puts value in the file this run already handed out, or returns "" without one.
+func (a *App) rewriteSecret(project, name, value string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	path := a.secretFiles[secretKey(project, name)]
+	if _, e := os.Stat(path); e != nil {
+		return "", nil
+	}
+	return path, os.WriteFile(path, []byte(value), 0600)
+}
+
+// SecretGive writes a secret to a file only this Windows user can read and returns its path,
+// the same one each time. An empty value takes the one kept for the project.
 func (a *App) SecretGive(project, name, value string, keep bool) (string, error) {
 	if !secretName.MatchString(name) {
 		return "", fmt.Errorf("not a secret's name: %q", name)
@@ -80,6 +98,9 @@ func (a *App) SecretGive(project, name, value string, keep bool) (string, error)
 			return "", e
 		}
 	}
+	if path, e := a.rewriteSecret(project, name, value); path != "" {
+		return path, e
+	}
 	dir := a.secretDir()
 	if e := privateDir(dir); e != nil {
 		return "", e
@@ -89,7 +110,10 @@ func (a *App) SecretGive(project, name, value string, keep bool) (string, error)
 		return "", e
 	}
 	a.mu.Lock()
-	a.secretFiles = append(a.secretFiles, f.Name())
+	if a.secretFiles == nil {
+		a.secretFiles = map[string]string{}
+	}
+	a.secretFiles[secretKey(project, name)] = f.Name()
 	a.mu.Unlock()
 	slog.Info("secret handed to an agent", "name", name, "project", project)
 	_, e = f.WriteString(value)

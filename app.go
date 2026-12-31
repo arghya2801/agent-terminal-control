@@ -65,9 +65,9 @@ type App struct {
 	unread        bool   // the settings in memory are defaults, and the file has no copy; under diskMu
 	agents        sidecar
 	openCode      openCode
-	searches      atomic.Uint64 // the latest transcript search; older ones stop scanning
-	open          string        // the folder from --open, until the page takes it
-	secretFiles   []string      // handed to agents by this run; deleted on quit
+	searches      atomic.Uint64     // the latest transcript search; older ones stop scanning
+	open          string            // the folder from --open, until the page takes it
+	secretFiles   map[string]string // handed to agents by this run, by secretKey; deleted on quit
 	log           logFile
 	crash         *os.File // crash.log, open for the whole run
 	quitting      atomic.Bool

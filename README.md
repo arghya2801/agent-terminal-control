@@ -164,8 +164,9 @@ results from that move.
   the chat that started it without asking you, and stops with it
 - An agent that needs a token asks for it in a private card. The value goes to a file only your
   Windows user can read, deleted after 24 hours and on quit, and stays out of the chat. The
-  agent's commands can read the file. Keep it for the project if you like, encrypted, and replace
-  or delete it in Settings > Secrets
+  agent's commands can read the file. The key button under the message box gives one before the
+  agent asks. Keep it for the project if you like, encrypted, and replace or delete it in
+  Settings > Secrets
 - An agent can ask to run one command as administrator. ATC shows the command and the reason in
   every permission mode, then Windows shows its own prompt. ATC itself never runs as
   administrator, and each command needs a new approval

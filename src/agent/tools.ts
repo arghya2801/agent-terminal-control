@@ -74,7 +74,7 @@ const TOOLS: Record<string, (key: TabKey, args: any) => string | Promise<string>
   },
   async request_secret(key, { name, reason }) {
     const t = getTab(key)!;
-    const project = appState.index.projects.find((p) => p.key === t.projectKey)?.path ?? t.cwd ?? refuse('This chat has no folder.');
+    const project = secretFolder(key) ?? refuse('This chat has no folder.');
     const saved = (await secretList().catch(() => [])).some((s) => s.name === name && s.project.toLowerCase() === project.toLowerCase());
     const a = await askUser(key, null, {
       kind: 'secret', tool: 'request_secret', input: name, body: reason, saved,
@@ -83,9 +83,18 @@ const TOOLS: Record<string, (key: TabKey, args: any) => string | Promise<string>
     });
     if (!a.allow) refuse(declined(a.message));
     const path = await secretGive(project, name, a.secret ?? '', !!a.keep);
-    return `The value is in this file, exactly as entered: ${path}\nUse it inside a command: "$(cat '${path}')" in Bash, (Get-Content -Raw '${path}') in PowerShell.${t.provider === 'codex' ? " Only the user's own account may read the file and your sandbox is another one, so run that command with escalated permissions from the start." : ''} Do not print it or copy it into the project's tracked files. ATC deletes the file after 24 hours and when it quits; call request_secret again then.`;
+    return `${secretNote(key, path)} Call request_secret again then.`;
   },
 };
+
+/** The folder a chat's kept secrets belong to. */
+export const secretFolder = (key: TabKey) => {
+  const t = getTab(key);
+  return appState.index.projects.find((p) => p.key === t?.projectKey)?.path ?? t?.cwd;
+};
+/** What an agent reads about a secret handed to it. */
+export const secretNote = (key: TabKey, path: string) =>
+  `The value is in this file, exactly as entered: ${path}\nUse it inside a command: "$(cat '${path}')" in Bash, (Get-Content -Raw '${path}') in PowerShell. Read it there each time: the user can replace the value.${getTab(key)?.provider === 'codex' ? " Only the user's own account may read the file and your sandbox is another one, so run that command with escalated permissions from the start." : ''} Do not print it or copy it into the project's tracked files. ATC deletes the file after 24 hours and when it quits.`;
 
 const declined = (why?: string) => `The user declined this${why ? `: ${why}` : '.'}`;
 

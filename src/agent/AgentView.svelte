@@ -13,10 +13,11 @@
   import ModelIcon from '../lib/ModelIcon.svelte';
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
-  import { agents, answer, ask, queuedImages, catalog, interrupt, askBtw, redo, runShell, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, resumeAfterLimit, rewind, send, wake, setEffort, setMode, setModel, switchProvider } from './agent.svelte';
+  import { agents, answer, ask, queuedImages, catalog, interrupt, askBtw, redo, runShell, sendNow, stopTask, switchAccount, knownCommands, listFiles, resume, resumeAfterLimit, rewind, send, wake, setEffort, setMode, setModel, setWindow, switchProvider } from './agent.svelte';
   import { attachments, drafts, quotesOf } from './quotes.svelte';
   import type { Attached } from './stash.svelte';
   import { activity, blocks, isComment, splitQuotes, withQuotes, STANDALONE, summarize, thoughtLine, type Block } from './work';
+  import GiveSecret from './GiveSecret.svelte';
   import { families, keptEffort, versionOf } from './models';
   import { RESET_SLACK } from './idle';
   import { getActiveKey, queuePrompt } from '../terminal/manager';
@@ -145,6 +146,7 @@
     'full-access': 'Edits and runs anything, anywhere, without asking',
   };
   const EFFORTS: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
+  let giving = $state(false);
   const effortName = (e: string) => EFFORTS[e] ?? e;
 
   /** A prompt, then everything the agent did for it, then how the turn ended. */
@@ -461,6 +463,20 @@
       {#if switchHint(current)}<p class="locked">{switchHint(current)}</p>{/if}
     </div>
   {/if}
+  {#if s && provider === 'claude'}
+    {@const busy = s.working || s.background.length > 0 || s.requests.length > 0}
+    <div class="effort" role="group" aria-label="Context window">
+      <span class="lbl">Context window for this chat</span>
+      <div class="seg">
+        <button class:on={!s.window} disabled={busy} onclick={() => setWindow(tabKey, null)} title="The model's own, or what Settings > Claude says">CLI default</button>
+        {#each [200_000, 400_000, 700_000] as n (n)}
+          <button class:on={s.window === n} disabled={busy} onclick={() => setWindow(tabKey, n)} title="Compact the conversation as it nears {n / 1000}K tokens">{n / 1000}K</button>
+        {/each}
+      </div>
+      {#if s.window && ctx && ctx.used > s.window}<p class="locked">The conversation is already longer, so Claude compacts it at your next message.</p>{/if}
+      {#if busy}<p class="locked">You can change this once the agent stops.</p>{/if}
+    </div>
+  {/if}
   {#if bigContext}
     <label class="locked"><input type="checkbox" bind:checked={inNew} /> Switch in a new session: picking a model starts a new session from a short handoff of this one</label>
   {/if}
@@ -731,6 +747,7 @@
         <button class="link" onclick={() => queuePrompt(tabKey, null)}>Cancel</button>
       </p>
     {/if}
+    {#if giving}<GiveSecret {tabKey} onText={(t) => (draft = draft.trim() ? `${draft.trimEnd()}\n\n${t}` : t)} onClose={() => (giving = false)} />{/if}
     <Composer
       bind:text={draft}
       bind:quotes={() => quotes, setQuotes}
@@ -761,7 +778,7 @@
       {#snippet toolbar()}
         {#if s?.models.length}
           <span class="model-chip">
-          <ChipMenu title="Model and effort" sections={modelSections} value="{provider}:{model}" onPick={pick} footer={modelFooter} width={380}>
+          <ChipMenu title="Model, effort and context" sections={modelSections} value="{provider}:{model}" onPick={pick} footer={modelFooter} width={380}>
             {#snippet label()}
               {#if provider === 'opencode'}<ModelIcon model={model ?? ''} />{:else}<ProviderIcon {provider} />{/if}
               <span>{chipLabel}</span>
@@ -800,6 +817,7 @@
         {#if status}<span class="status" class:waiting={!!request}>{status}</span>{/if}
         <button class="tbtn txt" onclick={() => send(tabKey, '/compact')} disabled={!s || s.exited || s.working} title="Summarize the conversation so far to free up context (/compact)">Compact</button>
         <button class="tbtn" class:on={hideTools} onclick={toggleTools} aria-pressed={hideTools} title={hideTools ? 'Show tool calls' : 'Hide tool calls'} aria-label="Hide tool calls"><Icon name="tool" size={14} /></button>
+        <button class="tbtn" class:on={giving} onclick={() => (giving = !giving)} aria-pressed={giving} disabled={!s || s.exited} title="Give {name} a token or password without showing it in the chat" aria-label="Give a secret"><Icon name="key" size={14} /></button>
         <button class="tbtn" onclick={onTerminal} title="Open in terminal: resume this session in {name}'s own TUI" aria-label="Open in terminal"><Icon name="terminal" size={14} /></button>
       {/snippet}
     </Composer>
@@ -1551,6 +1569,9 @@
   }
   .plan {
     color: var(--info);
+  }
+  .effort + .effort {
+    margin-top: 10px;
   }
   .effort {
     display: grid;

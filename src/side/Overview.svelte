@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { agents, ask } from '../agent/agent.svelte';
+  import { agents, ask, contextOf } from '../agent/agent.svelte';
   import Icon from '../lib/Icon.svelte';
   import { providerName } from '../lib/agents';
   import { formatTokens, formatUsd, modelLabel, monetary, sessionStats } from '../lib/costs';
@@ -17,7 +17,7 @@
 
   const s = $derived(agents[tab.key]);
   const stats = $derived(session ? sessionStats(planState.costRows, session) : null);
-  const ctx = $derived(session ? planState.context[session] : undefined);
+  const ctx = $derived(contextOf(tab.key, session));
   /** Of OpenCode's own plan, when it is signed in to one. Only a chat that is awake can ask. */
   let own = $state<{ key: string; limits: PlanLimit[] } | null>(null);
   const limits = $derived(tab.provider === 'opencode' ? (own?.key === tab.key ? own.limits : []) : tab.provider === 'codex' ? (planState.codex ? codexLimits(planState.codex) : []) : tab.provider === 'claude' && planState.claude ? planLimits(planState.claude) : []);

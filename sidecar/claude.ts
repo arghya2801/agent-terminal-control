@@ -175,6 +175,9 @@ export class Claude implements AgentSession {
   /** The CLI's cost so far: its results carry the running total, not the turn's. */
   private spent = 0;
 
+  /** The context size picked for this chat, for the next CLI process too. */
+  private tokens: number | null = null;
+
   /** For the log: Claude Code's version, the size in KB of each image in the conversation, and
    *  how many came before each prompt. */
   private version = '';
@@ -204,6 +207,7 @@ export class Claude implements AgentSession {
         permissionMode: mode as never,
         model: this.o.model || undefined,
         effort: (this.o.effort || undefined) as never,
+        ...(this.tokens ? { settings: { autoCompactWindow: this.tokens } } : {}),
         systemPrompt: { type: 'preset', preset: 'claude_code' },
         includePartialMessages: true,
         forwardSubagentText: !!this.o.subagents,
@@ -630,6 +634,14 @@ export class Claude implements AgentSession {
         this.live({ t: 'mode', mode });
       })
       .catch((e) => this.live({ t: 'error', message: `Can't switch to ${mode}: ${e?.message ?? e}` }));
+  }
+
+  window(tokens: number | null) {
+    // The CLI reads it only as it starts, so the next message starts it again.
+    this.sleep();
+    if (this.q && !this.ended) return this.live({ t: 'error', message: "Can't change the context window while something runs in this chat" });
+    this.tokens = tokens;
+    this.live({ t: 'window', tokens });
   }
 
   effort(effort: string | null) {
