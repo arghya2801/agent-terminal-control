@@ -6,6 +6,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+### Fixed
+- A message blocked by a company network proxy (HTTP 403) now says so instead of showing an authentication error, and offers to rewind past the image that caused it. After a compaction, it suggests a new chat instead. (#459)
+
 ## [0.8.5-beta.2] - 2026-12-31
 
 ### Added

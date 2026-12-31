@@ -54,10 +54,10 @@ export const agentsOf = (s: Pick<AgentState, 'background'>) => s.background.filt
 let notices = 0;
 /** A notice, unless it repeats the last one: a failed start reports itself as a result,
  *  then again as the exit. */
-function notify(s: AgentState, text: string, error = false) {
+function notify(s: AgentState, text: string, error = false, extra?: Partial<ChatItem>) {
   const last = s.items.at(-1);
   if (last?.kind === 'notice' && last.text?.includes(text.replace(/^.*?: /, ''))) return;
-  s.items.push({ id: `notice-${++notices}`, kind: 'notice', text, error });
+  s.items.push({ id: `notice-${++notices}`, kind: 'notice', text, error, ...extra });
 }
 
 /** How much of a running command's output the page keeps. */
@@ -120,7 +120,7 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
       const item: ChatItem = said ? { ...ev.item, ...said, kind: 'message' } : ev.item;
       const had = find(item.id);
       if (had) Object.assign(had, item);
-      else if (item.kind === 'notice') notify(s, item.text ?? '', item.error);
+      else if (item.kind === 'notice') notify(s, item.text ?? '', item.error, item.rewindTo ? { rewindTo: item.rewindTo } : undefined);
       else s.items.push(now && (item.kind === 'user' || item.kind === 'turn') ? { at: now, ...item } : { ...item });
       return;
     }

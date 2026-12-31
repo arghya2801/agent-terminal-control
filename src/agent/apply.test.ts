@@ -111,6 +111,12 @@ describe('apply', () => {
     expect([s.dormant, s.ready]).toEqual([false, true]);
   });
 
+  it('keeps a block notice and the prompt it offers to rewind to', () => {
+    const s = emptyState();
+    apply(s, { t: 'item', item: { id: 'n', kind: 'notice', text: 'Your company network blocked this message', error: true, rewindTo: 'you1' } });
+    expect(s.items[0]).toMatchObject({ kind: 'notice', text: 'Your company network blocked this message', error: true, rewindTo: 'you1' });
+  });
+
   it('drops a rewound prompt and everything after it', () => {
     const s = emptyState();
     for (const ev of turn) apply(s, ev);

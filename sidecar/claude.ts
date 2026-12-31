@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { relative } from 'node:path';
 import { getSubagentMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { clip, emit, Inbox, log, summarize, textOf, type AgentSession } from './events.ts';
-import type { AgentEvent, AgentRequest, Answer, BackgroundTask, Image, Model, Step, SubAgent } from './protocol.ts';
+import type { AgentEvent, AgentRequest, Answer, BackgroundTask, ChatItem, Image, Model, Step, SubAgent } from './protocol.ts';
 import { claudeSubagents } from './subagents.ts';
 import { sessionMessages } from './transcript.ts';
 import { ALLOWED, bareName, Calls } from './tools.ts';
@@ -64,6 +64,11 @@ export const networkNames = (env: Record<string, string | undefined>) => Object.
 /** The size of each image in a message, tool results included, in KB. */
 const imageSizes = (blocks: Block[]): number[] =>
   blocks.flatMap((b) => (b.type === 'image' ? [Math.round(((b.source?.data?.length ?? 0) * 3) / 4096)] : b.type === 'tool_result' && Array.isArray(b.content) ? imageSizes(b.content) : []));
+
+/** Claude Code turns a proxy's 403 block page into `authentication_failed`, with `API Error: 403 ...`
+ *  as the synthetic reply (#459). */
+export const blocked403 = (error: string | undefined, status: number | null | undefined, text: string) =>
+  error === 'authentication_failed' && (status === 403 || /\bAPI Error:\s*403\b/i.test(text));
 
 /** Settings arguments as the SDK's extraArgs: `--flag value`, `--flag=value` or `--flag`. */
 export function extraArgs(args: string[]): Record<string, string | null> {
@@ -182,6 +187,14 @@ export class Claude implements AgentSession {
    *  how many came before each prompt. */
   private version = '';
   private images: number[] = [];
+  /** The prompt each image came with, so a blocked turn can rewind past it. */
+  private imageAt: string[] = [];
+  /** The prompt now running, which a tool result's images belong to. */
+  private prompt: string | null = null;
+  /** The conversation was compacted, so a rewind can't go back past it. */
+  private compacted = false;
+  /** A 403 block was reported for this turn, so its result stays quiet. */
+  private blocked = false;
   private imagesBefore = new Map<string, number>();
 
   constructor(id: string, o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean }) {
@@ -322,8 +335,40 @@ export class Claude implements AgentSession {
 
   private chain(uuid: string | undefined, parent: string | null, prompt = false) {
     if (!uuid || parent) return;
-    if (prompt) this.before.set(uuid, this.last), this.imagesBefore.set(uuid, this.images.length);
+    if (prompt) {
+      this.before.set(uuid, this.last);
+      this.imagesBefore.set(uuid, this.images.length);
+      this.prompt = uuid;
+    }
     this.last = uuid;
+  }
+
+  private addImages(blocks: Block[], prompt = this.prompt ?? '') {
+    const sizes = imageSizes(blocks);
+    this.images.push(...sizes);
+    this.imageAt.push(...sizes.map(() => prompt));
+  }
+
+  private clearImages() {
+    this.images = [];
+    this.imageAt = [];
+  }
+
+  /** The message a proxy's 403 block is shown as, with a rewind past the last image when there is one. */
+  private blockNotice(id: string): ChatItem {
+    let to: string | undefined;
+    for (let i = this.imageAt.length - 1; i >= 0; i--) {
+      if (this.imageAt[i] && this.before.has(this.imageAt[i])) {
+        to = this.imageAt[i];
+        break;
+      }
+    }
+    const text = [
+      'Your company network blocked this message (HTTP 403).',
+      'Your sign-in still works. A company proxy blocks uploads such as attached images and files; ask IT to allow uploads to api.anthropic.com.',
+      ...(to ? ['Rewind to before the last image, or start a new chat without attachments.'] : this.compacted ? ["Rewind can't go back past a compaction, so start a new chat instead."] : ['Try again without attachments, or start a new chat.']),
+    ].join('\n');
+    return { id, kind: 'notice', text, error: true, ...(to ? { rewindTo: to } : {}) };
   }
 
   private handle(m: SDKMessage, out: Out) {
@@ -337,8 +382,11 @@ export class Claude implements AgentSession {
           out({ t: 'model', model: m.model });
           this.current = m.permissionMode;
           out({ t: 'mode', mode: m.permissionMode });
-        } else if (m.subtype === 'compact_boundary') (this.images = []), out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: 'Conversation compacted' } });
-        else if (m.subtype === 'api_retry') log(this.id, 'API retry', m.attempt, 'of', m.max_retries, { status: m.error_status, error: m.error, noResponse: m.no_response }), out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error, retrying (attempt ${m.attempt} of ${m.max_retries})` } });
+        } else if (m.subtype === 'compact_boundary') {
+          this.clearImages();
+          this.compacted = true;
+          out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: 'Conversation compacted' } });
+        } else if (m.subtype === 'api_retry') log(this.id, 'API retry', m.attempt, 'of', m.max_retries, { status: m.error_status, error: m.error, noResponse: m.no_response }), out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error, retrying (attempt ${m.attempt} of ${m.max_retries})` } });
         else if (m.subtype === 'local_command_output') out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: clip(m.content) } });
         else if (m.subtype === 'background_tasks_changed') {
           const was = this.bg;
@@ -372,6 +420,20 @@ export class Claude implements AgentSession {
       }
       case 'assistant': {
         const mid = m.message.id;
+        const synthetic = m.message.model === '<synthetic>';
+        const raw = synthetic ? textOf(m.message.content) : '';
+        const blocked = !parent && blocked403(m.error, (m as { api_error_status?: number | null }).api_error_status, raw);
+        if (m.error && out === this.live) {
+          // Only the CLI's own words: a reply cut short also has an error.
+          const text = synthetic ? raw.replace(/\/\/[^/\s@]+@/g, '//').slice(0, 1000) : undefined;
+          log(this.id, 'API error:', { error: m.error, text, request: m.request_id, subagent: !!parent, imagesKB: this.images });
+        }
+        if (blocked) {
+          if (out === this.live) this.blocked = true;
+          out({ t: 'item', item: this.blockNotice(m.uuid) });
+          this.chain(m.uuid, parent);
+          return;
+        }
         for (const b of m.message.content as Block[]) {
           const k = this.blocks.get(mid) ?? 0;
           this.blocks.set(mid, k + 1);
@@ -389,11 +451,6 @@ export class Claude implements AgentSession {
             }
           }
         }
-        if (m.error && out === this.live) {
-          // Only the CLI's own words: a reply cut short also has an error.
-          const text = m.message.model === '<synthetic>' ? textOf(m.message.content).replace(/\/\/[^/\s@]+@/g, '//').slice(0, 1000) : undefined;
-          log(this.id, 'API error:', { error: m.error, text, request: m.request_id, subagent: !!parent, imagesKB: this.images });
-        }
         if (m.error === 'rate_limit' && !parent) this.refused = true;
         if (m.error) out({ t: 'item', item: { id: m.uuid, kind: 'notice', text: `API error: ${m.error}` } });
         if (parent && m.message.model) out({ t: 'item', item: { id: parent, kind: 'tool', agentModel: m.message.model } });
@@ -406,7 +463,11 @@ export class Claude implements AgentSession {
           const ev = promptOf(content);
           if (ev?.t === 'item') out({ t: 'item', item: { ...ev.item, id: m.uuid ?? `u${++this.n}`, parent } });
           // A resumed session has nothing from before its summary to rewind to.
-          if (ev?.t === 'item' && ev.item.tool === 'Compact' && out !== this.live) this.before.clear(), (this.images = []);
+          if (ev?.t === 'item' && ev.item.tool === 'Compact' && out !== this.live) {
+            this.before.clear();
+            this.clearImages();
+            this.compacted = true;
+          }
           this.chain(m.uuid, parent, ev?.t === 'item' && ev.item.kind === 'user');
           return;
         }
@@ -428,7 +489,7 @@ export class Claude implements AgentSession {
         const ev = text ? promptOf(text) : images.length ? { t: 'item' as const, item: { id: '', kind: 'user' as const, text: '' } } : null;
         if (ev?.t === 'item') out({ t: 'item', item: { ...ev.item, id: m.uuid ?? `u${++this.n}`, parent, ...(images.length && ev.item.kind === 'user' ? { images } : {}) } });
         this.chain(m.uuid, parent, ev?.t === 'item' && ev.item.kind === 'user');
-        if (!parent) this.images.push(...imageSizes(blocks));
+        if (!parent) this.addImages(blocks);
         return;
       }
       case 'rate_limit_event':
@@ -446,7 +507,11 @@ export class Claude implements AgentSession {
           out({ t: 'item', item: { id: m.uuid, kind: 'turn', durationMs: m.duration_ms, costUsd: m.total_cost_usd - this.spent, tokens } });
         }
         this.spent = m.total_cost_usd;
-        if (m.subtype !== 'success') log(this.id, 'turn failed:', m.subtype, m.errors), out({ t: 'item', item: { id: `${m.uuid}:e`, kind: 'notice', text: m.errors.join('\n') || m.subtype } });
+        if (m.subtype !== 'success') {
+          log(this.id, 'turn failed:', m.subtype, m.errors);
+          if (!this.blocked) out({ t: 'item', item: { id: `${m.uuid}:e`, kind: 'notice', text: m.errors.join('\n') || m.subtype } });
+        }
+        this.blocked = false;
         if (this.refused) out({ t: 'limited', resetsAt: this.resetsAt && this.resetsAt * 1000 });
         this.refused = false;
         this.resetsAt = undefined;
@@ -507,7 +572,11 @@ export class Claude implements AgentSession {
 
   send(text: string, images: Image[] = [], priority?: 'next') {
     // `/clear` starts the CLI on a fresh conversation; the view starts over with it.
-    if (text.trim() === '/clear') (this.images = []), this.live({ t: 'clear' });
+    if (text.trim() === '/clear') {
+      this.clearImages();
+      this.compacted = false;
+      this.live({ t: 'clear' });
+    }
     const uuid = randomUUID();
     this.chain(uuid, null, !priority);
     this.live({ t: 'item', item: { id: uuid, kind: 'user', text, ...(images.length ? { sentImages: images.length } : {}) } });
@@ -521,7 +590,7 @@ export class Claude implements AgentSession {
     const content = images.length
       ? [...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), ...(text ? [{ type: 'text', text }] : [])]
       : text;
-    if (images.length) this.images.push(...imageSizes(content as Block[]));
+    if (images.length) this.addImages(content as Block[], uuid);
     this.inbox.push({ type: 'user', uuid, message: { role: 'user', content }, parent_tool_use_id: null, session_id: '', ...(priority ? { priority } : {}) } as SDKUserMessage);
     if (priority) this.unblock();
   }
@@ -572,7 +641,11 @@ export class Claude implements AgentSession {
     old.close();
     void this.run(this.q);
     this.last = at ?? null;
-    this.images.length = Math.min(this.images.length, this.imagesBefore.get(to) ?? 0);
+    const kept = Math.min(this.images.length, this.imagesBefore.get(to) ?? 0);
+    this.images.length = kept;
+    this.imageAt.length = Math.min(this.imageAt.length, kept);
+    this.prompt = null;
+    this.blocked = false;
     this.live({ t: 'rewound', to });
     this.live({ t: 'item', item: { id: `rw${++this.n}`, kind: 'notice', text: files ? `Rewound. Restored ${files}` : 'Rewound. No files had changed since then' } });
   }

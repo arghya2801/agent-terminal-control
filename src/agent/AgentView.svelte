@@ -379,6 +379,10 @@
   }
   // Codex commands such as /undo start no turn, so there is nothing to go back to.
   const canRewind = (p: ChatItem) => !!s && !s.working && !s.exited && (provider === 'claude' || !!p.turn);
+  function blockRewind(id?: string): ChatItem | null {
+    const p = id ? s?.items.find((x) => x.id === id && x.kind === 'user') : undefined;
+    return p && canRewind(p) ? p : null;
+  }
 
   /** Text selected in the agent's side or a proposed plan, and where Cite shows for it (#413). */
   let cite = $state<{ text: string; x: number; y: number } | null>(null);
@@ -602,7 +606,16 @@
                       </details>
                     {/if}
                   {:else if it.error}
-                    <p class="step alert"><Icon name="alert" size={14} /><span>{it.text}</span></p>
+                    <div class="step alert">
+                      <Icon name="alert" size={14} />
+                      <div class="alert-body">
+                        <span>{it.text}</span>
+                        {#if it.rewindTo}
+                          {@const p = blockRewind(it.rewindTo)}
+                          {#if p}<button class="link" onclick={() => (rewinding = p)}>Rewind past the image</button>{/if}
+                        {/if}
+                      </div>
+                    </div>
                   {:else}
                     <p class="step notice" class:long={(it.text ?? '').length > 90 || !!it.text?.includes('\n')}><span>{it.text}</span></p>
                   {/if}
@@ -1216,6 +1229,13 @@
   }
   .alert :global(svg) {
     margin-top: 3px;
+  }
+  .alert-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
   }
   .alert span {
     color: var(--fg);
