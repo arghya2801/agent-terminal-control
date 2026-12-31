@@ -12,6 +12,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - A Tools page, opened from the overview, for OpenCode's MCP servers, automations, plugins, skills and saved permissions. (#287)
 - OpenCode's free models show their maker's logo in the model picker. (#287)
 - Export a chat as Markdown from its tab's right-click menu; OpenCode chats also as JSON.
+- ATC keeps a record of its own crashes. `crash.log` in the config folder takes what a crash prints, `atc.log` covers the whole app, chats' processes, the page, and failed or slow calls, and the next start says when the last run ended without quitting. Prompts, commands and secrets stay out of the logs.
 - Click an image you sent to open it. (#444)
 - Collapse or expand every file in Changes at once, and jump to a file from the list beside the diff. (#448, #458)
 

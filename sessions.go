@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -210,6 +211,7 @@ type Hit struct {
 // SearchTranscripts finds sessions whose prompts or replies contain query, newest first,
 // one hit per session (#159). A search the user has typed past stops scanning (#229).
 func (a *App) SearchTranscripts(query string) ([]Hit, error) {
+	defer timed("transcript search", 5*time.Second)()
 	this := a.searches.Add(1)
 	q := strings.TrimSpace(query)
 	if len([]rune(q)) < 2 {
@@ -413,7 +415,10 @@ func (a *App) askSmall(prompt string) (string, error) {
 				break
 			}
 		}
-		text, _ := os.ReadFile(out)
+		text, re := os.ReadFile(out)
+		if re != nil && e == nil {
+			slog.Warn("Codex left no answer", "error", re)
+		}
 		answer = string(text)
 	} else {
 		answer, e = a.haiku(ctx, prompt)
@@ -535,6 +540,7 @@ func run(cmd *exec.Cmd, stdin string) error {
 		if out, ok := cmd.Stdout.(*bytes.Buffer); ok && len(msg) == 0 {
 			msg = []rune(strings.TrimSpace(out.String()))
 		}
+		slog.Warn("small model call failed", "exe", cmd.Path, "error", e)
 		return fmt.Errorf("%w: %s", e, string(msg[max(0, len(msg)-300):]))
 	}
 	return nil

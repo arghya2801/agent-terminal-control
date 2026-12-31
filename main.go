@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,7 @@ var appVersion = func() string {
 
 func main() {
 	a := NewApp(core.ConfigDir())
+	a.useLog()
 	if a.open = openArg(os.Args[1:]); a.open != "" {
 		// Absolute, for the running copy this may be handed to.
 		os.Args = []string{os.Args[0], "--open", a.open}
@@ -60,6 +62,9 @@ func main() {
 	a.notifier = notifications.New()
 	app := application.New(application.Options{
 		Name:           name,
+		Logger:         a.logger(slog.LevelWarn),
+		PanicHandler:   a.onPanic,
+		ErrorHandler:   func(e error) { slog.Error("Wails", "error", e) },
 		Services:       []application.Service{application.NewService(a), application.NewService(a.notifier)},
 		Assets:         application.AssetOptions{Handler: application.AssetFileServerFS(dist)},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: id, OnSecondInstanceLaunch: a.secondLaunch},
@@ -68,6 +73,8 @@ func main() {
 			AdditionalBrowserArgs: browserArgs,
 		},
 	})
+	// Only now: New exits when ATC already runs.
+	a.watchCrashes()
 	a.wapp = app
 	a.win = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "ATC — Agent Terminal Control", Width: 1280, Height: 800, MinWidth: 640, MinHeight: 400,
@@ -76,9 +83,15 @@ func main() {
 		Windows:         application.WindowsWindow{BackdropType: backdrop, Theme: application.Dark},
 	})
 	// Closing the last window ends Run without the shutdown hooks (wails#6368); Quit runs them.
-	a.win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { go app.Quit() })
+	a.win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+		slog.Info("window closing")
+		go app.Quit()
+	})
 	// A click on a notification brings ATC forward on the tab it came from.
 	a.notifier.OnNotificationResponse(func(r notifications.NotificationResult) {
+		if r.Error != nil {
+			slog.Warn("notification response", "error", r.Error)
+		}
 		if r.Error != nil || r.Response.ID == "" {
 			return
 		}
