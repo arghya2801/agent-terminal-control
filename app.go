@@ -333,6 +333,7 @@ func (a *App) arm() {
 func (a *App) watch() {
 	var timer *time.Timer
 	var tick <-chan time.Time
+	var burst time.Time // when the events now waiting for a refresh began
 	for {
 		select {
 		case <-a.ctx.Done():
@@ -359,13 +360,18 @@ func (a *App) watch() {
 			if !refreshNeeded(e, a.config, c, x) {
 				continue
 			}
+			if burst.IsZero() {
+				burst = time.Now()
+			}
+			// Wait for quiet, but not forever: agents can write without a pause.
 			if timer == nil {
 				timer = time.NewTimer(300 * time.Millisecond)
 				tick = timer.C
-			} else {
+			} else if time.Since(burst) < 2*time.Second {
 				timer.Reset(300 * time.Millisecond)
 			}
 		case <-tick:
+			burst = time.Time{}
 			a.refreshFiles()
 		}
 	}

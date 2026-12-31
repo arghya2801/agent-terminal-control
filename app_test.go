@@ -129,6 +129,29 @@ func TestASaveKeepsSettingsThisVersionDoesNotKnow(t *testing.T) {
 		t.Fatal(saved, e)
 	}
 }
+func TestConstantWritesDoNotHoldBackTheRefresh(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	settings, _ := json.Marshal(core.Object{"projects": core.Object{"claudeProjectsDir": t.TempDir()}, "codex": core.Object{"homeDir": t.TempDir()}})
+	os.WriteFile(filepath.Join(dir, "settings.json"), settings, 0600)
+	a := NewApp(dir)
+	a.load()
+	events := make(chan fsnotify.Event)
+	a.watcher = &fsnotify.Watcher{Events: events, Errors: make(chan error)}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.ctx = ctx
+	done := make(chan struct{})
+	go func() { a.watch(); close(done) }()
+	defer func() { cancel(); <-done }()
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("x"), 0600)
+	for start := time.Now(); time.Since(start) < 4*time.Second; time.Sleep(50 * time.Millisecond) {
+		events <- fsnotify.Event{Name: filepath.Join(dir, "notes.md"), Op: fsnotify.Write}
+		if a.NotesGet() == "x" {
+			return
+		}
+	}
+	t.Fatal("no refresh while the writes went on")
+}
 func TestInvalidSettingsAreNeverRewrittenOnLoad(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ATC_CONFIG_DIR", dir)
