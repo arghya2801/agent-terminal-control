@@ -1,4 +1,4 @@
-import { enabledAgents } from './agents';
+import { AGENTS, enabledAgents } from './agents';
 import { appState } from './stores.svelte';
 import { cliUpdate, cliVersions } from './ipc';
 import type { AgentProvider, Cli } from '../types';
@@ -36,7 +36,7 @@ export async function updateCli(provider: AgentProvider) {
     const said = await cliUpdate(provider);
     await checkClis();
     const now = cliState.list.find((c) => c.provider === provider);
-    if (!cliState.error && now?.outdated) cliState.error = `${CLI_NAMES[provider]} is still ${now.installed}. ${said}`;
+    if (!cliState.error && now?.outdated) cliState.error = `${AGENTS[provider].cli} is still ${now.installed}. ${said}`;
   } catch (e) {
     cliState.error = String(e);
   } finally {
@@ -53,9 +53,3 @@ export function dismissCli(c: Cli) {
   dismissed = { ...dismissed, [c.provider]: gap(c) };
   localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed));
 }
-
-export const CLI_NAMES: Record<AgentProvider, string> = { claude: 'Claude Code', codex: 'Codex CLI' };
-export const CLI_DOCS: Record<AgentProvider, string> = {
-  claude: 'https://code.claude.com/docs/en/setup',
-  codex: 'https://developers.openai.com/codex/cli',
-};

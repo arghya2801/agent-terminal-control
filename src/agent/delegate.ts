@@ -4,6 +4,7 @@ import type { AgentProvider } from '../types';
 
 /** What the chat calls each permission mode. */
 export const MODES: Record<string, string> = {
+  build: 'Build',
   default: 'Ask first',
   acceptEdits: 'Accept edits',
   plan: 'Plan',
@@ -18,12 +19,15 @@ export const MODES: Record<string, string> = {
 /** The mode an agent started from a chat in some mode gets, per provider: the same, or the
  *  nearest that allows no more. Claude's bypass needs a flag at launch, so auto stands in. */
 const MODE_FOR: Record<AgentProvider, Record<string, string>> = {
-  claude: { plan: 'plan', default: 'default', acceptEdits: 'acceptEdits', auto: 'auto', bypassPermissions: 'auto', 'read-only': 'default', workspace: 'acceptEdits', 'full-access': 'auto' },
-  codex: { 'read-only': 'read-only', workspace: 'workspace', 'full-access': 'full-access', plan: 'read-only', default: 'read-only', acceptEdits: 'workspace', auto: 'workspace', bypassPermissions: 'full-access' },
+  claude: { build: 'acceptEdits', plan: 'plan', default: 'default', acceptEdits: 'acceptEdits', auto: 'auto', bypassPermissions: 'auto', 'read-only': 'default', workspace: 'acceptEdits', 'full-access': 'auto' },
+  codex: { build: 'workspace', 'read-only': 'read-only', workspace: 'workspace', 'full-access': 'full-access', plan: 'read-only', default: 'read-only', acceptEdits: 'workspace', auto: 'workspace', bypassPermissions: 'full-access' },
+  // Build asks for next to nothing, so only a chat that doesn't either starts it.
+  opencode: { build: 'build', auto: 'build', bypassPermissions: 'build', 'full-access': 'build' },
 };
+const STRICTEST: Record<AgentProvider, string> = { claude: 'default', codex: 'read-only', opencode: 'plan' };
 /** A mode ATC does not know gets the strictest one that can still work. */
 export const childMode = (mode: string | null | undefined, provider: AgentProvider): string =>
-  MODE_FOR[provider][mode ?? ''] ?? (provider === 'claude' ? 'default' : 'read-only');
+  MODE_FOR[provider][mode ?? ''] ?? STRICTEST[provider];
 
 /** Whether `from` waits, directly or through others, on `to`. */
 export function waitsOn<K>(waiting: Map<K, K[]>, from: K, to: K, seen = new Set<K>()): boolean {

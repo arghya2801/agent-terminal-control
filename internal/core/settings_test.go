@@ -103,6 +103,20 @@ func TestLaunchAndChatArgumentsComeBeforeResume(t *testing.T) {
 		t.Fatal("an empty default effort leaves it to the CLI:", got)
 	}
 }
+func TestOpenCodeStartsItsSharedServerFirst(t *testing.T) {
+	s := Defaults()
+	if Obj(s["opencode"])["enabled"] != false {
+		t.Fatal("OpenCode is on by default")
+	}
+	Obj(s["opencode"])["defaultEffort"] = "high"
+	if got := AgentCommand(s, "opencode", "ses_1", true); got != "opencode service start | Out-Null; opencode --session ses_1" {
+		t.Fatal(got)
+	}
+	Obj(s["opencode"])["args"] = []any{"--standalone"}
+	if got := AgentCommand(s, "opencode", "", false); got != "opencode --standalone" {
+		t.Fatal(got)
+	}
+}
 func TestCodexAlwaysRunsStandalone(t *testing.T) {
 	if got := AgentCommand(Defaults(), "codex", "abc", false); got != "codex --no-daemon -c 'model_reasoning_effort=medium' resume abc" {
 		t.Fatal(got)

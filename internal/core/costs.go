@@ -42,6 +42,9 @@ type Costs struct {
 	// The price table and the price files' sizes and times it was read at.
 	priceKey string
 	rates    Object
+	// OpenCode's rows, and its database's sizes and times they were read at.
+	openCodeKey string
+	openCode    []any
 }
 type tokens struct{ input, output, cached, write, reasoning, total int64 }
 
@@ -252,6 +255,9 @@ func (c *Costs) Rows(settings Object, config string) []any {
 	rates := c.pricesCached(settings, config)
 	out := c.claudeRows(paths["claude"], rates)
 	out = append(out, c.codexRows(paths["codex"], rates)...)
+	if OpenCodeOn(settings) {
+		out = append(out, c.openCodeRows()...)
+	}
 	return c.remember(config, out)
 }
 
