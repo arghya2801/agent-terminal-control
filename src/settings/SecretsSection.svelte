@@ -27,7 +27,7 @@
 </script>
 
 <div class="secrets">
-  <p class="muted hint">An agent that needs a token or password asks for it in a card. The value goes to a file it can use in commands, so it stays out of the chat. Tick Keep for this project on the card and it is listed here, encrypted for your Windows user in <code>secrets.dat</code>. ATC never shows a value.</p>
+  <p class="muted hint">An agent that needs a token or password asks for it in a card. The value goes to a file it can use in commands, so it stays out of the chat. You can also give one first, with the key button under the message box. Tick Keep for this project and it is listed here, encrypted for your Windows user in <code>secrets.dat</code>. ATC never shows a value. Replacing one also changes the file an agent already has.</p>
   {#each list ?? [] as s (id(s))}
     <div class="row">
       <code class="name" title={s.name}>{s.name}</code>

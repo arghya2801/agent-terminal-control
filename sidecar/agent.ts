@@ -59,6 +59,8 @@ function run(op: AgentOp) {
       return s.mode(op.mode);
     case 'model':
       return s.model(op.model);
+    case 'window':
+      return s instanceof Claude ? s.window(op.tokens) : undefined;
     case 'effort':
       return s.effort(op.effort);
     case 'rename':

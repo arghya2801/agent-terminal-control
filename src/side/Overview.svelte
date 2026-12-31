@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { agents } from '../agent/agent.svelte';
+  import { agents, contextOf } from '../agent/agent.svelte';
   import Icon from '../lib/Icon.svelte';
   import { providerName } from '../lib/agents';
   import { formatTokens, formatUsd, modelLabel, monetary, sessionStats } from '../lib/costs';
@@ -17,7 +17,7 @@
 
   const s = $derived(agents[tab.key]);
   const stats = $derived(session ? sessionStats(planState.costRows, session) : null);
-  const ctx = $derived(session ? planState.context[session] : undefined);
+  const ctx = $derived(contextOf(tab.key, session));
   const limits = $derived(tab.provider === 'codex' ? (planState.codex ? codexLimits(planState.codex) : []) : tab.provider && planState.claude ? planLimits(planState.claude) : []);
   const working = $derived(tab.activity === 'working');
   const running = $derived(s?.subagents.filter((a) => a.state === 'running').length ?? 0);

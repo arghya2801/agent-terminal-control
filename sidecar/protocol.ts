@@ -191,6 +191,8 @@ export type AgentEvent =
   | { t: 'mode'; mode: string }
   /** Null is the CLI's default. */
   | { t: 'effort'; effort: string | null }
+  /** Claude only: the context size it compacts at, or null for its own. */
+  | { t: 'window'; tokens: number | null }
   /** The whole plan as it now stands. */
   | { t: 'plan'; steps: Step[] }
   /** A /btw side question: asked, then answered or failed. Not part of the conversation. */
@@ -220,6 +222,7 @@ export type AgentOp =
   | { op: 'open'; id: string; provider: Provider; cwd: string; resume?: string; exe: string; args: string[]; env?: Record<string, string>; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean }
   | { op: 'catalog'; id: string; provider: Provider; cwd: string; exe: string; args: string[]; env?: Record<string, string> }
   | { op: 'effort'; id: string; effort: string | null }
+  | { op: 'window'; id: string; tokens: number | null }
   | { op: 'send'; id: string; text: string; images?: Image[]; priority?: 'next' }
   | { op: 'interrupt'; id: string }
   | { op: 'stopTask'; id: string; task: string }

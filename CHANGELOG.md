@@ -9,6 +9,8 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 ### Added
 - Click an image you sent to open it. (#444)
 - Collapse or expand every file in Changes at once, and jump to a file from the list beside the diff. (#448, #458)
+- Pick a smaller context window for one Claude chat in the model menu: 200K, 400K or 700K. Claude compacts the conversation as it nears that size. (#446)
+- Give an agent a secret before it asks, with the key button under the message box. The message gets the path of a file, never the value. A new value goes into the same file, so the agent does not have to ask again. (#445)
 
 ### Changed
 - The right sidebar is now only the overview. It is narrower and open by default. (#449)

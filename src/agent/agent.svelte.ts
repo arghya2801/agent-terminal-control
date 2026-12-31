@@ -12,6 +12,7 @@ import { idleCli, RESET_SLACK, resumeNow, RETRIES } from './idle';
 import type { AgentEvent, AgentRequest, Answer, ChatItem, Command, Image, Model } from '../../sidecar/protocol';
 import type { AgentProvider, SessionMeta, TabKey } from '../types';
 import { accountFor, appState, refresh } from '../lib/stores.svelte';
+import { planState } from '../lib/limits.svelte';
 
 /** Each tab's session. `fresh`: nothing sent and nothing resumed, so the tab can still
  *  move to the other provider. `account`: the Claude account it runs as (#252). */
@@ -302,6 +303,13 @@ function dropAsks(key: TabKey) {
 export const answer = (key: TabKey, request: string, a: Answer) => (asks.has(request) ? answerAsk(request, a) : op(key, { op: 'answer', request, answer: a }));
 export const setMode = (key: TabKey, mode: string) => op(key, { op: 'mode', mode });
 export const setModel = (key: TabKey, model: string) => (remember(live.get(key)?.provider, { model }), op(key, { op: 'model', model }));
+export const setWindow = (key: TabKey, tokens: number | null) => op(key, { op: 'window', tokens });
+/** How full a session's context is, against the size picked for its chat. */
+export function contextOf(key: TabKey | undefined, session: string | null | undefined) {
+  const c = session ? planState.context[session] : undefined;
+  const picked = key ? agents[key]?.window : null;
+  return c && picked && picked < c.window ? { ...c, window: picked } : c;
+}
 export const setEffort = (key: TabKey, effort: string | null) => op(key, { op: 'effort', effort });
 export const listFiles = (key: TabKey) => op(key, { op: 'files' });
 /** Not through `op`: reading along does not keep an idle CLI running. */

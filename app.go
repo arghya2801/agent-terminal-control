@@ -61,9 +61,9 @@ type App struct {
 	badCopied    string // the bad settings.json already copied aside; under diskMu
 	unread       bool   // the settings in memory are defaults, and the file has no copy; under diskMu
 	agents       sidecar
-	searches     atomic.Uint64 // the latest transcript search; older ones stop scanning
-	open         string        // the folder from --open, until the page takes it
-	secretFiles  []string      // handed to agents by this run; deleted on quit
+	searches     atomic.Uint64     // the latest transcript search; older ones stop scanning
+	open         string            // the folder from --open, until the page takes it
+	secretFiles  map[string]string // handed to agents by this run, by secretKey; deleted on quit
 }
 
 // TakeOpen returns the folder ATC was started with `--open`, once (#278).

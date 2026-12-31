@@ -12,6 +12,8 @@ export interface AgentState {
   mode: string | null;
   /** Null is the CLI's default. */
   effort: string | null;
+  /** The context size picked for this chat (Claude), or null. */
+  window: number | null;
   sessionId: string | null;
   ready: boolean;
   working: boolean;
@@ -38,7 +40,7 @@ export interface AgentState {
 }
 
 export function emptyState(): AgentState {
-  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, limit: null, resumeAt: null, suggestion: null, files: [], subagents: [], agentChat: null };
+  return { items: [], requests: [], commands: [], models: [], modes: [], model: null, mode: null, effort: null, window: null, sessionId: null, ready: false, working: false, since: 0, exited: false, dormant: false, plan: [], background: [], btw: null, limit: null, resumeAt: null, suggestion: null, files: [], subagents: [], agentChat: null };
 }
 
 /** Its own background agents, which it waits for once its turn is over (#351, #423): `local_agent`,
@@ -151,6 +153,9 @@ export function apply(s: AgentState, ev: AgentEvent, now = Date.now()) {
     case 'mode':
       s.mode = ev.mode;
       return;
+    case 'window':
+      s.window = ev.tokens;
+      break;
     case 'effort':
       s.effort = ev.effort;
       return;
