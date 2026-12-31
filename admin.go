@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -47,7 +48,12 @@ exit $code
 // RunAsAdmin runs one PowerShell command as administrator after Windows' own prompt and
 // returns what it printed. ATC itself stays as it is. The page has asked the user first.
 func (a *App) RunAsAdmin(command, cwd string) (string, error) {
-	return runElevated("runas", command, cwd, adminWait)
+	slog.Info("administrator command asked for", "characters", len(command), "cwd", cwd)
+	start := time.Now()
+	out, e := runElevated("runas", command, cwd, adminWait)
+	result, _, _ := strings.Cut(out, "\n")
+	slog.Info("administrator command ended", "took", time.Since(start).Round(time.Millisecond), "result", result, "error", e)
+	return out, e
 }
 
 // runElevated passes the command on the command line and reads the output from a pipe: a
