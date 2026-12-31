@@ -1,0 +1,40 @@
+---
+import light from '../assets/screenshots/light.webp';
+import mosaic from '../assets/screenshots/mosaic.webp';
+import palette from '../assets/screenshots/palette.webp';
+import permission from '../assets/screenshots/permission.webp';
+import question from '../assets/screenshots/question.webp';
+import sessions from '../assets/screenshots/sessions.webp';
+import usage from '../assets/screenshots/usage.webp';
+import working from '../assets/screenshots/working.webp';
+import Page from '../layouts/Page.astro';
+import { home } from '../themes';
+
+const shots = [
+  { image: permission, name: 'Claude asks before it runs a command', text: 'Allow it once, for the session or for the whole project. If you deny it, you can say why.' },
+  { image: question, name: 'Answer a question with a number key', text: 'Pick one of the options or type your own answer. This chat is in plan mode, so Claude asks before it writes any code.' },
+  { image: working, name: 'Watch a task run', text: "Diffs open in the chat, commands show their output while they run, and the agent's task list sits above the message box." },
+  { image: sessions, name: 'Every session, by project', text: 'The Sessions list has your Claude Code and Codex history, with the branch and age of each one. Click a row to resume it.' },
+  { image: mosaic, name: 'See every tab at once', text: 'Ctrl+Shift+G tiles your open tabs. The label colors match the status dots in the sidebar.' },
+  { image: palette, name: 'Search for anything', text: 'Ctrl+Shift+P finds actions, open tabs, projects and old sessions.' },
+  { image: usage, name: 'Plan limits and spend', text: "Ctrl+Shift+U shows how much of your Claude and Codex limits you've used, and what the work would have cost at API prices." },
+  { image: light, name: 'It has light themes too', text: 'This one is Catppuccin Latte. The other screenshots use Catppuccin Mocha.' },
+];
+---
+
+<Page title="ATC screenshots" description="Screenshots of ATC, a Windows app for running Claude Code and Codex sessions side by side.">
+  <div class="hero wrap">
+    <h1>Screenshots</h1>
+    <p>These are from the real app, version 0.8.4. The projects and chats in them are made up. Click one to see it full size.</p>
+  </div>
+  {shots.map((s, i) => (
+    <section class="wrap wide shot">
+      <h2>{s.name}</h2>
+      <p>{s.text}</p>
+      <a href={s.image.src} aria-label={`${s.name}, full size`}>
+        <img src={s.image.src} width={s.image.width} height={s.image.height} alt="" loading={i ? 'lazy' : 'eager'} decoding="async" />
+      </a>
+    </section>
+  ))}
+  <div class="wrap cta"><a class="button" href={`${home}#download`}>Download for Windows</a></div>
+</Page>
