@@ -119,19 +119,16 @@
 
   function projectOf(key: string, path: string | null): { key: string; name: string } {
     if (!key) return { key: '', name: 'Unknown directory' };
-    const projects = appState.index.projects;
-    const owner = owningProject(appState.index.worktrees?.[key] ?? key, projects.map((p) => p.key));
-    const p = owner ? projects.find((x) => x.key === owner) : undefined;
+    const owner = owningProject(appState.index.worktrees?.[key] ?? key, [...appState.projects.keys()]);
+    const p = owner ? appState.projects.get(owner) : undefined;
     if (p) return { key: p.key, name: p.name };
     return { key, name: path?.split(/[\\/]/).filter(Boolean).pop() ?? key };
   }
 
   /** Session label from the sidebar index, falling back to a short id. */
   function sessionName(id: string): string {
-    for (const p of appState.index.projects) {
-      const s = p.sessions.find((x) => sessionKey(x) === id);
-      if (s) return `${providerName(s.provider)} · ${s.label}`;
-    }
+    const s = appState.sessions.get(id)?.session;
+    if (s) return `${providerName(s.provider)} · ${s.label}`;
     const provider = id.startsWith('codex:') ? 'codex' : 'claude';
     return `${providerName(provider)} · ${id.slice(id.indexOf(':') + 1, id.indexOf(':') + 9)}`;
   }

@@ -181,7 +181,7 @@
     const account = provider === 'claude' ? (o.account ?? accountFor(o.session ? `claude:${o.session}` : null)) : '';
     if (o.terminal ?? appState.settings?.ui.agentView === 'terminal') {
       // A new session is found by what was not there before it started.
-      const known = o.session ? [] : appState.index.projects.flatMap((p) => p.sessions.map(sessionKey));
+      const known = o.session ? [] : [...appState.sessions.keys()];
       await guard(async () => openTab(key, title, { cwd, account, initialCommand: await agentCommand(provider, o.session ?? null, o.chat, o.task) }, projectKey, provider, known));
       return;
     }
@@ -337,9 +337,7 @@
       let key: TabKey;
       if (t.kind === 'session') {
         key = `session:${t.provider}:${t.sessionId}`;
-        const label = appState.index.projects
-          .flatMap((p) => p.sessions)
-          .find((s) => s.id === t.sessionId && s.provider === t.provider)?.label;
+        const label = appState.sessions.get(`${t.provider}:${t.sessionId}`)?.session.label;
         await openAgent(key, label ?? providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { session: t.sessionId, chat: t.chat, terminal: !!t.terminal, account: t.account, resumeAt: t.resumeAt });
       } else if (t.kind === 'agent') {
         counter += 1;
@@ -347,7 +345,7 @@
         await openAgent(key, providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { chat: t.chat, terminal: !!t.terminal, account: t.account });
       } else if (t.kind === 'shell' && t.project && t.projectKey) {
         key = `project:${t.projectKey}`;
-        const name = appState.index.projects.find((p) => p.key === t.projectKey)?.name ?? 'pwsh';
+        const name = appState.projects.get(t.projectKey)?.name ?? 'pwsh';
         await guard(() => openTab(key, name, { cwd: t.cwd }, t.projectKey));
       } else {
         // Fresh plain keys, so the counter cannot collide with a restored tab.
@@ -603,11 +601,8 @@
     });
   }
   function newSessionOn(tab: TabKey, model: string) {
-    const id = tabToSession.get(tab);
-    for (const p of appState.index.projects) {
-      const s = p.sessions.find((x) => sessionKey(x) === id);
-      if (s) return freshFrom(p, s, model);
-    }
+    const at = appState.sessions.get(tabToSession.get(tab) ?? '');
+    if (at) freshFrom(at.project, at.session, model);
   }
 
   /** Ask an agent, or with `chat` chat with one, in the scratch directory. */
@@ -638,7 +633,7 @@
   /** A folder as a project: the indexed one, else a new one named after the folder. */
   function folderProject(path: string): Project {
     const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-    return appState.index.projects.find((p) => p.key === projectKey(path)) ?? { key: projectKey(path), path, name, pinned: false, exists: true, lastActiveMs: 0, sessions: [] };
+    return appState.projects.get(projectKey(path)) ?? { key: projectKey(path), path, name, pinned: false, exists: true, lastActiveMs: 0, sessions: [] };
   }
 
   /** A folder that is not a project yet: pick it, then pick the agent to start there. */
@@ -744,8 +739,8 @@
   const shownSession = $derived(shown ? (tabToSession.get(shown.key) ?? null) : null);
   const shownWhere = $derived.by(() => {
     if (!shown) return [];
-    const branch = allSessions.find((s) => sessionKey(s) === shownSession)?.gitBranch;
-    return [appState.index.projects.find((p) => p.key === shown.projectKey)?.name, branch].filter((x): x is string => !!x);
+    const branch = appState.sessions.get(shownSession ?? '')?.session.gitBranch;
+    return [appState.projects.get(shown.projectKey ?? '')?.name, branch].filter((x): x is string => !!x);
   });
   $effect(() => setThemeProject(activeProject()?.path ?? ''));
   // Context changes when a transcript is written.
@@ -806,8 +801,7 @@
   }
   const namingTabs = $derived(new Set(tabs.filter((t) => naming.has(tabToSession.get(t.key) ?? '')).map((t) => t.key)));
   function nameTabs(keys: TabKey[]) {
-    const all = appState.index.projects.flatMap((p) => p.sessions);
-    const sessions = keys.flatMap((k) => all.filter((s) => sessionKey(s) === tabToSession.get(k)));
+    const sessions = keys.flatMap((k) => appState.sessions.get(tabToSession.get(k) ?? '')?.session ?? []);
     if (sessions.length) nameSessionsAndTabs(sessions);
     else appState.error = 'No open tab has a session to name yet';
   }
@@ -931,7 +925,7 @@
 
   /** Built when the palette opens, from what is open and indexed at that moment. */
   function paletteCommands(): { all: Command[]; initial: Command[] } {
-    const projectName = (key: string | null) => appState.index.projects.find((p) => p.key === key)?.name;
+    const projectName = (key: string | null) => appState.projects.get(key ?? '')?.name;
     const tabCmds: Command[] = tabs.map((t) => ({
       id: `t:${t.key}`,
       label: t.title,
@@ -1065,7 +1059,7 @@
 
   function activeProject(): Project | undefined {
     const key = activeKey ? getTab(activeKey)?.projectKey : null;
-    return key ? appState.index.projects.find((p) => p.key === key) : undefined;
+    return key ? appState.projects.get(key) : undefined;
   }
 
   // One implementation of every chord, so a shortcut behaves identically whether focus

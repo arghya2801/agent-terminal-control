@@ -52,6 +52,9 @@ const SETTINGS_SAVE_DEBOUNCE_MS = 400;
 /// A class so `index` can be raw: it is only ever replaced, and proxying every session is slow.
 class AppState {
   index = $state.raw<IndexSnapshot>({ projects: [], sessionCount: 0 });
+  projects = $derived(new Map(this.index.projects.map((p) => [p.key, p] as const)));
+  /** By `provider:id`, each with its project. */
+  sessions = $derived(new Map(this.index.projects.flatMap((p) => p.sessions.map((s) => [sessionKey(s), { project: p, session: s }] as const))));
   settings = $state<Settings | null>(null);
   /** notes.md, the Open view's notes pad (#132). */
   notes = $state('');
@@ -288,7 +291,7 @@ export const renameModelName = () => (appState.settings?.ui.renameModel === 'lun
 
 /** A project's name by its key. A tab restored from before its worktree was listed under the
  *  repo still has the worktree's key. */
-export const projectName = (key: string | null) => (key ? appState.index.projects.find((p) => p.key === (appState.index.worktrees?.[key] ?? key))?.name ?? '' : '');
+export const projectName = (key: string | null) => (key ? appState.projects.get(appState.index.worktrees?.[key] ?? key)?.name ?? '' : '');
 
 /** Sessions being named by the rename model, by session key. */
 export const naming = new SvelteSet<string>();

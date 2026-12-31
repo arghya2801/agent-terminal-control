@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { enabledAgents, sessionKey, setAgent } from '../lib/agents';
+  import { enabledAgents, setAgent } from '../lib/agents';
   import { fuzzyScore } from '../lib/fuzzy';
   import Page from '../lib/Page.svelte';
   import SectionNav from '../lib/SectionNav.svelte';
@@ -259,10 +259,8 @@
 
   function sessionLabel(id: string): string {
     const shortId = id.slice(id.indexOf(':') + 1, id.indexOf(':') + 9);
-    for (const p of appState.index.projects) {
-      if (p.sessions.some((s) => sessionKey(s) === id)) return `${p.name} · ${shortId}`;
-    }
-    return shortId;
+    const at = appState.sessions.get(id);
+    return at ? `${at.project.name} · ${shortId}` : shortId;
   }
 </script>
 
