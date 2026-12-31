@@ -14,6 +14,8 @@
     title?: string;
     /** Draws beside the title, e.g. a provider icon. */
     icon?: import('svelte').Snippet;
+    /** Draws in front of each row. */
+    itemIcon?: import('svelte').Snippet<[MenuItem]>;
     items: MenuItem[];
   }
 </script>
@@ -113,10 +115,12 @@
     <div class="panel" role="menu" aria-label={title} tabindex="-1" style:width="{width}px" bind:this={panel} onkeydown={onKey}>
       {#each sections as s, i (i)}
         {#if s.title}<div class="head">{@render s.icon?.()}<span>{s.title}</span></div>{/if}
+        <!-- A flyout would be clipped, so only a list without any scrolls. -->
+        <div class:long={!s.items.some((x) => x.sub?.length)} style:--room={sections.length > 1 ? '230px' : '50vh'}>
         {#each s.items as it (it.value)}
           <div class="row" class:open={flyout === it.value}>
             <button class="item" role="menuitemradio" aria-checked={holds(it)} onclick={() => choose(it.value)} onmouseenter={() => flyout && flyout !== it.value && (flyout = null)}>
-              {@render entry(it, inUse(it) ?? it.badge)}
+              {@render s.itemIcon?.(it)}{@render entry(it, inUse(it) ?? it.badge)}
             </button>
             {#if it.sub?.length}
               <button class="arrow" aria-label="Older {it.label} versions" aria-expanded={flyout === it.value} title="Older versions" onclick={() => toggle(it)}>›</button>
@@ -133,6 +137,7 @@
             {/if}
           </div>
         {/each}
+        </div>
       {/each}
       {#if footer}<div class="footer">{@render footer()}</div>{/if}
     </div>
@@ -205,6 +210,10 @@
     margin-top: 3px;
     border-top: 1px solid var(--border);
     padding-top: 7px;
+  }
+  .long {
+    max-height: var(--room);
+    overflow-y: auto;
   }
   .row {
     position: relative;

@@ -1,9 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { HTML_CAP } from './events.ts';
 import type { AgentEvent, ToolAnswer } from './protocol.ts';
 
-/** What ATC adds to the agents' own tools (#348, #349, #415, #416, #341), the same for Claude and Codex.
+/** What ATC adds to the agents' own tools (#348, #349, #415, #416, #341), the same for every agent.
  *  Every session pays for a description in context, so they are short. */
 const TOOLS = [
   {
@@ -31,10 +34,10 @@ const TOOLS = [
   },
   {
     name: 'atc_start',
-    description: 'Start another agent in its own ATC tab, Claude or Codex, and give it a task. It knows nothing of this conversation. The user sees the tab. For work to hand to the other provider or to run beside yours.',
+    description: 'Start another agent in its own ATC tab, Claude, Codex or OpenCode, and give it a task. It knows nothing of this conversation. The user sees the tab. For work to hand to another provider or to run beside yours.',
     shape: {
       prompt: z.string().min(1),
-      provider: z.enum(['claude', 'codex']).optional().describe('Default: yours'),
+      provider: z.enum(['claude', 'codex', 'opencode']).optional().describe('Default: yours'),
       project: z.string().optional().describe("Name or folder of a project in ATC. Default: this chat's folder"),
       model: z.string().optional(),
     },
@@ -76,16 +79,66 @@ const TOOLS = [
 ] satisfies { name: string; description: string; shape: z.ZodRawShape; always?: boolean; writes?: boolean }[];
 
 const PREFIX = 'mcp__atc__';
-/** Claude names MCP tools by their server; ATC's own go by their name alone. */
-export const bareName = (tool: string) => (tool.startsWith(PREFIX) ? tool.slice(PREFIX.length) : tool);
+/** Claude and OpenCode name MCP tools by their server; ATC's own go by their name alone. */
+export const bareName = (tool: string) => TOOLS.find((t) => tool === PREFIX + t.name || tool === `atc_${t.name}`)?.name ?? tool;
 export const ALLOWED = TOOLS.map((t) => PREFIX + t.name);
 
-/** `dynamicTools` for a new Codex thread, which keeps them when it resumes. */
-export const codexTools = () =>
+const schemas = () =>
   TOOLS.map((t) => {
     const { $schema: _, ...inputSchema } = z.toJSONSchema(z.object(t.shape));
-    return { type: 'function', name: t.name, description: t.description, inputSchema };
+    return { name: t.name, description: t.description, inputSchema };
   });
+/** `dynamicTools` for a new Codex thread, which keeps them when it resumes. */
+export const codexTools = () => schemas().map((t) => ({ type: 'function', ...t }));
+
+/** An MCP server on this computer, for OpenCode, whose server is a process of its own. It
+ *  names the session in each call, and `find` gives that session's calls. */
+export function serveTools(find: (session: string) => Calls | undefined): Promise<{ url: string; headers: Record<string, string>; close: () => void }> {
+  const authorization = `Bearer ${randomUUID()}`;
+  const answer = async (m: Record<string, any>) => {
+    switch (m.method) {
+      case 'initialize':
+        return { protocolVersion: m.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'atc', version: '1' } };
+      case 'ping':
+        return {};
+      case 'tools/list':
+        return { tools: schemas() };
+      case 'tools/call': {
+        const calls = find(m.params?._meta?.['ai.opencode/sessionID'] ?? '');
+        const a = calls ? await calls.run(m.params?.name, m.params?.arguments) : { text: 'This session is not open as a chat in ATC, so its tools do not work here.', error: true };
+        return { content: [{ type: 'text', text: a.text }], isError: a.error };
+      }
+    }
+  };
+  const server = createServer((req, res) => {
+    if (req.headers.authorization !== authorization) return void res.writeHead(401).end();
+    if (req.method !== 'POST') return void res.writeHead(405).end();
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (d) => (body += d));
+    req.on('end', () => {
+      let m: Record<string, any>;
+      try {
+        m = JSON.parse(body);
+      } catch {
+        return void res.writeHead(400).end();
+      }
+      if (m.id === undefined) return void res.writeHead(202).end();
+      // A call can wait on the user for long; the comments keep the connection from timing out.
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const alive = setInterval(() => res.write(': waiting\n\n'), 20_000);
+      res.on('close', () => clearInterval(alive));
+      void answer(m).then((result) => {
+        const said = result ? { result } : { error: { code: -32601, message: `ATC has no method ${m.method}` } };
+        res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: m.id, ...said })}\n\n`);
+      });
+    });
+  });
+  return new Promise((done, fail) => {
+    server.on('error', fail);
+    server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, headers: { authorization }, close: () => server.close() }));
+  });
+}
 
 /** One session's calls. The page answers those that need it. */
 export class Calls {

@@ -3,13 +3,14 @@ import type { ChatItem } from '../../sidecar/protocol';
 import { childMode, lastMessages, lastReply, waitsOn } from './delegate';
 
 it('never starts an agent in a looser mode', () => {
-  const level: Record<string, number> = { plan: 0, 'read-only': 1, default: 1, acceptEdits: 2, workspace: 2, auto: 3, 'full-access': 4, bypassPermissions: 4 };
-  for (const mode of Object.keys(level)) for (const p of ['claude', 'codex'] as const) {
+  const level: Record<string, number> = { plan: 0, build: 3, 'read-only': 1, default: 1, acceptEdits: 2, workspace: 2, auto: 3, 'full-access': 4, bypassPermissions: 4 };
+  for (const mode of Object.keys(level)) for (const p of ['claude', 'codex', 'opencode'] as const) {
     // Codex has nothing stricter than reading without changes, which plan mode also allows.
     expect(level[childMode(mode, p)], `${mode} to ${p}`).toBeLessThanOrEqual(Math.max(1, level[mode]));
   }
   expect(childMode('dontAsk', 'claude')).toBe('default');
   expect(childMode(null, 'codex')).toBe('read-only');
+  expect(childMode('default', 'opencode')).toBe('plan');
 });
 
 it('finds a wait that would go in a circle', () => {
