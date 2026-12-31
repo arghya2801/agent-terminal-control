@@ -1,4 +1,4 @@
-export type AgentProvider = 'claude' | 'codex';
+export type AgentProvider = import('../sidecar/protocol').Provider;
 
 /** Mirrors the Go types in src-tauri/src/pty. Keep the two in sync by hand. */
 
@@ -283,6 +283,7 @@ export interface Settings {
   /** `enabled` off leaves the agent out of menus, limits and update checks. */
   codex: { enabled: boolean; command: string; args: string[]; chatArgs: string[]; resumeArgs: string[]; homeDir: string | null; defaultEffort: string };
   claude: { enabled: boolean; command: string; args: string[]; chatArgs: string[]; resumeArgs: string[]; scratchDir: string | null; atcLabel: boolean; account: string; defaultEffort: string };
+  opencode: { enabled: boolean; command: string; args: string[]; resumeArgs: string[]; defaultEffort: string };
   cost: CostSettings;
 }
 

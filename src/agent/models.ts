@@ -36,6 +36,8 @@ const newer = (a: string, b: string) => {
 /** The picker's rows, in the CLI's order of each family's first model. Claude's latest is
  *  its alias (`opus`), which follows new releases; Codex's is the highest version. */
 export function families(provider: AgentProvider, models: Model[]): Family[] {
+  // OpenCode lists many vendors' models, which share no naming.
+  if (provider === 'opencode') return models.map((m) => ({ name: m.label, latest: m, version: '', older: [] }));
   const byName = new Map<string, { m: Model; version: string }[]>();
   for (const m of models) {
     const p = parse(provider, m);

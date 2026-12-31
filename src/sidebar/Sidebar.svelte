@@ -8,8 +8,9 @@
   import { tick } from 'svelte';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import { checkRelease } from '../lib/updateCheck';
+  import { agents } from '../agent/agent.svelte';
   import { installUpdate, openUrl, type GitChanges, type Release } from '../lib/ipc';
-  import { enabledAgents, providerName } from '../lib/agents';
+  import { AGENTS, enabledAgents, providerName } from '../lib/agents';
   import { pageZoom } from '../lib/desktop';
   import { activate, focusActiveTerminal, markDone, splitWith } from '../terminal/manager';
   import { isWaiting } from '../lib/triage';
@@ -53,6 +54,8 @@
     onRenameTab,
     sessions,
     onCopySession,
+    onExport,
+    onFork,
     onNameSessions,
     onProjectFiles,
     onFreshFrom,
@@ -64,6 +67,9 @@
     /** The session each tab shows, by `provider:id`. */
     sessions: Map<TabKey, string>;
     onCopySession: (key: TabKey) => void;
+    /** Saves an open chat to a file. */
+    onExport: (key: TabKey, as: 'md' | 'json') => void;
+    onFork: (key: TabKey) => void;
     onSetup: () => void;
     activeKey: TabKey | null;
     activeSessionId: string | null;
@@ -82,10 +88,10 @@
     onNewAgent: (p: Project, provider: AgentProvider, chat?: boolean, account?: string) => void;
     /** A chat in the scratch directory that cannot change anything. */
     onNewChat: (provider: AgentProvider) => void;
-    /** Claude, Codex or a shell in any project, searchable (#253). */
+    /** An agent or a shell in any project, searchable (#253). */
     onLaunch: () => void;
     onOpenFolder: () => void;
-    /** Starts Claude or Codex in the scratch directory. */
+    /** Starts an agent in the scratch directory. */
     onAsk: (provider: AgentProvider) => void;
     /** Picks an agent to ask in the scratch directory, as Ctrl+Shift+A does. */
     onPickAgent: () => void;
@@ -305,7 +311,7 @@
           const on = enabledAgents(appState.settings);
           menu = { x: e.clientX, y: e.clientY, items: [
             ...on.map((p) => ({ label: `Ask ${providerName(p)}`, icon: p, run: () => onAsk(p) })),
-            ...on.map((p, i) => ({ label: p === 'claude' ? 'Chat with Claude, no tools' : 'Chat with Codex, read-only sandbox', icon: p, sep: i === 0, run: () => onNewChat(p) })),
+            ...on.map((p, i) => ({ label: `Chat with ${providerName(p)}, ${AGENTS[p].chat}`, icon: p, sep: i === 0, run: () => onNewChat(p) })),
           ] };
         }}
         title="New chat in the scratch directory; right-click for more{chord('askAgent') ? ` (${chord('askAgent')})` : ''}"
@@ -390,6 +396,11 @@
             { label: `Rename every open session with ${renameModelName()}`, icon: 'agent', run: () => onNameTabs(tabs.map((t) => t.key)) },
             { label: 'Instructions and memory…', icon: 'pencil', disabled: !projectOfTab(key)?.path, run: () => { const p = projectOfTab(key); if (p?.path) onProjectFiles(p.path, p.name); } },
             { label: 'Copy session id', icon: 'copy', sep: true, disabled: !sessions.has(key), run: () => onCopySession(key) },
+            ...(agents[key] ? [{ label: 'Export as Markdown…', icon: 'file' as const, disabled: !agents[key].items.length, run: () => onExport(key, 'md') }] : []),
+            ...(agents[key] && tabs.find((t) => t.key === key)?.provider === 'opencode' ? [
+              { label: 'Export as JSON…', icon: 'file' as const, disabled: !agents[key].sessionId, run: () => onExport(key, 'json') },
+              { label: 'Fork', icon: 'branch' as const, disabled: !agents[key].sessionId || agents[key].exited, run: () => onFork(key) },
+            ] : []),
             { label: 'Split beside the current tab', icon: 'split', disabled: key === activeKey, run: () => splitWith(key) },
             { label: 'Close tab', icon: 'close', sep: true, run: () => onCloseTab(key) },
           ] };
