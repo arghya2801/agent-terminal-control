@@ -83,7 +83,10 @@ export async function loadLimitsHistory() {
 
 async function loadContext() {
   try {
-    planState.context = await usageContext();
+    const read = await usageContext();
+    // An OpenCode chat reports its own.
+    const chats = Object.entries(planState.context).filter(([k]) => k.startsWith('opencode:'));
+    planState.context = { ...Object.fromEntries(chats), ...read };
   } catch {
     // Keeps the last answer; the next transcript change asks again.
   }

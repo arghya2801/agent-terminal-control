@@ -145,7 +145,7 @@
 {/snippet}
 
 <div class="storage">
-  <p class="muted intro">What ATC, Claude Code and Codex keep on disk, largest first. Rows without a checkbox are still needed.</p>
+  <p class="muted intro">What ATC and the agents keep on disk, largest first. Rows without a checkbox are still needed.</p>
   <div class="tools">
     <button class="btn" disabled={!!busy} onclick={() => void suggest()} title="Caches, old logs and installers, older Codex versions, and temporary files unchanged for a week">Select what is safe to delete</button>
     <button class="btn" disabled={!!busy} onclick={() => void refresh()}>Refresh</button>

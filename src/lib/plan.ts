@@ -36,9 +36,11 @@ function isObj(v: unknown): v is Record<string, unknown> {
 
 /**
  * The one limit the usage chip shows: the 5-hour window of the active tab's provider (Claude
- * when it has none or no limits yet), else that provider's tightest, else the other's.
+ * when it has none or no limits yet), else that provider's tightest, else the other's. None for
+ * OpenCode, whose own limits are in the right sidebar.
  */
 export function chipLimit(claude: PlanLimit[], codex: PlanLimit[], provider?: string | null): PlanLimit | undefined {
+  if (provider === 'opencode') return;
   const [mine, other] = provider === 'codex' && codex.length ? [codex, claude] : [claude, codex];
   return sessionLimit(mine) ?? [...(mine.length ? mine : other)].sort((a, b) => b.percent - a.percent)[0];
 }
