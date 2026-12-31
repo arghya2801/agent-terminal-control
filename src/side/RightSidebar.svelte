@@ -65,7 +65,7 @@
   .body {
     flex: 1;
     min-height: 0;
-    padding: 10px;
+    padding: 16px;
     overflow-y: auto;
     color: var(--fg);
     font-size: calc(12px * var(--ui-scale, 1));

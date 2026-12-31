@@ -4,7 +4,7 @@
   import Icon from '../lib/Icon.svelte';
   import { providerName } from '../lib/agents';
   import { formatTokens, formatUsd, modelLabel, monetary, sessionStats } from '../lib/costs';
-  import { changesText, duration, markTitle, tabMark } from '../lib/format';
+  import { changesText, duration } from '../lib/format';
   import { machine, openInExplorer, openUrl, pullRequest, type GitChanges, type Machine, type PullRequest } from '../lib/ipc';
   import { loadCosts, planState } from '../lib/limits.svelte';
   import { codexLimits, limitName, planLimits, resetsIn, resetsShort, type PlanLimit } from '../lib/plan';
@@ -21,7 +21,6 @@
   /** Of OpenCode's own plan, when it is signed in to one. Only a chat that is awake can ask. */
   let own = $state<{ key: string; limits: PlanLimit[] } | null>(null);
   const limits = $derived(tab.provider === 'opencode' ? (own?.key === tab.key ? own.limits : []) : tab.provider === 'codex' ? (planState.codex ? codexLimits(planState.codex) : []) : tab.provider === 'claude' && planState.claude ? planLimits(planState.claude) : []);
-  const mark = $derived(tabMark(tab));
   const working = $derived(tab.activity === 'working');
   const running = $derived(s?.subagents.filter((a) => a.state === 'running').length ?? 0);
   /** What this chat has done, from its own items; a terminal tab has none. */
@@ -87,29 +86,38 @@
   const checks = (p: PullRequest) => [p.failed && `${p.failed} failed`, p.pending && `${p.pending} running`, p.passed && `${p.passed} passed`].filter(Boolean).join(', ') || 'No checks';
 </script>
 
-{#snippet box(label: string, value: string | number, size = '', percent: number | null = null, more = '', title = '', bad = '')}
+{#snippet meter(label: string, percent: number, value: string, note = '')}
+  <div class="metered">
+    <div class="line"><span>{label}</span><span class="value">{value}</span></div>
+    <div class="meter" class:high={percent >= 80} role="img" aria-label="{label}: {Math.round(percent)}%"><span style:width="{Math.min(100, percent)}%"></span></div>
+    {#if note}<p class="note">{note}</p>{/if}
+  </div>
+{/snippet}
+
+{#snippet box(label: string, value: string | number, size = '', percent: number | null = null, more = '', title = '')}
   <div class="cell {size}" {title} style:--fill={percent === null ? null : percent >= 90 ? 'var(--danger)' : percent >= 80 ? 'var(--warn)' : 'var(--accent)'}>
     {#if percent !== null}<span class="fill" style:width="{Math.min(100, percent)}%"></span>{/if}
     <span class="label">{label}</span>
-    <span class="text"><b>{value}</b>{#if more}<small>{more}</small>{/if}{#if bad}<small class="bad">{bad}</small>{/if}</span>
+    <span class="text"><b>{value}</b>{#if more}<small>{more}</small>{/if}</span>
   </div>
 {/snippet}
 
 {#if tab.cwd}
   {@const cwd = tab.cwd}
-  <section aria-label="Project">
-    <button class="cell half" onclick={() => open(openInExplorer(cwd))} title="Open {cwd} in Explorer"><span class="text">{cwd.split(/[\\/]/).filter(Boolean).pop()}</span></button>
+  <section>
+    <h2>Project</h2>
+    <button class="row" onclick={() => open(openInExplorer(cwd))} title="Open {cwd} in Explorer"><Icon name="folder" size={14} /><span class="text">{cwd}</span></button>
     {#if changes}
-      {@const branch = changes.branch || 'No commits yet'}
-      <div class="cell half" title={branch}><span class="text">{branch}</span></div>
-      <button class="cell half" onclick={() => (side.page = 'changes')} title="{changesText(changes)}, since the agent last stopped"><span class="text">
+      <div class="row"><Icon name="branch" size={14} /><span class="text">{changes.branch || 'No commits yet'}</span></div>
+      <button class="row" onclick={() => (side.page = 'changes')}><Icon name="pencil" size={14} /><span class="text" title="{changesText(changes)}, since the agent last stopped">
         {#if changes.files || changes.untracked}{changes.files + changes.untracked} changed{#if changes.files}{' '}<ins>+{changes.insertions}</ins> <del>−{changes.deletions}</del>{/if}{:else}No changes{/if}
       </span></button>
     {/if}
-    {#if onFiles}<button class="cell half" onclick={onFiles} title="Instructions and memory"><span class="text">Instructions</span></button>{/if}
+    {#if onFiles}<button class="row" onclick={onFiles}><Icon name="file" size={14} /><span class="text">Instructions and memory</span></button>{/if}
     {#if pr}
       {@const p = pr}
-      <button class="cell full" onclick={() => open(openUrl(p.url))} title="{p.title}. Open on GitHub">
+      <button class="row" onclick={() => open(openUrl(p.url))} title="{p.title}. Open on GitHub">
+        <Icon name="merge" size={14} />
         <span class="text">#{p.number} {p.title}</span>
         <span class="value" class:bad={p.failed} class:good={!p.failed && !p.pending && p.passed}>{p.state === 'OPEN' ? (p.isDraft ? 'Draft, ' : '') + checks(p) : p.state.toLowerCase()}</span>
       </button>
@@ -118,43 +126,47 @@
 {/if}
 
 {#if tab.provider}
-  {@const state = markTitle(mark, providerName(tab.provider))}
-  <section class={mark} aria-label="Session. {state}">
-    <span class="edge" title={state}></span>
-    {#if session}<button class="cell full" onclick={onCopySession} title={copied ? 'Copied' : 'Copy session id'}><span class="text">{session.replace(/^\w+:/, '')}</span><Icon name={copied ? 'check' : 'copy'} size={12} /></button>{/if}
-    {#if ctx}
-      {@const used = (ctx.used / ctx.window) * 100}
-      {@render box('Context', `${Math.round(used)}%`, 'full', used, `${formatTokens(ctx.used)} of ${formatTokens(ctx.window)}`)}
+  <section>
+    <h2>Session</h2>
+    {#if session}<button class="row" onclick={onCopySession} title={copied ? 'Copied' : 'Copy session id'}><Icon name={copied ? 'check' : 'copy'} size={14} /><span class="id">{session.replace(/^\w+:/, '')}</span></button>{/if}
+    {#if ctx}{@render meter('Context', (ctx.used / ctx.window) * 100, `${formatTokens(ctx.used)} of ${formatTokens(ctx.window)}`)}{/if}
+    {#if stats || work.prompts}
+      <dl>
+        {#if stats}
+          <div><dt>Cost</dt><dd title="At API prices">{monetary(stats)}{stats.partial ? '+' : ''}</dd></div>
+          <div><dt>Tokens</dt><dd>{formatTokens(stats.tokens)}</dd></div>
+          <div><dt>From cache</dt><dd>{Math.round(stats.cacheShare * 100)}%</dd></div>
+        {/if}
+        {#if work.prompts}
+          <div><dt>Prompts</dt><dd>{work.prompts}</dd></div>
+          <div><dt>Worked</dt><dd>{duration(work.ms)}</dd></div>
+          <div><dt>Tool calls</dt><dd>{work.calls}{#if work.failed}<small>{work.failed} failed</small>{/if}</dd></div>
+        {/if}
+      </dl>
+      {#if stats && stats.byModel.length}
+        {#each stats.byModel as m (m.model)}
+          <div class="line model"><span>{modelLabel(m.model)}</span><span class="value">{formatTokens(m.input + m.output + m.cacheRead + m.cacheWrite)}{m.cost === null ? '' : `, ${formatUsd(m.cost)}`}</span></div>
+        {/each}
+      {/if}
+    {:else}
+      <p class="note">Nothing sent yet.</p>
     {/if}
-    {#if stats}
-      {@render box('Cost', `${monetary(stats)}${stats.partial ? '+' : ''}`, '', null, '', 'At API prices')}
-      {@render box('Tokens', formatTokens(stats.tokens))}
-      {@render box('Cached', `${Math.round(stats.cacheShare * 100)}%`, '', null, '', 'Tokens read from the cache')}
-    {/if}
-    {#if work.prompts}
-      {@render box('Prompts', work.prompts)}
-      {@render box('Worked', duration(work.ms))}
-      {@render box('Tool calls', work.calls, '', null, '', work.failed ? `${work.failed} failed` : '', work.failed ? `${work.failed} failed` : '')}
-    {/if}
-    {#each stats?.byModel ?? [] as m (m.model)}
-      <div class="cell full"><span class="text">{modelLabel(m.model)}</span><span class="value">{formatTokens(m.input + m.output + m.cacheRead + m.cacheWrite)}{m.cost === null ? '' : `, ${formatUsd(m.cost)}`}</span></div>
-    {/each}
-    {#if !stats && !work.prompts}<div class="cell full"><span class="value">Nothing sent yet.</span></div>{/if}
     {#if s?.subagents.length}
-      <button class="cell full" onclick={() => side.showAgent(null)}><span class="text">{s.subagents.length} {s.subagents.length === 1 ? 'subagent' : 'subagents'}</span>{#if running}<span class="value">{running} running</span>{/if}</button>
+      <button class="row" onclick={() => side.showAgent(null)}><Icon name="agent" size={14} /><span class="text">{s.subagents.length} {s.subagents.length === 1 ? 'subagent' : 'subagents'}</span>{#if running}<span class="value">{running} running</span>{/if}</button>
     {/if}
-    {#if provider === 'opencode'}<button class="cell full" onclick={() => (side.page = 'tools')}><span class="text">Tools and automations</span></button>{/if}
+    {#if provider === 'opencode'}<button class="row" onclick={() => (side.page = 'tools')}><Icon name="tool" size={14} /><span class="text">Tools and automations</span></button>{/if}
   </section>
 {/if}
 
 {#if limits.length}
   {@const plan = `${providerName(tab.provider!)} plan limits`}
-  <section aria-label={plan}>
+  <section class="strip" aria-label={plan}>
+    <div class="cell full"><span class="text">{plan}</span></div>
     {#each limits as l (l.key)}{@render box(limitName(l), `${Math.round(l.percent)}%`, 'half', l.percent, resetsShort(l.resetsAt, now), [`${plan}: ${l.label}`, resetsIn(l.resetsAt)].filter(Boolean).join(', '))}{/each}
   </section>
 {/if}
 
-<section aria-label="This computer">
+<section class="strip" aria-label="This computer">
   {#if pc}
     {@const memory = pc.memoryTotal ? (pc.memoryUsed / pc.memoryTotal) * 100 : 0}
     {@const disk = pc.diskTotal ? (pc.diskUsed / pc.diskTotal) * 100 : 0}
@@ -180,37 +192,109 @@
 </section>
 
 <style>
-  /* A strip: boxes a line apart, each row filled by what is in it. */
   section {
-    position: relative;
+    margin-bottom: 22px;
+  }
+  h2 {
+    margin: 0 0 8px;
+    color: var(--fg-dim);
+    font-size: calc(12px * var(--ui-scale, 1));
+    font-weight: 600;
+  }
+  .row {
+    display: flex;
+    box-sizing: border-box;
+    width: calc(100% + 16px);
+    min-height: 30px;
+    align-items: center;
+    gap: 9px;
+    margin: 0 -8px;
+    padding: 4px 8px;
+    border: none;
+    border-radius: calc(7px * var(--radius-scale, 1));
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    text-align: left;
+  }
+  .row > :global(svg) {
+    flex: none;
+    color: var(--fg-dim);
+  }
+  button.row {
+    cursor: pointer;
+  }
+  button.row:hover {
+    background: var(--bg-hover);
+    color: var(--fg-bright);
+  }
+  .id {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: calc(12px * var(--ui-scale, 1));
+  }
+  .line {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .line.model {
+    padding: 3px 0;
+  }
+  .metered {
+    margin-bottom: 12px;
+  }
+  .meter {
+    height: 5px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--bg-surface);
+  }
+  .meter span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+  }
+  .meter.high span {
+    background: var(--warn);
+  }
+  .note {
+    margin: 5px 0 0;
+    color: var(--fg-faint);
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px 10px;
+    margin: 14px 0 12px;
+  }
+  dt {
+    color: var(--fg-dim);
+  }
+  dd {
+    margin: 2px 0 0;
+    color: var(--fg-bright);
+    font-size: calc(15px * var(--ui-scale, 1));
+    font-variant-numeric: tabular-nums;
+  }
+  small {
+    margin-left: 6px;
+    color: var(--danger);
+    font-size: calc(12px * var(--ui-scale, 1));
+  }
+  /* A strip: boxes a line apart, each row filled by what is in it. */
+  .strip {
+    --line: color-mix(in srgb, var(--border) 55%, var(--bg));
     display: flex;
     flex-wrap: wrap;
     gap: 1px;
     margin-bottom: 10px;
-    padding-left: 3px;
     overflow: hidden;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     border-radius: calc(4px * var(--radius-scale, 1));
-    background: var(--border);
-  }
-  .edge {
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 3px;
-  }
-  /* The same colours as the tab's dot (StatusDot.svelte). */
-  .working .edge,
-  .agents .edge {
-    background: var(--warn);
-  }
-  .attention .edge {
-    background: var(--accent);
-  }
-  .blocked .edge {
-    background: var(--info);
-  }
-  .interrupted .edge {
-    background: var(--danger);
+    background: var(--line);
   }
   .cell {
     position: relative;
@@ -242,10 +326,6 @@
     justify-content: space-between;
     gap: 8px;
   }
-  .cell > :global(svg) {
-    flex: none;
-    color: var(--fg-dim);
-  }
   button.cell {
     cursor: pointer;
   }
@@ -261,9 +341,12 @@
     position: absolute;
     inset: 0 auto 0 0;
     box-sizing: border-box;
-    border-right: 2px solid var(--fill);
-    background: color-mix(in srgb, var(--fill) 24%, transparent);
+    border-right: 1px solid color-mix(in srgb, var(--fill) 45%, transparent);
+    background: color-mix(in srgb, var(--fill) 20%, transparent);
     transition: width var(--enter);
+  }
+  .row .text {
+    flex: 1;
   }
   .label,
   .text {
@@ -276,7 +359,7 @@
   .label,
   .value,
   p,
-  small {
+  .cell small {
     color: var(--fg-dim);
   }
   .text b {
@@ -284,9 +367,8 @@
     font-size: calc(15px * var(--ui-scale, 1));
     font-weight: 600;
   }
-  small {
+  .cell small {
     margin-left: 6px;
-    font-size: inherit;
   }
   .value {
     flex: none;
