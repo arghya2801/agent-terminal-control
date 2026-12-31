@@ -45,6 +45,8 @@ func (a *App) GitDiff(dir string) (*Diff, error) {
 		out, _ := io.ReadAll(io.LimitReader(pipe, limit+1))
 		if int64(len(out)) > limit {
 			cmd.Process.Kill()
+			// git may be a wrapper; closing the pipe ends the real one.
+			pipe.Close()
 			cmd.Wait()
 			return out[:limit], true, nil
 		}

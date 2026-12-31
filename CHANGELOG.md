@@ -6,6 +6,8 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+## [0.8.5-beta] - 2026-12-29
+
 ### Added
 - OpenCode is a third agent, as a chat or in its own terminal UI. It is off by default: turn it on in Settings > Agents. It needs OpenCode 2. Past sessions are in the sidebar, with preview, search and usage, and chats have ATC's own tools. OpenCode's server starts when you open an OpenCode tab and stops once nothing uses it. (#287)
 - OpenCode chats: fork, `/undo` and `/redo`, `/btw`, `!command`, attachments that aren't images, `@file#20-45`, and a new chat in a git worktree. (#287)
