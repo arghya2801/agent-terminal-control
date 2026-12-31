@@ -2,7 +2,7 @@
  * What Go, the sidecar and the chat view say to each other, one JSON object per line.
  * Types only: the frontend imports this file too.
  */
-export type Provider = 'claude' | 'codex';
+export type Provider = 'claude' | 'codex' | 'opencode';
 
 export interface ChatItem {
   id: string;
@@ -28,7 +28,7 @@ export interface ChatItem {
   agentModel?: string;
   agentTokens?: number;
   agentMs?: number;
-  /** Codex: the subagent's thread. Claude's is found by the call's own id. */
+  /** Codex, OpenCode: the subagent's thread. Claude's is found by the call's own id. */
   agentId?: string;
   durationMs?: number;
   /** When a message was sent, or a turn ended, in ms. The page stamps live ones. */
@@ -36,7 +36,7 @@ export interface ChatItem {
   /** A turn's cost and tokens, that turn's alone. Codex reports no cost. */
   costUsd?: number;
   tokens?: Tokens;
-  /** Codex: the turn a user message started, to rewind to. */
+  /** Codex: the turn a user message started, to rewind to. OpenCode: the message's own id. */
   turn?: string;
   /** The user said no to this call. */
   declined?: boolean;
@@ -45,6 +45,8 @@ export interface ChatItem {
   sentImages?: number;
   /** Images sent with a user message, as data URLs. */
   images?: string[];
+  /** OpenCode: the names of other files sent with it. */
+  files?: string[];
 }
 
 export interface Tokens {
@@ -54,10 +56,48 @@ export interface Tokens {
   output: number;
 }
 
-/** An image to send: its media type and base64 data. */
+/** An image to send, or for OpenCode another file: its media type and base64 data. */
 export interface Image {
   mediaType: string;
   data: string;
+  name?: string;
+}
+
+/** OpenCode: what the Tools page lists. */
+export interface AgentTools {
+  mcp: { name: string; status: 'connected' | 'pending' | 'disabled' | 'failed' | 'needs_auth'; error?: string; integration?: string }[];
+  /** No path: it comes with OpenCode. */
+  skills: { id: string; description: string; path?: string }[];
+  plugins: { name: string; package: boolean; version?: string; outdated?: boolean; updating?: boolean; error?: string }[];
+  /** What "Always allow" has saved for the project. */
+  saved: { id: string; action: string; resource: string }[];
+  automations: Automation[];
+}
+
+export type Trigger = { type: 'at'; at: string } | { type: 'every'; every: string } | { type: 'cron'; cron: string } | { type: 'event'; server: string; event: string };
+
+export interface Automation {
+  id: string;
+  name: string;
+  directory: string;
+  /** The chat its prompt goes to. */
+  session?: string;
+  trigger: Trigger;
+  action: { type: 'prompt'; prompt: string } | { type: 'shell'; command: string } | { type: 'code'; code: string };
+  status: 'active' | 'paused' | 'done';
+  next?: number;
+  runs: number;
+  last?: number;
+  outcome?: string;
+  output?: string;
+}
+
+/** A plan limit or budget; `resetsAt` as an ISO date. */
+export interface Limit {
+  key: string;
+  label: string;
+  percent: number;
+  resetsAt: string;
 }
 
 /** One line of the agent's plan: Claude's tasks, or Codex's plan. */
@@ -152,7 +192,7 @@ export interface AgentRequest {
 export interface Answer {
   allow: boolean;
   always?: boolean;
-  /** Save the rule to the project's .claude/settings.local.json. */
+  /** Save the rule for the project: Claude's to .claude/settings.local.json, OpenCode's in its own data. */
   project?: boolean;
   /** Why not, for the agent to read. */
   message?: string;
@@ -172,13 +212,19 @@ export interface ToolAnswer {
 export type AgentEvent =
   | { t: 'ready'; commands: Command[]; models: Model[]; model?: string; mode?: string; modes: string[]; effort?: string | null }
   | { t: 'session'; id: string }
+  /** OpenCode: the session's name, which it gives itself. */
+  | { t: 'title'; title: string }
+  /** OpenCode: how full the context window was on the last request, in tokens. */
+  | { t: 'context'; used: number; window: number }
   | { t: 'history'; events: AgentEvent[] }
   /** The conversation was cleared or rewritten; history follows if any remains. */
   | { t: 'clear' }
   /** No CLI runs: the session was resumed only to read, or `sleep` stopped it. One starts with the next message, or `wake`. */
   | { t: 'dormant' }
-  /** Claude: the conversation went back to before item `to`, which goes with all after it. */
-  | { t: 'rewound'; to: string }
+  /** Claude, OpenCode: the conversation went back to before item `to`, which goes with all after it.
+   *  `redo`: OpenCode can still bring it back, until `kept`. */
+  | { t: 'rewound'; to: string; redo?: boolean }
+  | { t: 'kept' }
   | { t: 'item'; item: ChatItem }
   | { t: 'delta'; id: string; kind: 'assistant' | 'thinking'; text: string; parent?: string | null }
   | { t: 'output'; id: string; text: string }
@@ -211,6 +257,10 @@ export type AgentEvent =
   | { t: 'agents'; agents: SubAgent[] }
   /** A subagent's whole conversation, answering `agentChat`. */
   | { t: 'agentChat'; agent: string; events: AgentEvent[] }
+  /** The answer to an `ask`. */
+  | { t: 'asked'; call: string; data?: unknown; error?: string }
+  /** OpenCode: an MCP server, skill or plugin changed. */
+  | { t: 'tools' }
   /** The agent called one of ATC's own tools; the page answers with `callResult`. */
   | { t: 'call'; call: string; tool: string; args: Record<string, unknown> }
   /** A provider's models, answering `catalog`, before any session of it runs. */
@@ -219,7 +269,7 @@ export type AgentEvent =
   | { t: 'exit'; message?: string };
 
 export type AgentOp =
-  | { op: 'open'; id: string; provider: Provider; cwd: string; resume?: string; exe: string; args: string[]; env?: Record<string, string>; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean }
+  | { op: 'open'; id: string; provider: Provider; cwd: string; resume?: string; exe: string; args: string[]; env?: Record<string, string>; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean; chat?: boolean }
   | { op: 'catalog'; id: string; provider: Provider; cwd: string; exe: string; args: string[]; env?: Record<string, string> }
   | { op: 'effort'; id: string; effort: string | null }
   | { op: 'window'; id: string; tokens: number | null }
@@ -227,13 +277,19 @@ export type AgentOp =
   | { op: 'interrupt'; id: string }
   | { op: 'stopTask'; id: string; task: string }
   | { op: 'btw'; id: string; question: string }
+  /** OpenCode: run a command in the chat's folder, as `!command`. */
+  | { op: 'shell'; id: string; command: string }
+  /** OpenCode: bring back what a rewind took. */
+  | { op: 'redo'; id: string }
+  /** OpenCode: something the page waits for, named in opencode.ts and manage.ts. */
+  | { op: 'ask'; id: string; call: string; what: string; args: Record<string, unknown> }
   | { op: 'answer'; id: string; request: string; answer: Answer }
   | ({ op: 'callResult'; id: string; call: string } & ToolAnswer)
   | { op: 'mode'; id: string; mode: string }
   | { op: 'model'; id: string; model: string }
   /** Title the session through the agent's own rename. */
   | { op: 'rename'; id: string; title: string }
-  /** Go back to before a prompt: Claude's item id, or Codex's turn id. */
+  /** Go back to before a prompt: Claude's item id, Codex's turn id or OpenCode's message id. */
   | { op: 'rewind'; id: string; to: string }
   | { op: 'files'; id: string }
   | { op: 'agents'; id: string }

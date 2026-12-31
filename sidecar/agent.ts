@@ -1,13 +1,21 @@
 /**
  * ATC's agent sidecar: one Node process for every agent session. Go writes an AgentOp per
  * line on stdin and routes each `{id, ev}` line from stdout to that session's chat. Claude
- * runs through the Agent SDK, Codex through `codex app-server`.
+ * runs through the Agent SDK, Codex through `codex app-server`, OpenCode through its server.
  */
 import { createInterface } from 'node:readline';
 import { Claude, claudeCatalog } from './claude.ts';
 import { Codex, codexCatalog } from './codex.ts';
-import { emit, listFiles, log } from './events.ts';
+import { emit, listFiles, log, type AgentSession } from './events.ts';
+import { OpenCodeChat, opencodeCatalog } from './opencode.ts';
 import type { AgentOp, Model, Provider } from './protocol.ts';
+
+type Op<K extends AgentOp['op']> = Extract<AgentOp, { op: K }>;
+const PROVIDERS: Record<Provider, { open: (op: Op<'open'>) => AgentSession; catalog: (op: Op<'catalog'>) => Promise<Model[]> }> = {
+  claude: { open: (op) => new Claude(op.id, op), catalog: (op) => claudeCatalog(op.id, op) },
+  codex: { open: (op) => new Codex(op.id, op), catalog: codexCatalog },
+  opencode: { open: (op) => new OpenCodeChat(op.id, op), catalog: opencodeCatalog },
+};
 
 // One process runs every chat, so a crash ends them all; sidecar.log says why.
 for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
@@ -17,7 +25,7 @@ for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
   });
 }
 
-const sessions = new Map<string, Claude | Codex>();
+const sessions = new Map<string, AgentSession>();
 const oldNode = Number(process.versions.node.split('.')[0]) < 18;
 /** Each provider's models, asked once per sidecar: starting a CLI to ask takes a second. */
 const catalogs = new Map<Provider, Promise<Model[]>>();
@@ -25,8 +33,7 @@ const catalogs = new Map<Provider, Promise<Model[]>>();
 function run(op: AgentOp) {
   if (op.op === 'catalog') {
     if (!catalogs.has(op.provider)) {
-      const asked = op.provider === 'codex' ? codexCatalog(op) : claudeCatalog(op.id, op);
-      catalogs.set(op.provider, asked.catch((e) => (catalogs.delete(op.provider), Promise.reject(e))));
+      catalogs.set(op.provider, PROVIDERS[op.provider].catalog(op).catch((e) => (catalogs.delete(op.provider), Promise.reject(e))));
     }
     catalogs.get(op.provider)!.then(
       (models) => (emit(op.id, { t: 'catalog', models }), emit(op.id, { t: 'exit' })),
@@ -36,7 +43,7 @@ function run(op: AgentOp) {
   }
   if (op.op === 'open') {
     if (oldNode) return emit(op.id, { t: 'exit', message: `Agent sessions need Node.js 18 or later; this is ${process.version}.` });
-    sessions.set(op.id, op.provider === 'codex' ? new Codex(op.id, op) : new Claude(op.id, op));
+    sessions.set(op.id, PROVIDERS[op.provider].open(op));
     return;
   }
   const s = sessions.get(op.id);
@@ -48,7 +55,16 @@ function run(op: AgentOp) {
     case 'interrupt':
       return s.interrupt();
     case 'btw':
-      return s instanceof Claude ? s.btw(op.question) : emit(op.id, { t: 'btw', question: op.question, error: 'Codex has no /btw' });
+      return s.btw(op.question);
+    case 'shell':
+      return s.shell?.(op.command);
+    case 'redo':
+      return s.redo?.();
+    case 'ask':
+      return void (s.manage?.(op.what, op.args) ?? Promise.reject(new Error('Only OpenCode chats have this'))).then(
+        (data) => emit(op.id, { t: 'asked', call: op.call, data }),
+        (e) => emit(op.id, { t: 'asked', call: op.call, error: String(e?.message ?? e) }),
+      );
     case 'stopTask':
       return s.stopTask(op.task);
     case 'answer':
@@ -90,7 +106,7 @@ function run(op: AgentOp) {
       );
     case 'close':
       sessions.delete(op.id);
-      return void s.close();
+      return void Promise.resolve(s.close()).catch((e) => log(op.id, 'close:', String(e?.message ?? e)));
   }
 }
 

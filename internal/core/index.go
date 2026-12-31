@@ -318,6 +318,15 @@ type Index struct {
 	cache     map[string]*cachedSession
 	CachePath string
 	Hits      int // transcripts answered from the cache since it was (re)loaded
+	openCode  []Object
+	failed    error
+}
+
+// OpenCodeError is why the last scan could not read OpenCode's database, or nil.
+func (idx *Index) OpenCodeError() error {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	return idx.failed
 }
 
 // ProjectionKey identifies what the sidebar renders. Timestamps are left out: the watcher
@@ -464,6 +473,17 @@ func (idx *Index) Scan(settings Object, force bool) Object {
 			Version int
 			Files   map[string]*cachedSession
 		}{3, idx.cache})
+	}
+	if OpenCodeOn(settings) {
+		// While the database can't be read, its last sessions stay.
+		list, e := openCodeSessions()
+		if e == nil {
+			idx.openCode = list
+		}
+		for _, s := range idx.openCode {
+			sessions = append(sessions, maps.Clone(s))
+		}
+		idx.failed = e
 	}
 	sort.Slice(sessions, func(i, j int) bool { return newerFirst(sessions[i], sessions[j]) })
 	unique := []Object{}

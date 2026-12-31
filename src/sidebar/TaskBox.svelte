@@ -3,7 +3,7 @@
   import ProviderIcon from '../lib/ProviderIcon.svelte';
   import Icon from '../lib/Icon.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
-  import { enabledAgents, providerName } from '../lib/agents';
+  import { enabledAgents, nextAgent, providerName } from '../lib/agents';
   import { appState } from '../lib/stores.svelte';
   import { getTab } from '../terminal/manager';
   import type { AgentProvider, Project, TabKey } from '../types';
@@ -30,7 +30,7 @@
 
   const here = $derived(activeKey ? (getTab(activeKey)?.projectKey ?? null) : null);
   const target = $derived(projects.find((p) => p.key === (pinned || here)) ?? projects[0]);
-  const other = $derived<AgentProvider>(agent === 'claude' ? 'codex' : 'claude');
+  const other = $derived(nextAgent(on, agent));
 
   function submit(e: SubmitEvent) {
     e.preventDefault();

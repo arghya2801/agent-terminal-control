@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { enabledAgents, sessionKey } from '../lib/agents';
+  import { enabledAgents, providerName, sessionKey } from '../lib/agents';
   import { agentCommand, openInExplorer, renameSession, searchTranscripts } from '../lib/ipc';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import SessionPreview from './SessionPreview.svelte';
@@ -197,21 +197,21 @@
     });
   }
 
-  const claudeOn = $derived(enabledAgents(appState.settings).includes('claude'));
-  const codexOn = $derived(enabledAgents(appState.settings).includes('codex'));
+  const agentsOn = $derived(enabledAgents(appState.settings));
 
   function projectMenu(e: MouseEvent, p: Project) {
     e.preventDefault();
     const path = p.path;
     const pinnedNow = !!path && isPinned(appState.settings?.projects.pinned ?? [], path);
+    const open = (provider: AgentProvider, as = '', account?: string): MenuItem => ({ label: `Open in ${providerName(provider)}${as}`, icon: provider, disabled: !path || !p.exists, run: () => onNewAgent(p, provider, false, account) });
     menu = {
       x: e.clientX,
       y: e.clientY,
       items: [
-        ...(claudeOn ? [{ label: 'Open in Claude', icon: 'claude' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude') }] : []),
-        ...(claudeOn && accountState.list.length ? [{ label: 'Open in Claude as Claude login', icon: 'claude' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude', false, '') }] : []),
-        ...(claudeOn ? accountState.list : []).map((a) => ({ label: `Open in Claude as ${a.label}`, icon: 'claude' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'claude', false, a.id) })),
-        ...(codexOn ? [{ label: 'Open in Codex', icon: 'codex' as const, disabled: !path || !p.exists, run: () => onNewAgent(p, 'codex') }] : []),
+        ...agentsOn.flatMap((a) => [
+          open(a),
+          ...(a === 'claude' && accountState.list.length ? [open(a, ' as Claude login', ''), ...accountState.list.map((x) => open(a, ` as ${x.label}`, x.id))] : []),
+        ]),
         { label: 'Open terminal here', icon: 'terminal', disabled: !path || !p.exists, run: () => onNewShell(p) },
         { label: 'Rename…', icon: 'pencil', sep: true, disabled: !path, run: () => (renaming = `p:${p.key}`) },
         {
@@ -271,7 +271,7 @@
         {
           label: 'Copy resume command',
           icon: 'copy',
-          run: () => void agentCommand(s.provider, s.id).then(copy).catch(e => appState.error = String(e)),
+          run: () => void agentCommand(s.provider, s.id, false, '', false).then(copy).catch(e => appState.error = String(e)),
         },
         {
           label: 'Open in Explorer',
@@ -384,12 +384,11 @@
 {:else if mine.length === 0}
   <div class="first-run">
     <h3>No sessions yet</h3>
-    <p>Start Claude or Codex in a folder and its sessions show up here.</p>
+    <p>Start an agent in a folder and its sessions show up here.</p>
     <div class="starts">
       {#if onOpenFolder}<button class="start primary" onclick={onOpenFolder}><Icon name="folder" size={14} />Open a folder</button>{/if}
       {#if onAsk}
-        {#if claudeOn}<button class="start" onclick={() => onAsk('claude')}><Icon name="claude" size={14} />Ask Claude</button>{/if}
-        {#if codexOn}<button class="start" onclick={() => onAsk('codex')}><Icon name="codex" size={14} />Ask Codex</button>{/if}
+        {#each agentsOn as a (a)}<button class="start" onclick={() => onAsk(a)}><Icon name={a} size={14} />Ask {providerName(a)}</button>{/each}
       {/if}
     </div>
     <dl>

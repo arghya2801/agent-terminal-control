@@ -8,7 +8,7 @@
 
   let { base, saved, onClose, onSaved }: { base: Palette; saved: string; onClose: () => void; onSaved: (name: string) => void } = $props();
 
-  const EXTRA = ['--claude', '--codex', '--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5', '--shadow-pop', '--ui-font'];
+  const EXTRA = ['--claude', '--codex', '--opencode', '--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5', '--shadow-pop', '--ui-font'];
   const TEXT_ONLY = new Set(['--shadow-pop', '--ui-font']);
   const HEX = /^#[0-9a-f]{6}$/i;
   const COLOURS = [
