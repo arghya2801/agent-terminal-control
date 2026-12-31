@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { agents, ask, contextOf } from '../agent/agent.svelte';
+  import { agents, ask } from '../agent/agent.svelte';
   import Icon from '../lib/Icon.svelte';
   import { providerName } from '../lib/agents';
+  import { compactsAt } from '../lib/claudeSettings';
   import { formatTokens, formatUsd, modelLabel, monetary, sessionStats } from '../lib/costs';
   import { changesText, duration } from '../lib/format';
   import { machine, openInExplorer, openUrl, pullRequest, type GitChanges, type Machine, type PullRequest } from '../lib/ipc';
-  import { loadCosts, planState } from '../lib/limits.svelte';
+  import { loadClaudeSettings, loadCosts, planState } from '../lib/limits.svelte';
   import { codexLimits, limitName, planLimits, resetsIn, resetsShort, type PlanLimit } from '../lib/plan';
   import { appState, saveSettings } from '../lib/stores.svelte';
   import { side } from '../lib/viewed.svelte';
@@ -17,7 +18,9 @@
 
   const s = $derived(agents[tab.key]);
   const stats = $derived(session ? sessionStats(planState.costRows, session) : null);
-  const ctx = $derived(contextOf(tab.key, session));
+  /** The whole window, not the size picked for the chat: that is the line on the bar. */
+  const ctx = $derived(session ? planState.context[session] : undefined);
+  const compact = $derived(ctx && tab.provider === 'claude' ? compactsAt(planState.claudeSettings, s?.window, ctx.window) : null);
   /** Of OpenCode's own plan, when it is signed in to one. Only a chat that is awake can ask. */
   let own = $state<{ key: string; limits: PlanLimit[] } | null>(null);
   const limits = $derived(tab.provider === 'opencode' ? (own?.key === tab.key ? own.limits : []) : tab.provider === 'codex' ? (planState.codex ? codexLimits(planState.codex) : []) : tab.provider === 'claude' && planState.claude ? planLimits(planState.claude) : []);
@@ -37,6 +40,9 @@
   // Plain values: the tab is a new object after every change to any tab.
   const key = $derived(tab.key);
   const provider = $derived(tab.provider);
+  $effect(() => {
+    if (key && provider === 'claude') void loadClaudeSettings();
+  });
   $effect(() => {
     const of = key;
     if (provider === 'opencode' && s?.ready && !s.dormant && !s.exited && !working) void ask<PlanLimit[]>(of, 'limits').then((limits) => (own = { key: of, limits }), () => {});
@@ -86,14 +92,6 @@
   const checks = (p: PullRequest) => [p.failed && `${p.failed} failed`, p.pending && `${p.pending} running`, p.passed && `${p.passed} passed`].filter(Boolean).join(', ') || 'No checks';
 </script>
 
-{#snippet meter(label: string, percent: number, value: string, note = '')}
-  <div class="metered">
-    <div class="line"><span>{label}</span><span class="value">{value}</span></div>
-    <div class="meter" class:high={percent >= 80} role="img" aria-label="{label}: {Math.round(percent)}%"><span style:width="{Math.min(100, percent)}%"></span></div>
-    {#if note}<p class="note">{note}</p>{/if}
-  </div>
-{/snippet}
-
 {#snippet box(label: string, value: string | number, size = '', percent: number | null = null, more = '', title = '')}
   <div class="cell {size}" {title} style:--fill={percent === null ? null : percent >= 90 ? 'var(--danger)' : percent >= 80 ? 'var(--warn)' : 'var(--accent)'}>
     {#if percent !== null}<span class="fill" style:width="{Math.min(100, percent)}%"></span>{/if}
@@ -129,7 +127,13 @@
   <section>
     <h2>Session</h2>
     {#if session}<button class="row" onclick={onCopySession} title={copied ? 'Copied' : 'Copy session id'}><Icon name={copied ? 'check' : 'copy'} size={14} /><span class="id">{session.replace(/^\w+:/, '')}</span></button>{/if}
-    {#if ctx}{@render meter('Context', (ctx.used / ctx.window) * 100, `${formatTokens(ctx.used)} of ${formatTokens(ctx.window)}`)}{/if}
+    {#if ctx}
+      {@const percent = (ctx.used / ctx.window) * 100}
+      <div class="metered" title={compact ? `${formatTokens(ctx.used)} of ${formatTokens(ctx.window)}. Claude compacts the conversation as it nears ${formatTokens(compact)}` : null}>
+        <div class="line"><span>Context</span><span class="value">{formatTokens(ctx.used)}{compact ? `, compacts at ${formatTokens(compact)}` : ` of ${formatTokens(ctx.window)}`}</span></div>
+        <div class="meter" class:high={ctx.used >= (compact ?? ctx.window) * 0.8} role="img" aria-label="Context: {Math.round(percent)}%"><span style:width="{Math.min(100, percent)}%"></span>{#if compact}<i style:left="{(compact / ctx.window) * 100}%"></i>{/if}</div>
+      </div>
+    {/if}
     {#if stats || work.prompts}
       <dl>
         {#if stats}
@@ -245,9 +249,9 @@
     margin-bottom: 12px;
   }
   .meter {
+    position: relative;
     height: 5px;
     margin-top: 6px;
-    overflow: hidden;
     border-radius: 3px;
     background: var(--bg-surface);
   }
@@ -256,6 +260,14 @@
     height: 100%;
     border-radius: inherit;
     background: var(--accent);
+  }
+  .meter i {
+    position: absolute;
+    inset: -3px auto;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--fg);
   }
   .meter.high span {
     background: var(--warn);

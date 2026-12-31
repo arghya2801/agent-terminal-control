@@ -17,6 +17,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Collapse or expand every file in Changes at once, and jump to a file from the list beside the diff. (#448, #458)
 - Pick a smaller context window for one Claude chat in the model menu: 200K, 400K or 700K. Claude compacts the conversation as it nears that size. (#446)
 - The overview shows plan limits, CPU, memory and disk as boxes that fill up as gauges.
+- A line on the overview's context bar shows where Claude compacts the chat: the context window picked in the model menu, or Compact at in Settings > Claude.
 - The buttons beside This computer show CPU, memory and disk as tiles, bars or one line.
 - The overview shows the session id. Click it to copy it.
 - Give an agent a secret before it asks, with the key button under the message box. The message gets the path of a file, never the value. A new value goes into the same file, so the agent does not have to ask again. (#445)
