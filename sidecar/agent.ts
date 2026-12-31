@@ -25,12 +25,23 @@ for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
   });
 }
 
+process.on('exit', (code) => log('sidecar exits with', code));
+log('sidecar', process.pid, process.versions.bun ? `Bun ${process.versions.bun}` : `Node ${process.version}`);
+setInterval(() => {
+  const m = process.memoryUsage();
+  log('health', { rssMB: m.rss >> 20, heapMB: m.heapUsed >> 20, sessions: sessions.size });
+}, 5 * 60_000).unref();
+
 const sessions = new Map<string, AgentSession>();
 const oldNode = Number(process.versions.node.split('.')[0]) < 18;
 /** Each provider's models, asked once per sidecar: starting a CLI to ask takes a second. */
 const catalogs = new Map<Provider, Promise<Model[]>>();
 
+/** The page asks for these every few seconds. */
+const POLLED = new Set(['agents', 'agentChat', 'files']);
+
 function run(op: AgentOp) {
+  if (!POLLED.has(op.op)) log(op.id, 'op', op.op);
   if (op.op === 'catalog') {
     if (!catalogs.has(op.provider)) {
       catalogs.set(op.provider, PROVIDERS[op.provider].catalog(op).catch((e) => (catalogs.delete(op.provider), Promise.reject(e))));
@@ -115,7 +126,8 @@ createInterface({ input: process.stdin })
       op = JSON.parse(line) as AgentOp;
       run(op);
     } catch (e) {
-      log('bad op:', String(e), line.slice(0, 200));
+      // Not the line: it can hold a prompt.
+      log('bad op:', op?.op, op?.id, String((e as Error)?.stack ?? e));
       // A session that failed to open, or a catalog, waits on an exit; anything else hears an error.
       const message = String((e as Error)?.message ?? e);
       if (op?.id) emit(op.id, op.op === 'open' || op.op === 'catalog' ? { t: 'exit', message } : { t: 'error', message });
@@ -123,6 +135,7 @@ createInterface({ input: process.stdin })
   })
   // Go closes stdin when ATC quits.
   .on('close', () => {
+    log('sidecar input closed');
     for (const s of sessions.values()) s.close();
     setTimeout(() => process.exit(0), 500);
   });
