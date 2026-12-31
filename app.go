@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,34 +28,36 @@ import (
 )
 
 type App struct {
-	pageID       string
-	firstRun     bool // no settings.json when ATC started
-	diskMu       sync.Mutex
-	watchMu      sync.Mutex
-	claudeRoot   string // claudeRoot and codexRoot are set by arm, under watchMu
-	codexRoot    string
-	ctx          context.Context
-	wapp         *application.App
-	win          *application.WebviewWindow
-	notifier     *notifications.NotificationService
-	config       string
-	mu           sync.Mutex
-	settings     core.Object
-	notes        string
-	userCSS      string
-	ptys         map[string]*pty.Session
-	index        core.Index
-	costs        core.Costs
-	limits       limitsClient
-	history      limitHistory
-	watcher      *fsnotify.Watcher
-	cancel       context.CancelFunc
-	lastIndex    string
-	lastSettings string
-	agents       sidecar
-	searches     atomic.Uint64 // the latest transcript search; older ones stop scanning
-	open         string        // the folder from --open, until the page takes it
-	secretFiles  []string      // handed to agents by this run; deleted on quit
+	pageID        string
+	firstRun      bool // no settings.json when ATC started
+	diskMu        sync.Mutex
+	watchMu       sync.Mutex
+	claudeRoot    string // claudeRoot and codexRoot are set by arm, under watchMu
+	codexRoot     string
+	ctx           context.Context
+	wapp          *application.App
+	win           *application.WebviewWindow
+	notifier      *notifications.NotificationService
+	config        string
+	mu            sync.Mutex
+	settings      core.Object
+	notes         string
+	userCSS       string
+	ptys          map[string]*pty.Session
+	index         core.Index
+	costs         core.Costs
+	limits        limitsClient
+	history       limitHistory
+	watcher       *fsnotify.Watcher
+	cancel        context.CancelFunc
+	lastIndex     string
+	openCodeError string
+	lastSettings  string
+	agents        sidecar
+	openCode      openCode
+	searches      atomic.Uint64 // the latest transcript search; older ones stop scanning
+	open          string        // the folder from --open, until the page takes it
+	secretFiles   []string      // handed to agents by this run; deleted on quit
 }
 
 // TakeOpen returns the folder ATC was started with `--open`, once (#278).
@@ -142,6 +145,7 @@ func (a *App) shutdown() {
 	a.limits.stop()
 	a.agents.stop()
 	a.killAll()
+	a.openCode.quit(a)
 }
 
 // killAll ends every terminal, waiting briefly for each to finish.
@@ -256,6 +260,10 @@ func (a *App) arm() {
 func (a *App) watch() {
 	var timer *time.Timer
 	var tick <-chan time.Time
+	// Windows reports no write to a database its program keeps open.
+	poll := time.NewTicker(2 * time.Second)
+	defer poll.Stop()
+	stamp := core.OpenCodeStamp()
 	for {
 		select {
 		case <-a.ctx.Done():
@@ -290,6 +298,14 @@ func (a *App) watch() {
 			}
 		case <-tick:
 			a.refreshFiles()
+		case <-poll.C:
+			if !core.OpenCodeOn(a.getSettings()) {
+				continue
+			}
+			if now := core.OpenCodeStamp(); now != stamp {
+				stamp = now
+				a.refreshFiles()
+			}
 		}
 	}
 }
@@ -359,11 +375,20 @@ func (a *App) refreshFiles() {
 	}
 	a.diskMu.Unlock()
 	snap := a.index.Scan(a.getSettings(), false)
+	unread := ""
+	if e := a.index.OpenCodeError(); e != nil {
+		unread = e.Error()
+	}
 	text := core.ProjectionKey(snap)
 	a.mu.Lock()
 	changed := a.lastIndex != text
 	a.lastIndex = text
+	failed := unread != "" && unread != a.openCodeError
+	a.openCodeError = unread
 	a.mu.Unlock()
+	if failed {
+		_ = a.AppendLog("can't read OpenCode's sessions: " + unread)
+	}
 	if changed {
 		a.emit("index://updated", snap)
 	}
@@ -522,9 +547,14 @@ func (a *App) AppendLog(line string) error {
 	return core.WriteFile(path, []byte(strings.Join(keep, "\n")+"\n"))
 }
 
-func (a *App) AgentCommand(provider, sessionID string, chat bool) (string, error) {
-	if provider != "claude" && provider != "codex" {
+// AgentCommand is the line that starts an agent in a terminal. run says it is about to, and
+// not only copied.
+func (a *App) AgentCommand(provider, sessionID string, chat, run bool) (string, error) {
+	if !slices.Contains(core.Providers, provider) {
 		return "", fmt.Errorf("unknown provider: %s", provider)
+	}
+	if run && provider == "opencode" {
+		a.openCode.use(a)
 	}
 	return core.AgentCommand(a.getSettings(), provider, sessionID, chat), nil
 }

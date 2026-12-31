@@ -1,17 +1,17 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { enabledAgents, setAgent } from '../lib/agents';
+  import { AGENTS, enabledAgents, PROVIDERS, setAgent } from '../lib/agents';
   import CliUpdate from '../lib/CliUpdate.svelte';
-  import { checkClis, CLI_DOCS, CLI_NAMES, cliState } from '../lib/clis.svelte';
+  import { checkClis, cliState } from '../lib/clis.svelte';
   import { openUrl } from '../lib/ipc';
   import Page from '../lib/Page.svelte';
   import { appState, saveSettings, themeState } from '../lib/stores.svelte';
-  import type { AgentProvider, Settings } from '../types';
+  import type { Settings } from '../types';
 
   /** The few choices worth making before the first session (#363). Each applies at once. */
   let { onClose, onSettings }: { onClose: () => void; onSettings: () => void } = $props();
 
-  const PROVIDERS: AgentProvider[] = ['claude', 'codex'];
+
   const on = $derived(enabledAgents(appState.settings));
 
   function change(edit: (s: Settings) => void) {
@@ -37,12 +37,12 @@
       <div class="agent">
         <label>
           <input type="checkbox" checked={on.includes(p)} disabled={on.length === 1 && on.includes(p)} onchange={(e) => { const use = e.currentTarget.checked; change((s) => setAgent(s, p, use)); }} />
-          {CLI_NAMES[p]}
+          {AGENTS[p].cli}
         </label>
         <span class="muted">
           {#if !c}{cliState.checking ? 'Checking…' : 'Not checked'}{:else if c.missing}Not installed{:else}{c.installed || 'Unknown version'}{c.outdated ? `, latest ${c.latest}` : c.latest && c.installed ? ', up to date' : ''}{/if}
         </span>
-        {#if c?.missing}<button class="btn" onclick={() => void openUrl(CLI_DOCS[p])}>How to install</button>
+        {#if c?.missing}<button class="btn" onclick={() => void openUrl(AGENTS[p].docs)}>How to install</button>
         {:else if c?.outdated}<CliUpdate cli={c} />{/if}
       </div>
     {/each}

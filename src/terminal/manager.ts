@@ -206,12 +206,12 @@ function watchBlocked(tab: Tab) {
   blockTimers.set(tab.key, setTimeout(() => {
     blockTimers.delete(tab.key);
     if (tabs.get(tab.key) !== tab || !tab.term) return;
-    const agent = tab.provider === 'codex' ? 'codex' : tab.activity !== null ? 'claude' : null;
-    // Claude's spinner outranks the screen; Codex's approval shows while its session works.
-    const asking = detectBlocked && !!agent && !tab.exited && (agent === 'codex' || tab.activity !== 'working') && blockedScreen(visibleText(tab.term), agent, tab.autoTitle ?? '');
+    const agent = tab.provider === 'codex' || tab.provider === 'opencode' ? tab.provider : tab.activity !== null ? 'claude' : null;
+    // Claude's spinner outranks the screen; the others' approval shows while the session works.
+    const asking = detectBlocked && !!agent && !tab.exited && (agent !== 'claude' || tab.activity !== 'working') && blockedScreen(visibleText(tab.term), agent, tab.autoTitle ?? '');
     const finished = finishing.delete(tab.key);
-    // Codex's count comes from its session files.
-    const waits = agent === 'codex' ? tab.agents : detectBlocked && tab.activity === 'working' ? waitingAgents(visibleText(tab.term)) : 0;
+    // Codex's and OpenCode's count comes from their session files.
+    const waits = agent !== 'claude' ? tab.agents : detectBlocked && tab.activity === 'working' ? waitingAgents(visibleText(tab.term)) : 0;
     if (waits === tab.agents && asking === tab.asking && (asking || !finished)) return;
     tab.agents = waits;
     const asked = tab.asking;
@@ -479,8 +479,9 @@ export async function openTab(
     }
     // Codex gets a real Shift+Enter key record rather than LF: it reads Windows key
     // events, and ConPTY turns LF into plain Enter, which submits (#82). A non-null
-    // activity means Claude is running, even if the user started it by hand.
-    const agent = tab.provider === 'codex' ? 'codex' : tab.activity !== null ? 'claude' : null;
+    // activity means Claude is running, even if the user started it by hand. OpenCode takes
+    // LF as Claude does; the key record submits there.
+    const agent = tab.provider === 'codex' ? 'codex' : tab.provider === 'opencode' || tab.activity !== null ? 'claude' : null;
     const newline = newlineInput(e, agent);
     if (newline !== null) {
       e.preventDefault();
@@ -564,8 +565,8 @@ export async function openTab(
     const claude = claudeTitle(t);
     const { autoTitle, activity: was, claudeName } = tab;
     // The status glyph is drawn by StatusDot; keeping it here showed it twice.
-    tab.autoTitle = claude?.name || usableTitle(t);
-    if (tab.provider === 'codex') { watchBlocked(tab); if (tab.autoTitle !== autoTitle) notify(); return; }
+    tab.autoTitle = claude?.name || usableTitle(tab.provider === 'opencode' ? t.replace(/^OC \| /, '') : t);
+    if (tab.provider === 'codex' || tab.provider === 'opencode') { watchBlocked(tab); if (tab.autoTitle !== autoTitle) notify(); return; }
     tab.activity = claude?.activity ?? null;
     if (was === 'working' && tab.activity === 'idle') finishing.add(tab.key);
     watchBlocked(tab);
@@ -635,7 +636,7 @@ export async function openTab(
   return tab;
 }
 
-/** Apply recorded Codex status. The first observed state is history, never a notification. */
+/** Apply recorded Codex and OpenCode status. The first observed state is history, never a notification. */
 export function bindSessions(bindings: Map<TabKey, string>, sessions: SessionMeta[]) {
   let changed = false;
   for (const tab of tabs.values()) {
@@ -643,7 +644,7 @@ export function bindSessions(bindings: Map<TabKey, string>, sessions: SessionMet
     // Rebinds too: a /resume inside the tab moves it to another session (#75).
     if (id && tab.term && id !== tab.boundSession) { tab.boundSession = id; tab.codexSequence = null; changed = true; }
     // Agent tabs hear their state from the sidecar, live.
-    if (tab.provider !== 'codex' || !tab.term || !tab.boundSession || tab.exited) continue;
+    if ((tab.provider !== 'codex' && tab.provider !== 'opencode') || !tab.term || !tab.boundSession || tab.exited) continue;
     const session = sessions.find(s => `${s.provider}:${s.id}` === tab.boundSession);
     if (!session) continue;
     const sequence = session.activitySequence ?? 0;
@@ -970,11 +971,20 @@ export async function closeTab(key: TabKey) {
   notify();
 }
 
+/** What restored OpenCode tabs still have to start, with the first message if there is one:
+ *  showing one or sending it something starts OpenCode's server, so launching ATC doesn't. */
+export const parked = new Map<TabKey, (task?: string) => void>();
+
 /**
  * Type `text` into a tab, as if at its prompt, and press Enter. Enter goes on its own a
  * beat later: in one write, Claude Code reads the pair as a paste and keeps the newline.
  */
 export function sendText(key: TabKey, text: string) {
+  const start = parked.get(key);
+  if (start) {
+    parked.delete(key);
+    return start(text);
+  }
   const tab = tabs.get(key);
   if (tab && !tab.term && !tab.exited) {
     agentHooks.send(key, text);

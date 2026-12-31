@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { relative } from 'node:path';
 import { getSessionMessages, getSubagentMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { clip, emit, Inbox, log, summarize, textOf } from './events.ts';
+import { clip, emit, Inbox, log, summarize, textOf, type AgentSession } from './events.ts';
 import type { AgentEvent, AgentRequest, Answer, BackgroundTask, Image, Model, Step, SubAgent } from './protocol.ts';
 import { claudeSubagents } from './subagents.ts';
 import { ALLOWED, bareName, Calls } from './tools.ts';
@@ -124,7 +124,7 @@ export function timedHistory<M extends { type: string; message?: unknown }>(mess
 
 /** One Claude Code session through the Agent SDK: the same CLI, settings, hooks, skills
  *  and session files as in a terminal, without the TUI. */
-export class Claude {
+export class Claude implements AgentSession {
   private id: string;
   private o: Launch & { resume?: string; model?: string; effort?: string; subagents?: boolean; suggestions?: boolean; tools?: boolean };
   private inbox!: Inbox<SDKUserMessage>;
