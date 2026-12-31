@@ -13,12 +13,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"atc/internal/core"
 	"atc/internal/pty"
-	"golang.org/x/sys/windows"
 )
 
 // Agent sessions run in one Node process, the sidecar in sidecar/agent.ts, which drives
@@ -216,7 +214,7 @@ func (s *sidecar) start(a *App) error {
 	}
 	cmd := exec.Command(runtime, script)
 	cmd.Env = pty.ChildEnv()
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = pty.Hidden()
 	// The last run's log says why it stopped; the next chat or Resume starts a new one.
 	logPath := filepath.Join(a.config, "sidecar.log")
 	_ = os.Rename(logPath, filepath.Join(a.config, "sidecar.old.log"))

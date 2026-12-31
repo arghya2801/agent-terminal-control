@@ -6,11 +6,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"atc/internal/pty"
 )
 
 // Machine is how busy this computer is, for the sidebar beside the chat (#361).
@@ -86,7 +87,7 @@ func (a *App) PullRequest(dir string) *PullRequest {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", "pr", "view", "--json", "number,title,url,state,isDraft,baseRefName,statusCheckRollup")
 	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = pty.Hidden()
 	out, e := cmd.Output()
 	if e != nil {
 		return nil

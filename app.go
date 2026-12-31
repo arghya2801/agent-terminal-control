@@ -1077,7 +1077,7 @@ func (a *App) GitChanges(dir string) (any, error) {
 		// A repo's own fsmonitor would run a command it names.
 		cmd := exec.Command("git", append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)...)
 		// No console at all: a hidden one fails to start (0xc0000142) under some parents.
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+		cmd.SysProcAttr = pty.Hidden()
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
 		out, e := cmd.Output()

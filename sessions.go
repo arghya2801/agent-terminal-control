@@ -13,13 +13,11 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"atc/internal/core"
 	"atc/internal/pty"
-	"golang.org/x/sys/windows"
 )
 
 // Turn is one exchange in a transcript: a prompt, a reply, or the tools a reply called.
@@ -47,7 +45,7 @@ func agentCmd(ctx context.Context, exe string, args ...string) (*exec.Cmd, error
 		}
 		cmd = exec.CommandContext(ctx, shell, "-NoLogo", "-NoProfile", "-Command", "& "+strings.Join(quoted, " "))
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = pty.Hidden()
 	return cmd, nil
 }
 
