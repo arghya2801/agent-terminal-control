@@ -325,3 +325,20 @@ func TestShortcutOverridesReplaceTheMapAndMustBeStrings(t *testing.T) {
 		t.Fatal("a non-string shortcut was accepted")
 	}
 }
+
+func TestTheClaudeRootIsTheSettingThenTheVariableThenTheHomeFolder(t *testing.T) {
+	root := func(s Object) string { c, _ := Roots(s); return c }
+	s := Defaults()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if got := root(s); got != filepath.Join(Home(), ".claude", "projects") {
+		t.Fatal(got)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", `D:\claude`)
+	if got := root(s); got != `D:\claude\projects` {
+		t.Fatal(got)
+	}
+	Obj(s["projects"])["claudeProjectsDir"] = `D:\mine`
+	if got := root(s); got != `D:\mine` {
+		t.Fatal(got)
+	}
+}

@@ -861,10 +861,7 @@ type ConfigFile struct {
 var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 
 func (a *App) ConfigFiles(project string) []ConfigFile {
-	claude := os.Getenv("CLAUDE_CONFIG_DIR")
-	if claude == "" {
-		claude = filepath.Join(core.Home(), ".claude")
-	}
+	claude := core.ClaudeDir()
 	_, codex := core.Roots(a.getSettings())
 	var out []ConfigFile
 	inProject := false

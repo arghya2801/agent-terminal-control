@@ -14,6 +14,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Links to more kinds of file that can run code, such as macro documents and disk images, show the file in Explorer and do not open it. (#470)
 - Saving an API key no longer makes other saves wait while the key is checked. (#464)
 - The sidebar keeps updating while agents write without a pause. (#466)
+- The sidebar and the Usage page find your Claude sessions when CLAUDE_CONFIG_DIR is set. (#469)
 
 ## [0.8.5-beta] - 2026-12-29
 

@@ -206,10 +206,18 @@ func ProjectionChanged(prev, next Object, config string) bool {
 	}
 	return !same("projects") || !same("codex") || Scratch(prev, config) != Scratch(next, config)
 }
+
+// ClaudeDir is where Claude Code keeps its files.
+func ClaudeDir() string {
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		return d
+	}
+	return filepath.Join(Home(), ".claude")
+}
 func Roots(s Object) (string, string) {
 	c := Str(Obj(s["projects"])["claudeProjectsDir"])
 	if strings.TrimSpace(c) == "" {
-		c = filepath.Join(Home(), ".claude", "projects")
+		c = filepath.Join(ClaudeDir(), "projects")
 	}
 	x := Str(Obj(s["codex"])["homeDir"])
 	if strings.TrimSpace(x) == "" {
