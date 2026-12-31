@@ -27,7 +27,7 @@
 <figure>
   <figcaption>
     <span>{title}</span>
-    <button onclick={() => (viewer.shown = { title, kind: 'html', text })} title="Open in the sidebar" aria-label="Open {title} in the sidebar"><Icon name="sideRight" size={14} /></button>
+    <button onclick={() => (viewer.shown = { title, kind: 'html', text })} title="Enlarge" aria-label="Enlarge {title}"><Icon name="expand" size={14} /></button>
   </figcaption>
   {#key text}<iframe bind:this={frame} {title} sandbox="allow-scripts" loading="lazy" srcdoc={sandboxed(text)} style:height="{height}px"></iframe>{/key}
 </figure>

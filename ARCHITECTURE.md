@@ -42,7 +42,7 @@ window's dark mode directly (`w32.SetTheme`).
 take an absolute local path (no UNC) to an existing regular file, not a symlink, of at most
 2 MB; read needs valid UTF-8, write never creates a file and rewrites it in place so its
 mode and ACLs stay. The page re-reads before saving and refuses if the file changed. HTML
-pages, images and CSV files open in the right sidebar (`Viewer.svelte`), which
+pages, images and CSV files open in the chat, or enlarged over it (`Viewer.svelte`), which
 asks `ViewFile` every 2 s whether the file changed. A page is a sandboxed `srcdoc` frame
 (`src/lib/preview.ts`): Go puts what it loads from its own folder into it as data URLs, and
 its policy blocks the web until you press Load them.
@@ -67,7 +67,7 @@ failed spawn. The other events are `index://updated`, `settings://updated` and
 | `runtime.go` | What runs the sidecar: Bun on PATH, ATC's own pinned Bun (downloaded and checked), or Node |
 | `sidecar/` | Bun: `claude.ts` (Agent SDK), `codex.ts` (app-server), `opencode.ts` (OpenCode's server), `manage.ts` (its MCP servers, plugins, automations and worktrees), `protocol.ts` (the events) |
 | `limits.go` | Claude's plan-limit HTTP request and Codex's app-server limits |
-| `overview.go` | The right sidebar's CPU, memory and disk, and the branch's pull request through `gh` |
+| `overview.go` | The overview's CPU, memory and disk, and the branch's pull request through `gh` |
 | `storage.go` | Settings > Storage: folder sizes, and which paths may be deleted. `storageKind` lists those; a path it does not know is never offered, and links are not followed |
 | `diff.go` | The Changes tab's patch: `git diff` plus the files git does not track yet |
 | `viewer.go` | Files for the viewer: images as data URLs, pages with their own folder's styles, scripts and images put in |
@@ -189,7 +189,7 @@ the next prompt commits it. Until then the server and the database still list th
 took, so the chat (`shows`), a fork and `OpenCodeTurns` leave them out.
 
 What the page needs an answer to goes as `ask` and comes back as `asked`: fork, export, plan
-limits and the Tools tab (`src/side/Tools.svelte`), all through `manage` in the sidecar. Adding
+limits and the Tools page (`src/side/Tools.svelte`), all through `manage` in the sidecar. Adding
 an MCP server or a plugin runs the `opencode` CLI, which writes the config; the server picks that
 up by itself. `!command` is the server's own `session.shell`. It runs outside a turn, so the page
 shows it as running while it is in `background`. A message sent to an idle chat goes as `steer`:
@@ -484,8 +484,8 @@ Things that cost time once. Add to this list.
   waiting and notifies once. `resolved` puts it back to working.
 - A turn that ends with subagents still in the background leaves the tab working (`busy` in
   `src/agent/apply.ts`): the CLI starts another turn with their results.
-- The right sidebar (`src/side/`) reads subagents from their transcripts, so a resumed chat
-  has them without a CLI. While it is open and the chat works it asks every 2 s (`agents`,
+- The overview and the Subagents page (`src/side/`) read subagents from their transcripts, so a
+  resumed chat has them without a CLI. While either is open and the chat works they ask every 2 s (`agents`,
   `agentChat`). Claude keeps `<session>/subagents/agent-<id>.jsonl` with a `.meta.json` that
   names the call that started it; that call sits in the parent's transcript, which gives the
   nesting (`sidecar/subagents.ts`). Codex lists a thread's descendants (`thread/list` with

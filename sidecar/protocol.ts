@@ -63,7 +63,7 @@ export interface Image {
   name?: string;
 }
 
-/** OpenCode: what the sidebar's Tools tab lists. */
+/** OpenCode: what the Tools page lists. */
 export interface AgentTools {
   mcp: { name: string; status: 'connected' | 'pending' | 'disabled' | 'failed' | 'needs_auth'; error?: string; integration?: string }[];
   /** No path: it comes with OpenCode. */

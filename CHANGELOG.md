@@ -9,11 +9,17 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 ### Added
 - OpenCode is a third agent, as a chat or in its own terminal UI. It is off by default: turn it on in Settings > Agents. It needs OpenCode 2. Past sessions are in the sidebar, with preview, search and usage, and chats have ATC's own tools. OpenCode's server starts when you open an OpenCode tab and stops once nothing uses it. (#287)
 - OpenCode chats: fork, `/undo` and `/redo`, `/btw`, `!command`, attachments that aren't images, `@file#20-45`, and a new chat in a git worktree. (#287)
-- A Tools tab in the right sidebar for OpenCode's MCP servers, automations, plugins, skills and saved permissions. (#287)
+- A Tools page, opened from the overview, for OpenCode's MCP servers, automations, plugins, skills and saved permissions. (#287)
 - OpenCode's free models show their maker's logo in the model picker. (#287)
 - Export a chat as Markdown from its tab's right-click menu; OpenCode chats also as JSON.
 - ATC keeps a record of its own crashes. `crash.log` in the config folder takes what a crash prints, `atc.log` covers the whole app, chats' processes, the page, and failed or slow calls, and the next start says when the last run ended without quitting. Prompts, commands and secrets stay out of the logs.
 - Click an image you sent to open it. (#444)
+- Collapse or expand every file in Changes at once, and jump to a file from the list beside the diff. (#448, #458)
+
+### Changed
+- The right sidebar is now only the overview. It is narrower and open by default. (#449)
+- Changes and subagents open as pages over the chat. (#458)
+- HTML pages, images and CSV files preview in the chat, with a button to enlarge them. (#458)
 
 ### Fixed
 - A settings.json that does not load is no longer replaced with defaults: ATC keeps a copy next to it and says why it did not load. (#460)

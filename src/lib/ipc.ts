@@ -115,7 +115,7 @@ export function firstRun(): Promise<boolean> { return App.FirstRun(); }
 export function appVersion(): Promise<string> { return App.Version(); }
 export function openUrl(url: string): Promise<void> { return App.OpenURL(url); }
 export function openPath(path: string): Promise<void> { return App.OpenPath(path); }
-/** A link from rendered text: a page, image or table opens beside the chat, another local path
+/** A link from rendered text: a page, image or table opens over the chat, another local path
  *  with its default app, anything else in the browser. */
 export async function openLink(url: string, cwd?: string | null): Promise<void> {
   const path = localPath(url, cwd);

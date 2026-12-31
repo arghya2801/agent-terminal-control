@@ -13,7 +13,8 @@
   import DebugOverlay from './debug/DebugOverlay.svelte';
   import ProjectFiles from './sidebar/ProjectFiles.svelte';
   import RightSidebar from './side/RightSidebar.svelte';
-  import { side, viewable } from './lib/viewed.svelte';
+  import SidePages from './side/SidePages.svelte';
+  import { side, viewable, viewer } from './lib/viewed.svelte';
   import Sidebar from './sidebar/Sidebar.svelte';
   import FindBar from './terminal/FindBar.svelte';
   import SettingsPanel from './settings/SettingsPanel.svelte';
@@ -402,10 +403,18 @@
     if (page !== 'settings') settingsAt = undefined;
   });
   /** Settings, setup and shortcuts open over the whole app, which waits behind them. */
-  const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup' || page === 'files');
+  const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup');
+  /** The folder of the tab in front. */
+  const activeFolder = $derived.by(() => {
+    const p = activeProject();
+    if (p?.path) return { path: p.path, name: p.name };
+    const cwd = shown?.cwd;
+    return cwd ? { path: cwd, name: cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd } : null;
+  });
   /** Whose instructions and memory the `files` page shows. */
   let filesOf = $state<{ path: string; name: string } | null>(null);
   function openFiles(path: string, name: string) {
+    side.page = null;
     filesOf = { path, name };
     page = 'files';
   }
@@ -437,11 +446,15 @@
   }
 
   let viewerDrag = $state<number | null>(null);
-  const viewerWidth = $derived(viewerDrag ?? appState.settings?.ui.viewerWidth ?? 440);
-  const toggleSide = () => (side.open ? side.close() : side.show());
+  const viewerWidth = $derived(viewerDrag ?? Math.min(360, appState.settings?.ui.viewerWidth ?? 300));
+  const toggleSide = () => (side.open = !side.open);
+  // One page at a time over the chat, but for a preview, which goes on top.
+  $effect(() => {
+    if (side.page) untrack(() => (page === 'usage' || page === 'files') && (page = null));
+  });
   function startViewerResize(e: PointerEvent) {
     const from = viewerWidth;
-    dragEdge(e, (dx) => (viewerDrag = Math.min(1600, Math.max(280, from - dx))), () => {
+    dragEdge(e, (dx) => (viewerDrag = Math.min(360, Math.max(240, from - dx))), () => {
       if (appState.settings && viewerDrag !== null) void saveSettings({ ...appState.settings, ui: { ...appState.settings.ui, viewerWidth: viewerDrag } });
       viewerDrag = null;
     });
@@ -514,7 +527,7 @@
     }));
     const nextActive = getActiveKey();
     // Picking a tab means the user wants the terminal, not the page covering it.
-    if (nextActive !== activeKey) page = null;
+    if (nextActive !== activeKey) page = side.page = viewer.shown = null;
     activeKey = nextActive;
     openProjectKeys = new Set(all.flatMap((t) => (t.projectKey ? [t.projectKey] : [])));
     // Before saveTabs: it asks which session each tab is showing, and that answer is
@@ -779,6 +792,7 @@
   }
 
   function openUsage() {
+    side.page = null;
     page = 'usage';
   }
   function closeUsage() {
@@ -1010,7 +1024,8 @@
       { id: 'g:usage', label: 'Usage and spend', icon: 'usage', chord: chordFor('openUsage'), run: openUsage },
       { id: 'g:settings', label: 'Settings', icon: 'settings', chord: chordFor('openSettings'), run: () => (page = 'settings') },
       { id: 'g:storage', label: 'Free disk space', detail: 'What ATC, Claude Code and Codex keep on disk', icon: 'folder', run: openStorage },
-      ...(activeProject()?.path ? [{ id: 'g:files', label: `Instructions and memory of ${activeProject()!.name}`, icon: 'pencil' as const, run: () => openFiles(activeProject()!.path!, activeProject()!.name) }] : []),
+      ...(activeFolder ? [{ id: 'g:files', label: `Instructions and memory of ${activeFolder.name}`, icon: 'pencil' as const, run: () => openFiles(activeFolder!.path, activeFolder!.name) }] : []),
+      ...(shown?.cwd ? [{ id: 'g:changes', label: 'Changes', icon: 'pencil' as const, run: () => (side.page = 'changes') }] : []),
       { id: 'g:shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', chord: chordFor('showShortcuts'), run: () => (page = 'shortcuts') },
     ];
     // The pages are listed above, so their actions are not listed twice.
@@ -1437,7 +1452,7 @@
     <button class="bar-btn" onclick={() => requestSwitch(shown.key)} title="{label} ({chord('toggleAgentView') ?? 'no shortcut'})" aria-label={label}><Icon name={shown.terminal ? 'chat' : 'terminal'} size={14} /></button>
   {/if}
   {@render actions?.()}
-  <button class="bar-btn" class:on={side.open} onclick={toggleSide} title="Right sidebar: overview, changes, agents and instructions ({chord('toggleSide') ?? 'no shortcut'})" aria-label="Toggle right sidebar" aria-pressed={side.open}><Icon name="sideRight" /></button>
+  <button class="bar-btn" class:on={side.open} onclick={toggleSide} title="Overview of this tab ({chord('toggleSide') ?? 'no shortcut'})" aria-label="Toggle the overview" aria-pressed={side.open}><Icon name="sideRight" /></button>
   <button class="bar-btn more" onclick={moreMenu} title="Usage, settings and shortcuts" aria-label="More"><Icon name="more" /></button>
 {/snippet}
 
@@ -1575,6 +1590,10 @@
     {#if page === 'usage'}
       <UsagePanel onClose={closeUsage} sessionKey={activeSessionId} />
     {/if}
+    {#if page === 'files' && filesOf}
+      <ProjectFiles {...filesOf} onClose={() => (page = null)} />
+    {/if}
+    <SidePages tab={shown} changes={shown ? changes[shown.key] : null} />
     {#if showFind}
       <FindBar onClose={() => (showFind = false)} />
     {/if}
@@ -1658,9 +1677,9 @@
   </section>
 
   {#if side.open}
-    <aside class="viewer" aria-label="Right sidebar" inert={popup}>
-      <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the right sidebar" title="Drag to resize" onpointerdown={startViewerResize}></div>
-      <RightSidebar tab={shown} session={shownSession} project={activeProject()?.path ?? shown?.cwd ?? ''} changes={shown ? changes[shown.key] : null} onUsage={openUsage} onStorage={openStorage} />
+    <aside class="viewer" aria-label="Overview" inert={popup}>
+      <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the overview" title="Drag to resize" onpointerdown={startViewerResize}></div>
+      <RightSidebar tab={shown} session={shownSession} changes={shown ? changes[shown.key] : null} onUsage={openUsage} onStorage={openStorage} onFiles={activeFolder ? () => openFiles(activeFolder!.path, activeFolder!.name) : undefined} />
     </aside>
   {/if}
 
@@ -1671,8 +1690,6 @@
     <SetupPanel onClose={() => (page = null)} onSettings={() => (page = 'settings')} />
   {:else if page === 'shortcuts'}
     <ShortcutsPanel onClose={() => (page = null)} />
-  {:else if page === 'files' && filesOf}
-    <ProjectFiles {...filesOf} onClose={() => (page = null)} />
   {/if}
 </div>
 <Tooltip />

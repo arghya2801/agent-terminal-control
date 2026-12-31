@@ -134,7 +134,7 @@ const DESCRIPTIONS: Record<Action, { group: Group; label: string }> = {
   toggleMosaic: { group: 'View', label: 'Show every tab at once, or back to one' },
   toggleAgentView: { group: 'View', label: 'Switch an agent tab between chat and terminal' },
   toggleSidebar: { group: 'View', label: 'Show or hide the sidebar' },
-  toggleSide: { group: 'View', label: 'Show or hide the right sidebar' },
+  toggleSide: { group: 'View', label: 'Show or hide the overview' },
   palette: { group: 'View', label: 'Command palette' },
   pickTheme: { group: 'View', label: 'Change theme' },
   focusSearch: { group: 'View', label: 'Filter the sidebar' },
