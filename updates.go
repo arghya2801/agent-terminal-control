@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -109,6 +110,7 @@ func (a *App) InstallUpdate() error {
 		return e
 	}
 	kind := installKind(exe)
+	slog.Info("update asked for", "kind", kind, "from", appVersion)
 	if kind == "" {
 		return fmt.Errorf("this build cannot update itself; download the release by hand")
 	}
@@ -127,6 +129,7 @@ func (a *App) InstallUpdate() error {
 	if e := cmd.Start(); e != nil {
 		return e
 	}
+	slog.Info("update started, so ATC quits", "to", r.Tag, "pid", cmd.Process.Pid)
 	go a.wapp.Quit()
 	return nil
 }
