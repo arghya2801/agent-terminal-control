@@ -6,10 +6,13 @@
   import type { TabSummary } from '../types';
 
   /** The column right of the chat. It follows the focused tab (#361). */
-  let { tab, session, changes, onUsage, onStorage, onFiles }: {
+  let { tab, session, changes, copied, onCopySession, onUsage, onStorage, onFiles }: {
     tab: TabSummary | null;
     session: string | null;
     changes?: GitChanges | null;
+    /** The session id was just copied. */
+    copied: boolean;
+    onCopySession: () => void;
     onUsage: () => void;
     onStorage: () => void;
     /** Opens the project's instructions. Missing when the tab has no folder. */
@@ -22,7 +25,7 @@
   <button class="tool" onclick={() => (side.open = false)} title="Close" aria-label="Close the overview"><Icon name="close" size={14} /></button>
 </header>
 <div class="body">
-  {#if tab}<Overview {tab} {session} {changes} {onUsage} {onStorage} {onFiles} />{:else}<p>Nothing open.</p>{/if}
+  {#if tab}<Overview {tab} {session} {changes} {copied} {onCopySession} {onUsage} {onStorage} {onFiles} />{:else}<p>Nothing open.</p>{/if}
 </div>
 
 <style>

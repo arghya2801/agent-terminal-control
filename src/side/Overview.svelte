@@ -13,7 +13,7 @@
   import type { TabSummary } from '../types';
 
   /** The focused tab's folder, session and limits at a glance (#361). */
-  let { tab, session, changes, onUsage, onStorage, onFiles }: { tab: TabSummary; session: string | null; changes?: GitChanges | null; onUsage: () => void; onStorage: () => void; onFiles?: () => void } = $props();
+  let { tab, session, changes, copied, onCopySession, onUsage, onStorage, onFiles }: { tab: TabSummary; session: string | null; changes?: GitChanges | null; copied: boolean; onCopySession: () => void; onUsage: () => void; onStorage: () => void; onFiles?: () => void } = $props();
 
   const s = $derived(agents[tab.key]);
   const stats = $derived(session ? sessionStats(planState.costRows, session) : null);
@@ -109,6 +109,7 @@
 {#if tab.provider}
   <section>
     <h2>Session</h2>
+    {#if session}<button class="row" onclick={onCopySession} title={copied ? 'Copied' : 'Copy session id'}><Icon name={copied ? 'check' : 'copy'} size={14} /><span class="id">{session.replace(/^\w+:/, '')}</span></button>{/if}
     {#if ctx}{@render meter('Context', (ctx.used / ctx.window) * 100, `${formatTokens(ctx.used)} of ${formatTokens(ctx.window)}`)}{/if}
     {#if stats || work.prompts}
       <dl>
@@ -204,6 +205,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .id {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: calc(12px * var(--ui-scale, 1));
   }
   .value {
     flex: none;

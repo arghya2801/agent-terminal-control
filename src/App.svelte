@@ -1674,7 +1674,7 @@
   {#if side.open}
     <aside class="viewer" aria-label="Overview" inert={popup}>
       <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the overview" title="Drag to resize" onpointerdown={startViewerResize}></div>
-      <RightSidebar tab={shown} session={shownSession} changes={shown ? changes[shown.key] : null} onUsage={openUsage} onStorage={openStorage} onFiles={activeFolder ? () => openFiles(activeFolder!.path, activeFolder!.name) : undefined} />
+      <RightSidebar tab={shown} session={shownSession} changes={shown ? changes[shown.key] : null} copied={!!shown && copiedId === shown.key} onCopySession={() => shown && void copySessionId(shown.key)} onUsage={openUsage} onStorage={openStorage} onFiles={activeFolder ? () => openFiles(activeFolder!.path, activeFolder!.name) : undefined} />
     </aside>
   {/if}
 
