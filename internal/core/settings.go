@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -66,8 +67,13 @@ func Defaults() Object {
 		"config": Object{"extraFiles": []any{}},
 		"claude": Object{"enabled": true, "command": "claude", "args": []any{}, "chatArgs": []any{"--tools=", "--strict-mcp-config"}, "resumeArgs": []any{"--resume", "{session}"}, "scratchDir": nil, "atcLabel": true, "account": "", "defaultEffort": "medium"},
 		"codex":  Object{"enabled": true, "command": "codex", "args": []any{}, "chatArgs": []any{"--sandbox", "read-only"}, "resumeArgs": []any{"resume", "{session}"}, "homeDir": nil, "defaultEffort": "medium"},
+		// Off until asked for. Its terminal resumes a session, or starts one.
+		"opencode": Object{"enabled": false, "command": "opencode", "args": []any{}, "resumeArgs": []any{"--session", "{session}"}, "defaultEffort": ""},
 	}
 }
+
+// Providers are the agents ATC runs, in the order it lists them.
+var Providers = []string{"claude", "codex", "opencode"}
 
 // Merge lays src over dst. Keys dst lacks are kept: a newer ATC sharing the file wrote them.
 func Merge(dst, src Object) {
@@ -204,7 +210,7 @@ func ProjectionChanged(prev, next Object, config string) bool {
 		b, _ := json.Marshal(next[k])
 		return string(a) == string(b)
 	}
-	return !same("projects") || !same("codex") || Scratch(prev, config) != Scratch(next, config)
+	return !same("projects") || !same("codex") || !same("opencode") || Scratch(prev, config) != Scratch(next, config)
 }
 func Roots(s Object) (string, string) {
 	c := Str(Obj(s["projects"])["claudeProjectsDir"])
@@ -249,17 +255,17 @@ func Argument(s string) string {
 func AgentCommand(s Object, provider, session string, chat bool) string {
 	cfg := Obj(s[provider])
 	exe := Str(cfg["command"])
-	if exe != "claude" && exe != "codex" {
+	if !slices.Contains(Providers, exe) {
 		exe = "& " + Quote(exe)
 	}
 	parts := []string{exe}
 	if provider == "codex" {
 		parts = append(parts, "--no-daemon")
 	}
-	// Before the args, so an effort given there still wins.
+	// Before the args, so an effort given there still wins. OpenCode's terminal takes none.
 	if e := Str(cfg["defaultEffort"]); e != "" && provider == "codex" {
 		parts = append(parts, "-c", Argument("model_reasoning_effort="+e))
-	} else if e != "" {
+	} else if e != "" && provider == "claude" {
 		parts = append(parts, "--effort", Argument(e))
 	}
 	add := func(key string) {
@@ -278,6 +284,13 @@ func AgentCommand(s Object, provider, session string, chat bool) string {
 	if provider == "codex" && strings.TrimSpace(Str(cfg["homeDir"])) != "" {
 		_, h := Roots(s)
 		cmd = "$env:CODEX_HOME = " + Quote(h) + "; " + cmd
+	}
+	// OpenCode's terminal would start its shared server as its own child, and closing the
+	// tab would stop it for every other session.
+	if provider == "opencode" && !slices.ContainsFunc(Arr(cfg["args"]), func(a any) bool {
+		return strings.HasPrefix(Str(a), "--standalone") || strings.HasPrefix(Str(a), "--server")
+	}) {
+		cmd = exe + " service start | Out-Null; " + cmd
 	}
 	return cmd
 }

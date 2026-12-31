@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { enabledAgents, sessionKey, setAgent } from '../lib/agents';
+  import { enabledAgents, providerName, PROVIDERS, sessionKey, setAgent } from '../lib/agents';
   import { fuzzyScore } from '../lib/fuzzy';
   import Page from '../lib/Page.svelte';
   import SectionNav from '../lib/SectionNav.svelte';
@@ -26,7 +26,7 @@
   import { cssVariables } from '../lib/theme';
   import type { Account, AgentProvider, Settings } from '../types';
 
-  let { onClose, onSetup, onSignIn, project = '', section, openIds = [] }: { onClose: () => void; onSetup: () => void; onSignIn: (a: Account) => void; project?: string; /** Opens on this section. */ section?: string; /** The sessions open in tabs. */ openIds?: string[] } = $props();
+  let { onClose, onSetup, onSignIn, onConnect, project = '', section, openIds = [] }: { onClose: () => void; onSetup: () => void; onSignIn: (a: Account) => void; onConnect: () => void; project?: string; /** Opens on this section. */ section?: string; /** The sessions open in tabs. */ openIds?: string[] } = $props();
 
   const SECTIONS = [
     { id: 's-general', label: 'General' },
@@ -74,12 +74,13 @@
       .filter((arg) => arg.length > 0)
       .map((arg) => (arg === '""' || arg === "''" ? '' : arg));
   }
-  let resumeArgs = $state(joinArgs(appState.settings?.claude.resumeArgs));
-  let codexResumeArgs = $state(joinArgs(appState.settings?.codex.resumeArgs));
-  let claudeArgs = $state(joinArgs(appState.settings?.claude.args));
-  let codexArgs = $state(joinArgs(appState.settings?.codex.args));
-  let claudeChatArgs = $state(joinArgs(appState.settings?.claude.chatArgs));
-  let codexChatArgs = $state(joinArgs(appState.settings?.codex.chatArgs));
+  const argsOf = (p: AgentProvider) => {
+    const a: { args?: string[]; resumeArgs?: string[]; chatArgs?: string[] } | undefined = appState.settings?.[p];
+    return { args: joinArgs(a?.args), resumeArgs: joinArgs(a?.resumeArgs), chatArgs: joinArgs(a?.chatArgs) };
+  };
+  /** Each agent's argument boxes, as typed. */
+  let texts = $state({ claude: argsOf('claude'), codex: argsOf('codex'), opencode: argsOf('opencode') });
+  const EFFORTS: Record<AgentProvider, string[]> = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['minimal', 'low', 'medium', 'high', 'xhigh'], opencode: ['low', 'medium', 'high', 'xhigh', 'max'] };
   let saved = $state(false);
   let editingTheme = $state(false);
   const projects = $derived(appState.index.projects.filter((p) => p.path && p.exists));
@@ -99,6 +100,7 @@
 
   /** The draft as it goes to disk: numbers clamped, blanks back to their defaults. */
   function cleaned(draft: Settings): Settings {
+    const agent = (p: AgentProvider) => ({ command: draft[p].command.trim() || p, args: splitArgs(texts[p].args), resumeArgs: splitArgs(texts[p].resumeArgs) });
     return {
       ...draft,
       ui: {
@@ -125,20 +127,17 @@
       },
       codex: {
         ...draft.codex,
-        command: draft.codex.command.trim() || 'codex',
-        args: splitArgs(codexArgs),
-        chatArgs: splitArgs(codexChatArgs),
-        resumeArgs: splitArgs(codexResumeArgs),
+        ...agent('codex'),
+        chatArgs: splitArgs(texts.codex.chatArgs),
         homeDir: draft.codex.homeDir?.trim() || null,
       },
       claude: {
         ...draft.claude,
-        command: draft.claude.command.trim() || 'claude',
-        args: splitArgs(claudeArgs),
-        chatArgs: splitArgs(claudeChatArgs),
-        resumeArgs: splitArgs(resumeArgs),
+        ...agent('claude'),
+        chatArgs: splitArgs(texts.claude.chatArgs),
         scratchDir: draft.claude.scratchDir?.trim() || null,
       },
+      opencode: { ...draft.opencode, ...agent('opencode') },
       projects: {
         ...draft.projects,
         claudeProjectsDir: draft.projects.claudeProjectsDir?.trim() || null,
@@ -183,7 +182,7 @@
   $effect(() => {
     // Read everything that is saved, so any edit schedules a save.
     void JSON.stringify(draft);
-    void [resumeArgs, codexResumeArgs, claudeArgs, codexArgs, claudeChatArgs, codexChatArgs];
+    void JSON.stringify(texts);
     pending = setTimeout(() => void save(), 300);
     return () => clearTimeout(pending);
   });
@@ -235,7 +234,7 @@
           found ||= !q;
           continue;
         }
-        const cols = el.matches('.agents') ? 3 : 2;
+        const cols = el.matches('.agents') ? 1 + PROVIDERS.length : 2;
         const cells = [...el.children];
         const first = el.matches('.agents') ? cols : 0;
         let rows = 0;
@@ -268,7 +267,7 @@
 
 {#snippet useAgent(provider: AgentProvider)}
   {@const on = enabledAgents(draft)}
-  <div class="check"><input type="checkbox" aria-label="Use {provider === 'codex' ? 'Codex' : 'Claude'}" checked={on.includes(provider)} disabled={on.length === 1 && on.includes(provider)} onchange={(e) => draft && setAgent(draft, provider, e.currentTarget.checked)} /></div>
+  <div class="check"><input type="checkbox" aria-label="Use {providerName(provider)}" checked={on.includes(provider)} disabled={on.length === 1 && on.includes(provider)} onchange={(e) => draft && setAgent(draft, provider, e.currentTarget.checked)} /></div>
 {/snippet}
 
 {#snippet cliVersion(provider: AgentProvider)}
@@ -645,8 +644,7 @@
         <label for="ta">Task box</label>
         <div class="check">
           <select id="ta" aria-label="Task box agent" bind:value={draft.ui.taskAgent}>
-            <option value="claude">Claude</option>
-            <option value="codex">Codex</option>
+            {#each PROVIDERS as p (p)}<option value={p}>{providerName(p)}</option>{/each}
           </select>
           <span class="muted">in</span>
           <select aria-label="Task box project" bind:value={draft.ui.taskProject}>
@@ -658,37 +656,37 @@
 
       <h2 id="s-agents">Agents</h2>
       <div class="agents">
-        <span></span><span class="col">Claude</span><span class="col">Codex</span>
-        <span>Use<span class="muted hint">One turned off is left out of menus, limits and update checks. Its past sessions stay listed</span></span>
-        {@render useAgent('claude')}
-        {@render useAgent('codex')}
-        <label for="cc">Command</label>
-        <input id="cc" bind:value={draft.claude.command} />
-        <input aria-label="Codex command" bind:value={draft.codex.command} />
+        <span></span>
+        {#each PROVIDERS as p (p)}<span class="col">{providerName(p)}</span>{/each}
+        <span>Use<span class="muted hint">One turned off is left out of menus, limits and update checks. Past Claude and Codex sessions stay listed</span></span>
+        {#each PROVIDERS as p (p)}{@render useAgent(p)}{/each}
+        <label for="claude-command">Command</label>
+        {#each PROVIDERS as p (p)}<input id="{p}-command" aria-label="{providerName(p)} command" bind:value={draft[p].command} />{/each}
         <div><span class="check">Version <button class="btn" disabled={cliState.checking} onclick={() => void checkClis()}>{cliState.checking ? 'Checking…' : 'Check now'}</button></span>{#if cliState.error}<span class="hint cli-error" role="alert">{cliState.error}</span>{/if}</div>
-        {@render cliVersion('claude')}
-        {@render cliVersion('codex')}
-        <label for="ra">Resume arguments<span class="muted hint">One per line; <code>{'{session}'}</code> is the session id</span></label>
-        <textarea id="ra" bind:value={resumeArgs}></textarea>
-        <textarea aria-label="Codex resume arguments" bind:value={codexResumeArgs}></textarea>
-        <label for="la">Launch arguments<span class="muted hint">Every new and resumed session, e.g. <code>--model</code></span></label>
-        <textarea id="la" bind:value={claudeArgs}></textarea>
-        <textarea aria-label="Codex launch arguments" bind:value={codexArgs}></textarea>
-        <label for="ca">Chat arguments<span class="muted hint">Added for chats. Codex keeps its MCP servers; only its commands are read-only. <code>""</code> is an empty argument</span></label>
-        <textarea id="ca" bind:value={claudeChatArgs}></textarea>
-        <textarea aria-label="Codex chat arguments" bind:value={codexChatArgs}></textarea>
-        <label for="de">Default effort<span class="muted hint">New and resumed chat and terminal tabs start here. The chat's picker changes one tab</span></label>
-        <select id="de" bind:value={draft.claude.defaultEffort}>
-          <option value="">CLI default</option>
-          {#each ['low', 'medium', 'high', 'xhigh', 'max'] as e (e)}<option value={e}>{e}</option>{/each}
-        </select>
-        <select aria-label="Codex default effort" bind:value={draft.codex.defaultEffort}>
-          <option value="">CLI default</option>
-          {#each ['minimal', 'low', 'medium', 'high', 'xhigh'] as e (e)}<option value={e}>{e}</option>{/each}
-        </select>
+        {#each PROVIDERS as p (p)}{@render cliVersion(p)}{/each}
+        <label for="claude-resume">Resume arguments<span class="muted hint">One per line; <code>{'{session}'}</code> is the session id</span></label>
+        {#each PROVIDERS as p (p)}<textarea id="{p}-resume" aria-label="{providerName(p)} resume arguments" bind:value={texts[p].resumeArgs}></textarea>{/each}
+        <label for="claude-launch">Launch arguments<span class="muted hint">Every new and resumed session, e.g. <code>--model</code>. OpenCode takes them in terminal tabs only</span></label>
+        {#each PROVIDERS as p (p)}<textarea id="{p}-launch" aria-label="{providerName(p)} launch arguments" bind:value={texts[p].args}></textarea>{/each}
+        <label for="claude-chat">Chat arguments<span class="muted hint">Added for chats. Codex keeps its MCP servers; only its commands are read-only. <code>""</code> is an empty argument</span></label>
+        <textarea id="claude-chat" bind:value={texts.claude.chatArgs}></textarea>
+        <textarea aria-label="Codex chat arguments" bind:value={texts.codex.chatArgs}></textarea>
+        <span class="muted hint">ATC sets each chat's permissions to read-only</span>
+        <label for="claude-effort">Default effort<span class="muted hint">New and resumed chat and terminal tabs start here. The chat's picker changes one tab. OpenCode: chats only, on models that have it</span></label>
+        {#each PROVIDERS as p (p)}
+          <select id="{p}-effort" aria-label="{providerName(p)} default effort" bind:value={draft[p].defaultEffort}>
+            <option value="">CLI default</option>
+            {#each EFFORTS[p] as e (e)}<option value={e}>{e}</option>{/each}
+          </select>
+        {/each}
         <label for="al">Label requests "atc"<span class="muted hint">Chat tabs label their requests <code>atc</code> rather than the Agent SDK's <code>sdk-ts</code>, which some accounts saw drain the 5-hour limit faster. From the next session</span></label>
         <div class="check"><input id="al" type="checkbox" bind:checked={draft.claude.atcLabel} /></div>
         <span></span>
+        <span></span>
+        <span>Model providers<span class="muted hint">Sign in to one or add its key for OpenCode's models, in a new tab. OpenCode keeps it</span></span>
+        <span></span>
+        <span></span>
+        <div><button class="btn" onclick={onConnect}>Connect…</button></div>
       </div>
       <div class="grid folders">
         <label for="art">Runtime<span class="muted hint">What runs agent chats. Auto uses Bun on PATH, else downloads Bun, else Node. {runtimeInUse ? `In use: ${runtimeInUse}` : ''}</span></label>
@@ -929,7 +927,7 @@
   }
   .agents {
     display: grid;
-    grid-template-columns: 190px minmax(0, 220px) minmax(0, 220px);
+    grid-template-columns: 190px repeat(3, minmax(0, 220px));
     align-items: start;
     gap: 10px 16px;
   }

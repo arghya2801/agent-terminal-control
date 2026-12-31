@@ -77,7 +77,7 @@ export const UI_LABELS: Record<string, string> = {
   '--bg': 'Background', '--fg': 'Text', '--bg-chrome': 'Sidebar and header', '--bg-surface': 'Cards and buttons', '--bg-hover': 'Hovered rows',
   '--border': 'Borders', '--fg-bright': 'Headings', '--fg-dim': 'Secondary text', '--fg-faint': 'Hints', '--accent': 'Accent', '--accent-strong': 'Accent, stronger',
   '--on-accent': 'Text on accent', '--danger': 'Errors', '--danger-strong': 'Errors, stronger', '--warn': 'Working and warnings', '--ok': 'Success', '--info': 'Questions',
-  '--selection': 'Selection', '--on-selection': 'Selected text', '--claude': 'Claude logo', '--codex': 'Codex logo', '--chart-1': 'Chart 1', '--chart-2': 'Chart 2',
+  '--selection': 'Selection', '--on-selection': 'Selected text', '--claude': 'Claude logo', '--codex': 'Codex logo', '--opencode': 'OpenCode logo', '--chart-1': 'Chart 1', '--chart-2': 'Chart 2',
   '--chart-3': 'Chart 3', '--chart-4': 'Chart 4', '--chart-5': 'Chart 5', '--shadow-pop': 'Shadow of menus', '--ui-font': 'App font',
 };
 

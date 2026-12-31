@@ -9,6 +9,7 @@
   import Agents from './Agents.svelte';
   import Changes from './Changes.svelte';
   import Overview from './Overview.svelte';
+  import Tools from './Tools.svelte';
   import type { TabSummary } from '../types';
 
   /** The pane right of the chat. It follows the focused tab (#361). */
@@ -28,6 +29,7 @@
     { id: 'overview', label: 'Overview' },
     ...(tab?.cwd ? [{ id: 'changes' as const, label: 'Changes' }] : []),
     ...(tab?.provider ? [{ id: 'agents' as const, label: running ? `Agents (${running})` : 'Agents' }] : []),
+    ...(tab?.provider === 'opencode' ? [{ id: 'tools' as const, label: 'Tools' }] : []),
     { id: 'files', label: 'Instructions' },
     ...(viewer.shown ? [{ id: 'preview' as const, label: 'Preview' }] : []),
   ]);
@@ -37,9 +39,11 @@
   // changes, and on a timer only while something runs.
   const id = $derived(s?.sessionId);
   const busy = $derived(!!s && (s.working || s.background.length > 0));
+  const key = $derived(tab?.key);
+  // Reading them would wake an OpenCode chat, and its server.
+  const asleep = $derived(tab?.provider === 'opencode' && !!s?.dormant);
   $effect(() => {
-    const key = tab?.key;
-    if (!key || !id) return;
+    if (!key || !id || asleep) return;
     readAgents(key);
     if (!busy) return;
     const timer = setInterval(() => readAgents(key), 2000);
@@ -95,6 +99,8 @@
     <Changes {tab} {changes} />
   {:else if current === 'agents'}
     <Agents {tab} />
+  {:else if current === 'tools'}
+    <div class="pad">{#key tab.key}<Tools {tab} />{/key}</div>
   {:else}
     <div class="pad"><Overview {tab} {session} {changes} {onUsage} {onStorage} /></div>
   {/if}
@@ -115,7 +121,8 @@
     flex: 1;
     min-width: 0;
     align-self: stretch;
-    overflow: hidden;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .tabs button {
     padding: 0 10px;
