@@ -60,7 +60,7 @@ function daysBetween(from: string, to: string): string[] {
 /**
  * The sidebar project a directory belongs to: itself, or the closest listed ancestor.
  * Claude started in `app\src-tauri` is still spend on `app`. Keys are the lowercase,
- * backslash-separated form from paths.rs.
+ * backslash-separated form from `PathKey` in internal/core.
  */
 export function owningProject(key: string, projectKeys: string[]): string | null {
   let best: string | null = null;

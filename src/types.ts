@@ -1,8 +1,8 @@
 export type AgentProvider = 'claude' | 'codex';
 
-/** Mirrors the Go types in src-tauri/src/pty. Keep the two in sync by hand. */
+/** Mirrors the Go types in internal/pty. Keep the two in sync by hand. */
 
-/** Output and lifecycle share one ordered stream — see PtyEvent in session.rs. */
+/** Output and lifecycle share one ordered stream — see internal/pty. */
 export type PtyEvent =
   | { t: 'o'; d: string }
   | { t: 'x'; code: number | null }
@@ -327,7 +327,7 @@ export interface TerminalSettings {
   gpuTabs: number;
 }
 
-/** Mirrors `CostRow` in src-tauri/src/index/cost.rs. */
+/** Mirrors the rows `Costs.Rows` makes in internal/core/costs.go. */
 export interface CostRow {
   provider: AgentProvider;
   totalTokens: number;
