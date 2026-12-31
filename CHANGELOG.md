@@ -6,6 +6,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+### Added
+- Click an image you sent to open it. (#444)
+
 ### Fixed
 - A settings.json that does not load is no longer replaced with defaults: ATC keeps a copy next to it and says why it did not load. (#460)
 - A damaged or unreadable usage-history.json is no longer overwritten, and the Usage page says the history is incomplete. (#461)
@@ -16,6 +19,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - The sidebar keeps updating while agents write without a pause. (#466)
 - The sidebar and the Usage page find your Claude sessions when CLAUDE_CONFIG_DIR is set. (#469)
 - A curly apostrophe in a task or a path no longer breaks the command typed into a terminal. (#462)
+- A reopened Claude chat shows the messages from before it was compacted. Rewind still can't go back past a compaction. (#457)
+- Reading a subagent's conversation while it runs no longer jumps to the bottom when you have scrolled up. (#451)
+- The sidebar's count of failed tool calls no longer touches the number before it. (#450)
 
 ## [0.8.5-beta] - 2026-12-29
 

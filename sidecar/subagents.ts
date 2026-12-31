@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { SubAgent } from './protocol.ts';
+import { projectsDir } from './transcript.ts';
 
 type Line = { type?: string; timestamp?: string; message?: { id?: string; model?: string; content?: unknown; usage?: Record<string, number> } };
 type Read = Pick<SubAgent, 'model' | 'tokens' | 'tools' | 'since'> & { calls: string[] };
@@ -41,7 +41,7 @@ const cache = new Map<string, { stamp: string; read: Read }>();
 /** The subagents of a Claude session, from the files the CLI keeps beside its transcript,
  *  oldest first. `running`: the ids and calls of those at work now. */
 export async function claudeSubagents(session: string, running: Set<string>): Promise<SubAgent[]> {
-  const projects = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+  const projects = projectsDir();
   const found: { meta: Record<string, any>; calls: string[]; agent: SubAgent }[] = [];
   await Promise.all(
     (await readdir(projects).catch(() => [])).map(async (project) => {
