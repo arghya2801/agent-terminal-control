@@ -222,6 +222,16 @@ describe('a /resume inside a tab (#75)', () => {
     expect(resolveSessions([tab], projects).get(tab.key)).toBe('claude:resumed');
   });
 
+  it('leaves a chat alone, which knows its session', () => {
+    const projects = [project('D:\\Coding\\app', [
+      session('first', { mtimeMs: T0 + 10 }),
+      session('other', { mtimeMs: T0 + 50 }),
+    ])];
+    const fresh = claudeTab({ key: 'agent:claude:2' as TabKey, provider: 'claude', chat: true });
+    const got = resolveSessions([{ ...tab, chat: true }, fresh], projects);
+    expect([...got]).toEqual([[tab.key, 'claude:first']]);
+  });
+
   it('stays put while its own session is the latest', () => {
     const projects = [project('D:\Coding\app', [
       session('first', { mtimeMs: T0 + 50 }),

@@ -533,6 +533,7 @@
     tabSessions = all.map((t) => ({
       key: t.key,
       provider: t.provider,
+      chat: !!t.provider && !t.term,
       projectKey: t.projectKey,
       cwd: t.cwd,
       claudeName: t.claudeName,
