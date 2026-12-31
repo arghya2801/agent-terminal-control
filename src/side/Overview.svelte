@@ -109,7 +109,7 @@
         {#if work.prompts}
           <div><dt>Prompts</dt><dd>{work.prompts}</dd></div>
           <div><dt>Worked</dt><dd>{duration(work.ms)}</dd></div>
-          <div><dt>Tool calls</dt><dd>{work.calls}{#if work.failed}<small> {work.failed} failed</small>{/if}</dd></div>
+          <div><dt>Tool calls</dt><dd>{work.calls}{#if work.failed}<small>{work.failed} failed</small>{/if}</dd></div>
         {/if}
       </dl>
       {#if stats && stats.byModel.length}
@@ -255,6 +255,7 @@
     font-variant-numeric: tabular-nums;
   }
   small {
+    margin-left: 6px;
     color: var(--danger);
     font-size: calc(12px * var(--ui-scale, 1));
   }
