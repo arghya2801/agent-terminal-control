@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,8 +53,10 @@ type App struct {
 	history      limitHistory
 	watcher      *fsnotify.Watcher
 	cancel       context.CancelFunc
+	onEmit       func(name string, value any) // for tests
 	lastIndex    string
 	lastSettings string
+	lastActivity map[string]int64
 	settingsErr  string // why settings.json last failed to load, for the page
 	badCopied    string // the bad settings.json already copied aside; under diskMu
 	unread       bool   // the settings in memory are defaults, and the file has no copy; under diskMu
@@ -274,6 +277,9 @@ func (a *App) getSettings() core.Object {
 	return core.Obj(core.Clone(a.settings))
 }
 func (a *App) emit(name string, value any) {
+	if a.onEmit != nil {
+		a.onEmit(name, value)
+	}
 	if a.wapp != nil {
 		a.wapp.Event.Emit(name, value)
 	}
@@ -436,9 +442,15 @@ func (a *App) refreshFiles() {
 	a.mu.Lock()
 	changed := a.lastIndex != text
 	a.lastIndex = text
+	active := core.Activity(snap)
+	moved := maps.Clone(active)
+	maps.DeleteFunc(moved, func(id string, at int64) bool { return a.lastActivity[id] == at })
+	a.lastActivity = active
 	a.mu.Unlock()
 	if changed {
 		a.emit("index://updated", snap)
+	} else if len(moved) > 0 {
+		a.emit("activity://updated", moved)
 	}
 }
 func (a *App) session(id string) (*pty.Session, error) {

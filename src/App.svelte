@@ -25,7 +25,7 @@
   import Tooltip from './lib/Tooltip.svelte';
   import UsageChip from './tabs/UsageChip.svelte';
   import HeaderStats from './tabs/HeaderStats.svelte';
-  import { loadClaudeLimits, loadContext, planState } from './lib/limits.svelte';
+  import { loadClaudeLimits, loadContextSoon, planState } from './lib/limits.svelte';
   import {
     isPermissionGranted,
     requestPermission,
@@ -748,11 +748,12 @@
     return [appState.index.projects.find((p) => p.key === shown.projectKey)?.name, branch].filter((x): x is string => !!x);
   });
   $effect(() => setThemeProject(activeProject()?.path ?? ''));
-  // The index updates whenever a transcript is written, which is when context changes.
+  // Context changes when a transcript is written.
   const hasAgentTab = $derived(tabs.some((t) => t.provider));
   $effect(() => {
     void appState.index;
-    if (hasAgentTab) void untrack(loadContext);
+    void appState.activity;
+    if (hasAgentTab) untrack(loadContextSoon);
   });
   // What each tab's agent has changed, read when it stops working rather than on a timer (#162).
   let changes = $state<Record<TabKey, GitChanges | null>>({});
@@ -775,7 +776,7 @@
       void gitChanges(t.cwd).then((c) => void (changeSeq.get(t.key) === seq && (changes = { ...changes, [t.key]: c })), () => {});
     }
   });
-  const sessionMtimes = $derived(new Map(appState.index.projects.flatMap((p) => p.sessions.map((x) => [sessionKey(x), x.mtimeMs] as const))));
+  const sessionMtimes = $derived(new Map(appState.index.projects.flatMap((p) => p.sessions.map((x) => [sessionKey(x), appState.activity[sessionKey(x)] ?? x.mtimeMs] as const))));
   const worktrees = $derived.by(() => {
     const branch = new Map(allSessions.flatMap((s) => (s.worktree ? [[sessionKey(s), s.worktree] as const] : [])));
     return new Map([...tabToSession].flatMap(([tab, s]) => (branch.has(s) ? [[tab, branch.get(s)!] as const] : [])));

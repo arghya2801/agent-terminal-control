@@ -8,6 +8,7 @@ import { Account as AccountModel } from '../bindings/atc/internal/core/models';
 import { Options } from '../bindings/atc/internal/pty/models';
 import { Channel } from './desktop';
 import { localPath } from './links';
+import { inOrder, joined } from './ordered';
 import { viewable, viewer } from './viewed.svelte';
 import type { Account, AgentProvider, Cli, ConfigFile, CostRow, IndexSnapshot, PtyEvent, Settings, SpawnOpts, StatsSnapshot } from '../types';
 import type { AgentEvent } from '../../sidecar/protocol';
@@ -33,7 +34,7 @@ export function secretRemove(project: string, name: string): Promise<void> { ret
 /** The path of a new file with the secret; an empty value takes the kept one. */
 export function secretGive(project: string, name: string, value: string, keep: boolean): Promise<string> { return App.SecretGive(project, name, value, keep); }
 
-export function ptyWrite(id: string, data: string): Promise<void> { return App.PtyWrite(id, data); }
+export const ptyWrite = joined((id: string, data: string): Promise<void> => App.PtyWrite(id, data));
 
 /** Start a Claude or Codex session in the sidecar, resuming `session` when set. */
 export function agentOpen(provider: AgentProvider, cwd: string, o: { session?: string | null; chat?: boolean; model?: string; effort?: string; account?: string }, events: Channel<AgentEvent>): Promise<string> {
@@ -77,11 +78,11 @@ export function settingsGet(): Promise<Settings> { return App.SettingsGet() as u
 /** Why settings.json last failed to load, or ''. */
 export function settingsError(): Promise<string> { return App.SettingsError(); }
 
-export function settingsSet(settings: Settings): Promise<void> { return App.SettingsSet(settings); }
+export const settingsSet = inOrder((settings: Settings): Promise<void> => App.SettingsSet(settings));
 
 export function notesGet(): Promise<string> { return App.NotesGet(); }
 
-export function notesSet(text: string): Promise<void> { return App.NotesSet(text); }
+export const notesSet = inOrder((text: string): Promise<void> => App.NotesSet(text));
 
 export function openInExplorer(path: string): Promise<void> { return App.OpenInExplorer(path); }
 

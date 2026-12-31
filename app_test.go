@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -127,6 +128,36 @@ func TestASaveKeepsSettingsThisVersionDoesNotKnow(t *testing.T) {
 	saved, e := core.LoadSettings(path)
 	if e != nil || core.Num(core.Obj(saved["later"])["a"]) != 1 || core.Obj(saved["ui"])["laterToo"] != "x" || core.Num(core.Obj(saved["ui"])["sidebarWidth"]) != 300 {
 		t.Fatal(saved, e)
+	}
+}
+func TestAGrowingTranscriptSendsItsTimeAndNotTheIndex(t *testing.T) {
+	dir, projects := t.TempDir(), t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	settings, _ := json.Marshal(core.Object{"projects": core.Object{"claudeProjectsDir": projects}, "codex": core.Object{"homeDir": t.TempDir()}})
+	os.WriteFile(filepath.Join(dir, "settings.json"), settings, 0600)
+	id := "11111111-1111-4111-8111-111111111111"
+	file := filepath.Join(projects, "p", id+".jsonl")
+	os.MkdirAll(filepath.Dir(file), 0700)
+	line := func(kind, text string) string {
+		return jsonText(core.Object{"type": kind, "sessionId": id, "cwd": projects, "timestamp": "2026-01-01T00:00:00Z", "message": core.Object{"role": kind, "content": text}}) + "\n"
+	}
+	os.WriteFile(file, []byte(line("user", "hello")), 0600)
+	a := NewApp(dir)
+	a.load()
+	var got []string
+	var moved any
+	a.onEmit = func(name string, v any) { got, moved = append(got, name), v }
+	a.refreshFiles()
+	a.refreshFiles()
+	if !slices.Equal(got, []string{"index://updated"}) {
+		t.Fatal(got)
+	}
+	os.WriteFile(file, []byte(line("user", "hello")+line("assistant", "hi")), 0600)
+	at := time.Now().Add(time.Minute)
+	os.Chtimes(file, at, at)
+	a.refreshFiles()
+	if !slices.Equal(got, []string{"index://updated", "activity://updated"}) || moved.(map[string]int64)["claude:"+id] != at.UnixMilli() {
+		t.Fatal(got, moved)
 	}
 }
 func TestConstantWritesDoNotHoldBackTheRefresh(t *testing.T) {
