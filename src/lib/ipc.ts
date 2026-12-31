@@ -139,6 +139,8 @@ export function openSettingsFile(): Promise<void> { return App.OpenSettingsFile(
 
 /** Token use and list-price cost per (UTC hour, project, model), across all transcripts. */
 export function usageCosts(): Promise<CostRow[]> { return App.UsageCosts(); }
+/** Why those rows lack older sessions, or ''. */
+export function usageHistoryError(): Promise<string> { return App.UsageHistoryError(); }
 
 /** Each session's context window on its latest request, by `provider:sessionId`. */
 export function usageContext(): Promise<Record<string, { used: number; window: number; first?: number }>> { return App.UsageContext(); }

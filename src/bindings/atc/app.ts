@@ -532,6 +532,13 @@ export function UsageCosts(): $CancellablePromise<any[]> {
 }
 
 /**
+ * UsageHistoryError is why UsageCosts lacks older sessions, or empty.
+ */
+export function UsageHistoryError(): $CancellablePromise<string> {
+    return $Call.ByID(2300330110);
+}
+
+/**
  * UserCSS is the user's own stylesheet, user.css in the config folder, applied after the app's.
  */
 export function UserCSS(): $CancellablePromise<string> {

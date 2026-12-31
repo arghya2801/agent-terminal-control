@@ -8,6 +8,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ### Fixed
 - A settings.json that does not load is no longer replaced with defaults: ATC keeps a copy next to it and says why it did not load. (#460)
+- A damaged or unreadable usage-history.json is no longer overwritten, and the Usage page says the history is incomplete. (#461)
 
 ## [0.8.5-beta] - 2026-12-29
 
