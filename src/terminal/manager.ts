@@ -29,14 +29,13 @@ import { isWaiting } from '../lib/triage';
 import { cycleIndex } from './cycle';
 import type { AgentProvider, SessionMeta, Dims, PtyEvent, SpawnOpts, TabKey, TerminalSettings } from '../types';
 import {
+  afterClose,
   debounce,
   dimsChanged,
   isUsableDims,
-  nearestFirst,
   paneStyle,
   showIn,
   slotOf,
-  withoutTab,
   type Panes,
   panesNeedingResize,
 } from './paneGroup';
@@ -955,16 +954,15 @@ export async function closeTab(key: TabKey) {
   tab.term?.dispose();
   for (const l of closeListeners) l(key);
   tab.container.remove();
-  const nearest = nearestFirst([...tabs.keys()], key);
+  const close = afterClose(panes, focusedPane, key, [...tabs.keys()], activeKey);
   tabs.delete(key);
 
-  const wasShown = slotOf(panes, key) !== null;
-  ({ panes, focused: focusedPane } = withoutTab(panes, focusedPane, key, nearest));
-  if (activeKey === key) {
+  panes = close.panes;
+  focusedPane = close.focused;
+  if (close.wasActive) {
     activeKey = null;
-    const next = panes[focusedPane] ?? nearest[0];
-    if (next) activate(next);
-  } else if (wasShown) {
+    if (close.next) activate(close.next);
+  } else if (close.wasShown) {
     layout();
     scheduleFit();
   }
