@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -39,6 +40,7 @@ func (b *backoff) hit(retryAfter string, now time.Time) error {
 		b.wait = min(30*time.Minute, max(2*time.Minute, 2*b.wait))
 	}
 	b.until = now.Add(b.wait)
+	slog.Warn("Claude rate-limits usage checks", "wait", b.wait)
 	return b.err()
 }
 
@@ -150,11 +152,13 @@ func (h *limitHistory) record(config, provider string, body any) {
 	h.last[provider] = string(b)
 	line, _ := json.Marshal(core.Object{"t": time.Now().UnixMilli(), "provider": provider, "body": json.RawMessage(b)})
 	f, e := os.OpenFile(filepath.Join(config, "limits-history.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-	if e != nil {
-		return
+	if e == nil {
+		defer f.Close()
+		_, e = f.Write(append(line, '\n'))
 	}
-	defer f.Close()
-	f.Write(append(line, '\n'))
+	if e != nil {
+		slog.Warn("plan limits not kept", "error", e)
+	}
 }
 
 // read returns the readings of the last 8 days and drops older lines from the file.

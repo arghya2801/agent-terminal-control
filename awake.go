@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log/slog"
 	"runtime"
 	"sync"
 
@@ -41,7 +42,10 @@ var awake = sync.OnceValue(func() func(on bool) uint32 {
 
 // KeepAwake stops Windows going to sleep by itself, until it is called with false or ATC
 // exits. The screen may still turn off.
-func (a *App) KeepAwake(on bool) { awake()(on) }
+func (a *App) KeepAwake(on bool) {
+	// The state before is 0 when Windows refused.
+	slog.Info("keep Windows awake", "on", on, "before", awake()(on))
+}
 
 // ServesPort reports whether a program that process pid started listens on a port.
 func (a *App) ServesPort(pid int) bool { return pid > 0 && pty.Serves(uint32(pid)) }

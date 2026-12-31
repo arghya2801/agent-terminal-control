@@ -6,7 +6,8 @@ const off = vi.fn();
 vi.mock('@wailsio/runtime', () => ({ Events: { On: (_: string, cb: typeof receive) => ((receive = cb), off) } }));
 const IndexScan = vi.fn();
 const PtyBusy = vi.fn();
-vi.mock('../bindings/atc/app', () => ({ IndexScan: (...a: unknown[]) => IndexScan(...a), PtyBusy: () => PtyBusy(), UsageContext: async () => ({}) }));
+const AppendLog = vi.fn(async (_: string) => {});
+vi.mock('../bindings/atc/app', () => ({ AppendLog: (line: string) => AppendLog(line), IndexScan: (...a: unknown[]) => IndexScan(...a), PtyBusy: () => PtyBusy(), UsageContext: async () => ({}) }));
 
 const { Channel, listen } = await import('./desktop');
 const { indexRefresh, ptyBusy, usageContext } = await import('./ipc');
@@ -21,6 +22,16 @@ describe('Wails desktop transport', () => {
   it('rejects with the Go error message, as Wails v2 did', async () => {
     IndexScan.mockRejectedValue(new Error('no such folder'));
     await expect(indexRefresh()).rejects.toBe('no such folder');
+  });
+  it('logs a failing method once, by name and without its arguments, until it works again', async () => {
+    AppendLog.mockClear();
+    IndexScan.mockRejectedValue(new Error('disk gone'));
+    for (let i = 0; i < 3; i++) await expect(indexRefresh(true)).rejects.toBe('disk gone');
+    expect(AppendLog.mock.calls).toEqual([['IndexScan failed: disk gone']]);
+    IndexScan.mockResolvedValueOnce({});
+    await indexRefresh();
+    await expect(indexRefresh()).rejects.toBe('disk gone');
+    expect(AppendLog).toHaveBeenCalledTimes(2);
   });
   it('reads the {} Wails sends for nil as null, except where it is an empty map', async () => {
     PtyBusy.mockResolvedValueOnce({}).mockResolvedValueOnce('vim');
