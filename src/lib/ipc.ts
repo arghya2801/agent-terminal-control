@@ -169,7 +169,8 @@ export function appendLog(line: string): Promise<void> { return App.AppendLog(li
 export function shells(): Promise<string[]> { return App.Shells(); }
 
 /** With `chat`, the agent starts with the chat arguments from settings: no tools for Claude, a read-only sandbox for Codex. */
-export function agentCommand(provider: AgentProvider, sessionId: string | null = null, chat = false): Promise<string> { return App.AgentCommand(provider, sessionId ?? '', chat); }
+export function agentCommand(provider: AgentProvider, sessionId: string | null = null, chat = false, task = ''): Promise<string> { return App.AgentCommand(provider, sessionId ?? '', chat, task); }
+export function signInCommand(): Promise<string> { return App.SignInCommand(); }
 
 export interface GitChanges { files: number; insertions: number; deletions: number; untracked: number; /** The commit, when no branch is checked out. */ branch: string }
 

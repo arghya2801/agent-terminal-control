@@ -15,6 +15,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Saving an API key no longer makes other saves wait while the key is checked. (#464)
 - The sidebar keeps updating while agents write without a pause. (#466)
 - The sidebar and the Usage page find your Claude sessions when CLAUDE_CONFIG_DIR is set. (#469)
+- A curly apostrophe in a task or a path no longer breaks the command typed into a terminal. (#462)
 
 ## [0.8.5-beta] - 2026-12-29
 

@@ -607,11 +607,26 @@ func (a *App) AppendLog(line string) error {
 	return core.WriteFile(path, []byte(strings.Join(keep, "\n")+"\n"))
 }
 
-func (a *App) AgentCommand(provider, sessionID string, chat bool) (string, error) {
+// AgentCommand is the line typed into a terminal to start an agent, with task as its first
+// message.
+func (a *App) AgentCommand(provider, sessionID string, chat bool, task string) (string, error) {
 	if provider != "claude" && provider != "codex" {
 		return "", fmt.Errorf("unknown provider: %s", provider)
 	}
-	return core.AgentCommand(a.getSettings(), provider, sessionID, chat), nil
+	cmd := core.AgentCommand(a.getSettings(), provider, sessionID, chat)
+	if task != "" {
+		cmd += " " + core.Quote(task)
+	}
+	return cmd, nil
+}
+
+// SignInCommand prints a subscription token for a new Claude account (#252).
+func (a *App) SignInCommand() string {
+	exe := core.Str(core.Obj(a.getSettings()["claude"])["command"])
+	if exe == "" {
+		exe = "claude"
+	}
+	return "& " + core.Quote(exe) + " setup-token"
 }
 
 // PtySpawn starts a shell and streams its output as events on channel.

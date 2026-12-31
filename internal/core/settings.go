@@ -238,7 +238,12 @@ func Scratch(s Object, config string) string {
 // Chats is where ATC started chat sessions before they moved into the scratch directory.
 // Still indexed, so those older chats stay in the Scratch view.
 func Chats(config string) string { return filepath.Join(config, "chats") }
-func Quote(s string) string      { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
+// PowerShell takes the curly single quotes as quotes too.
+var quotes = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
+
+// Quote makes s one literal PowerShell string.
+func Quote(s string) string { return "'" + quotes.Replace(s) + "'" }
 func Argument(s string) string {
 	if s == "" {
 		return Quote(s)

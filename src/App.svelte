@@ -110,7 +110,7 @@
   import type { IconName } from './lib/Icon.svelte';
   import { relativeTime } from './lib/format';
   import { parseSavedTabs, type SavedTab } from './lib/restore';
-  import { agentCommand, appendLog, firstRun, gitChanges, keepAwake, openLink, openPath, pickFolder, scratchDir, sessionPreview, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
+  import { agentCommand, appendLog, firstRun, gitChanges, keepAwake, openLink, openPath, pickFolder, scratchDir, sessionPreview, signInCommand, takeOpen, warmClaude, type GitChanges } from './lib/ipc';
   import { projectKey } from './lib/paths';
   import { handoffPrompt, resolveSessions, type TabRef } from './lib/sessions';
   import { zoomLabel } from './lib/zoom';
@@ -179,11 +179,9 @@
     if (o.chat) chatTabs.add(key);
     const account = provider === 'claude' ? (o.account ?? accountFor(o.session ? `claude:${o.session}` : null)) : '';
     if (o.terminal ?? appState.settings?.ui.agentView === 'terminal') {
-      // Typed into PowerShell: single quotes take everything literally but a doubled quote.
-      const task = o.task ? ` '${o.task.replaceAll("'", "''")}'` : '';
       // A new session is found by what was not there before it started.
       const known = o.session ? [] : appState.index.projects.flatMap((p) => p.sessions.map(sessionKey));
-      await guard(async () => openTab(key, title, { cwd, account, initialCommand: `${await agentCommand(provider, o.session ?? null, o.chat)}${task}` }, projectKey, provider, known));
+      await guard(async () => openTab(key, title, { cwd, account, initialCommand: await agentCommand(provider, o.session ?? null, o.chat, o.task) }, projectKey, provider, known));
       return;
     }
     const isNew = !getTab(key);
@@ -811,8 +809,7 @@
     page = null;
     counter += 1;
     const key: TabKey = `plain:${counter}`;
-    const exe = appState.settings?.claude.command || 'claude';
-    await guard(() => openTab(key, `Sign in: ${a.label}`, { cwd: null, initialCommand: `& '${exe.replaceAll("'", "''")}' setup-token` }));
+    await guard(async () => openTab(key, `Sign in: ${a.label}`, { cwd: null, initialCommand: await signInCommand() }));
     const until = Date.now() + 15 * 60_000;
     let seen = '';
     const timer = setInterval(() => {
