@@ -151,7 +151,10 @@ The sidecar's stderr goes to `<config>/sidecar.log`; the run before it is
 `sidecar.old.log`. It logs each Codex message it ignores once, and only the method and id
 of an approval, whose command can hold secrets. `emit` logs what each session does (starts,
 asks, errors, exits), and `atc.log` gets the exit code and the end of the log when the
-sidecar stops by itself.
+sidecar stops by itself. For Claude it also has the CLI's version, the names of the proxy and
+certificate variables it started with (never their values), and per API error the HTTP status
+of each retry, the CLI's own error text, the request id and the size of each image in the
+conversation (#459).
 
 A resumed tab is often only read, so it starts dormant: its history comes from disk
 (`getSessionMessages`, or Codex's `thread/read` on a shared app-server) and no CLI runs.
