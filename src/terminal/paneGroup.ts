@@ -105,6 +105,30 @@ export function nearestFirst<K>(order: K[], key: K): K[] {
   return [...order.slice(i + 1), ...order.slice(0, i).reverse()];
 }
 
+/**
+ * The full close decision: new panes/focus, whether the tab was on screen, and which tab
+ * to activate next (only when the closed tab was the active one; null means none is left).
+ * `order` is every tab key *before* the close, `active` the key that is active now.
+ */
+export function afterClose<K>(
+  panes: Panes<K>,
+  focused: 0 | 1,
+  key: K,
+  order: K[],
+  active: K | null,
+): { panes: Panes<K>; focused: 0 | 1; wasShown: boolean; wasActive: boolean; next: K | null } {
+  const nearest = nearestFirst(order, key);
+  const wasShown = slotOf(panes, key) !== null;
+  const dropped = withoutTab(panes, focused, key, nearest);
+  return {
+    panes: dropped.panes,
+    focused: dropped.focused,
+    wasShown,
+    wasActive: active === key,
+    next: dropped.panes[dropped.focused] ?? nearest[0] ?? null,
+  };
+}
+
 /** Styles for a tab's container: which pane it fills, or hidden. Kept here so the
  *  display/visibility rule lives in exactly one place. */
 export function paneStyle(slot: 0 | 1 | null, split = false, focused = false, ratio = 0.5): Partial<CSSStyleDeclaration> {

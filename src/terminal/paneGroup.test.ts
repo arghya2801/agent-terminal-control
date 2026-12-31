@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  afterClose,
   debounce,
   dimsChanged,
   isUsableDims,
@@ -148,5 +149,48 @@ describe('nearestFirst', () => {
   });
   it('falls back to the left neighbour when closing the last tab', () => {
     expect(nearestFirst(['a', 'b', 'c'], 'c')).toEqual(['b', 'a']);
+  });
+});
+
+describe('afterClose', () => {
+  it('closing the active unsplit tab activates its right neighbour', () => {
+    const r = afterClose(['b', null] as [string | null, string | null], 0, 'b', ['a', 'b', 'c'], 'b');
+    expect(r.panes).toEqual(['c', null]);
+    expect(r.wasActive).toBe(true);
+    expect(r.wasShown).toBe(true);
+    expect(r.next).toBe('c');
+  });
+
+  it('closing the last tab leaves nothing to activate', () => {
+    const r = afterClose(['a', null] as [string | null, string | null], 0, 'a', ['a'], 'a');
+    expect(r.panes).toEqual([null, null]);
+    expect(r.next).toBe(null);
+  });
+
+  it('closing one half of a split refills it from an off-screen tab', () => {
+    const r = afterClose(['a', 'b'] as [string | null, string | null], 1, 'b', ['a', 'b', 'c'], 'b');
+    expect(r.panes).toEqual(['a', 'c']);
+    expect(r.focused).toBe(1);
+    expect(r.next).toBe('c');
+  });
+
+  it('collapses a split to the surviving pane when no spare tab exists', () => {
+    const r = afterClose(['a', 'b'] as [string | null, string | null], 0, 'a', ['a', 'b'], 'a');
+    expect(r.panes).toEqual(['b', null]);
+    expect(r.focused).toBe(0);
+    expect(r.next).toBe('b');
+  });
+
+  it('reports a shown-but-inactive tab so the caller only relayouts', () => {
+    const r = afterClose(['a', 'b'] as [string | null, string | null], 0, 'b', ['a', 'b', 'c'], 'a');
+    expect(r.wasActive).toBe(false);
+    expect(r.wasShown).toBe(true);
+  });
+
+  it('closing a hidden background tab touches neither pane', () => {
+    const r = afterClose(['a', null] as [string | null, string | null], 0, 'c', ['a', 'b', 'c'], 'a');
+    expect(r.panes).toEqual(['a', null]);
+    expect(r.wasShown).toBe(false);
+    expect(r.wasActive).toBe(false);
   });
 });
