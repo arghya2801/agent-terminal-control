@@ -12,6 +12,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Going back to an older version no longer removes the settings it does not know. (#468)
 - An update is run only when the downloaded file matches the release's SHA-256. (#467)
 - Links to more kinds of file that can run code, such as macro documents and disk images, show the file in Explorer and do not open it. (#470)
+- Saving an API key no longer makes other saves wait while the key is checked. (#464)
 
 ## [0.8.5-beta] - 2026-12-29
 
