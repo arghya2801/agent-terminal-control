@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { relative } from 'node:path';
-import { getSessionMessages, getSubagentMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { getSubagentMessages, query, renameSession, type ModelInfo, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { clip, emit, Inbox, log, summarize, textOf, type AgentSession } from './events.ts';
 import type { AgentEvent, AgentRequest, Answer, BackgroundTask, Image, Model, Step, SubAgent } from './protocol.ts';
 import { claudeSubagents } from './subagents.ts';
+import { sessionMessages } from './transcript.ts';
 import { ALLOWED, bareName, Calls } from './tools.ts';
 
 /** How a Claude process starts, from settings: the CLI, its arguments, extra environment. */
@@ -256,7 +257,7 @@ export class Claude implements AgentSession {
     if (o.resume) {
       let history: AgentEvent[] = [];
       try {
-        history = timedHistory(await getSessionMessages(o.resume, { dir: o.cwd }), (m, out) => this.handle(m as unknown as SDKMessage, out));
+        history = timedHistory(await sessionMessages(o.resume, o.cwd), (m, out) => this.handle(m as unknown as SDKMessage, out));
       } catch (e) {
         log(this.id, 'history:', String(e));
       }
@@ -400,6 +401,8 @@ export class Claude implements AgentSession {
         if (typeof content === 'string') {
           const ev = promptOf(content);
           if (ev?.t === 'item') out({ t: 'item', item: { ...ev.item, id: m.uuid ?? `u${++this.n}`, parent } });
+          // A resumed session has nothing from before its summary to rewind to.
+          if (ev?.t === 'item' && ev.item.tool === 'Compact' && out !== this.live) this.before.clear();
           this.chain(m.uuid, parent, ev?.t === 'item' && ev.item.kind === 'user');
           return;
         }

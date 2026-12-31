@@ -35,8 +35,10 @@
 
   let box = $state<HTMLElement>();
   let stuck = true;
+  // The id alone: `picked` is a new object after every read of the list.
+  const pickedId = $derived(picked?.id);
   $effect(() => {
-    void picked?.id;
+    void pickedId;
     stuck = true;
   });
   $effect(() => {

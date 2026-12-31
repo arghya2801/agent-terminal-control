@@ -13,6 +13,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - OpenCode's free models show their maker's logo in the model picker. (#287)
 - Export a chat as Markdown from its tab's right-click menu; OpenCode chats also as JSON.
 - ATC keeps a record of its own crashes. `crash.log` in the config folder takes what a crash prints, `atc.log` covers the whole app, chats' processes, the page, and failed or slow calls, and the next start says when the last run ended without quitting. Prompts, commands and secrets stay out of the logs.
+- Click an image you sent to open it. (#444)
 
 ### Fixed
 - A settings.json that does not load is no longer replaced with defaults: ATC keeps a copy next to it and says why it did not load. (#460)
@@ -24,6 +25,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - The sidebar keeps updating while agents write without a pause. (#466)
 - The sidebar and the Usage page find your Claude sessions when CLAUDE_CONFIG_DIR is set. (#469)
 - A curly apostrophe in a task or a path no longer breaks the command typed into a terminal. (#462)
+- A reopened Claude chat shows the messages from before it was compacted. Rewind still can't go back past a compaction. (#457)
+- Reading a subagent's conversation while it runs no longer jumps to the bottom when you have scrolled up. (#451)
+- The sidebar's count of failed tool calls no longer touches the number before it. (#450)
 
 ## [0.8.5-beta] - 2026-12-29
 
