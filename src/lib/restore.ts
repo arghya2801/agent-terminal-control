@@ -1,3 +1,4 @@
+import { PROVIDERS } from './agents';
 import type { AgentProvider } from '../types';
 
 /**
@@ -7,8 +8,9 @@ import type { AgentProvider } from '../types';
 
 export type SavedTab =
   /** A Claude session, resumed with its id. `since`: when its agent last stopped.
-   *  `resumeAt`: when to go on after a plan limit. */
-  | { kind: 'session'; provider: AgentProvider; sessionId: string; cwd: string; projectKey: string | null; customTitle: string | null; chat?: true; terminal?: true; done?: true; account?: string; since?: number; startedBy?: string; resumeAt?: number }
+   *  `resumeAt`: when to go on after a plan limit. `title`: OpenCode's own name for it,
+   *  which the index does not have. */
+  | { kind: 'session'; provider: AgentProvider; sessionId: string; cwd: string; projectKey: string | null; customTitle: string | null; chat?: true; terminal?: true; done?: true; account?: string; since?: number; startedBy?: string; resumeAt?: number; title?: string }
   /** `chat` reopens it with the chat arguments, so it still cannot change anything. */
   | { kind: 'agent'; provider: AgentProvider; cwd: string; projectKey: string | null; customTitle: string | null; chat?: true; terminal?: true; done?: true; account?: string; since?: number; startedBy?: string }
   /** A shell. `project` marks the one tab a project row opens, so it is reused again. */
@@ -27,14 +29,14 @@ function parseTab(v: unknown): SavedTab | null {
   if (!v || typeof v !== 'object') return null;
   const t = v as Record<string, unknown>;
   const common = { projectKey: strOrNull(t.projectKey), customTitle: strOrNull(t.customTitle) };
-  const provider = t.provider === undefined ? 'claude' : t.provider;
-  if (provider !== 'claude' && provider !== 'codex') return null;
+  const provider = (t.provider === undefined ? 'claude' : t.provider) as AgentProvider;
+  if (!PROVIDERS.includes(provider)) return null;
   const chat = { ...(t.chat === true ? { chat: true as const } : {}), ...(t.terminal === true ? { terminal: true as const } : {}), ...(t.done === true ? { done: true as const } : {}), ...(str(t.account) ? { account: t.account } : {}), ...(typeof t.since === 'number' && t.since > 0 ? { since: t.since } : {}), ...(str(t.startedBy) ? { startedBy: t.startedBy } : {}) };
   if (t.kind === 'agent' && str(t.cwd)) {
     return { kind: 'agent', provider, cwd: t.cwd, ...common, ...chat };
   }
   if (t.kind === 'session' && str(t.sessionId) && str(t.cwd)) {
-    return { kind: 'session', provider, sessionId: t.sessionId, cwd: t.cwd, ...common, ...chat, ...(typeof t.resumeAt === 'number' && t.resumeAt > 0 ? { resumeAt: t.resumeAt } : {}) };
+    return { kind: 'session', provider, sessionId: t.sessionId, cwd: t.cwd, ...common, ...chat, ...(typeof t.resumeAt === 'number' && t.resumeAt > 0 ? { resumeAt: t.resumeAt } : {}), ...(str(t.title) ? { title: t.title } : {}) };
   }
   if (t.kind === 'shell') {
     return { kind: 'shell', cwd: strOrNull(t.cwd), project: t.project === true, ...common };

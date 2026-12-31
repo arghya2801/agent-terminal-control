@@ -50,6 +50,7 @@ describe('chipLimit', () => {
     ];
     expect(chipLimit(planLimits(real), codex, 'codex')).toBe(codex[1]);
     expect(chipLimit(planLimits(real), [], 'codex')?.label).toBe('Current session');
+    expect(chipLimit(planLimits(real), codex, 'opencode')).toBeUndefined();
   });
 });
 

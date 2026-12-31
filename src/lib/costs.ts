@@ -1,5 +1,6 @@
 /** Pure aggregation for the spend page. Rows arrive per UTC hour; days are local. */
 
+import { providerName, PROVIDERS } from './agents';
 import type { CostRow } from '../types';
 
 export interface ProjectSpend {
@@ -237,7 +238,7 @@ export interface ChartData {
 
 /** Splits with a known set of names, stacked and coloured in this order. */
 const FIXED: Partial<Record<Split, string[]>> = {
-  provider: ['Claude', 'Codex'],
+  provider: PROVIDERS.map(providerName),
   type: ['Input', 'Output', 'Cache write', 'Cache read'],
 };
 
@@ -247,7 +248,7 @@ function parts(r: CostRow, split: Split, metric: 'cost' | 'tokens', project: () 
   const name =
     split === 'model' ? r.model
     : split === 'project' ? project()
-    : split === 'provider' ? (r.provider === 'codex' ? 'Codex' : 'Claude')
+    : split === 'provider' ? providerName(r.provider)
     : 'Total';
   return [[name, v]];
 }

@@ -6,7 +6,7 @@ const KEY = 'atc.overview';
 /** The overview right of the chat, and the page about the tab that covers the chat. */
 class Side {
   #open = $state(true);
-  page = $state<'changes' | 'agents' | null>(null);
+  page = $state<'changes' | 'agents' | 'tools' | null>(null);
   /** The subagent the Subagents page shows: its id, or the call that started it. */
   agent = $state<string | null>(null);
   constructor() {

@@ -1,4 +1,5 @@
 /** Small display helpers, kept pure so they can be unit tested. */
+import type { AgentProvider } from '../types';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -129,8 +130,10 @@ export function codexAgentsRun(screen: string): boolean {
  * Whether an agent's TUI shows a permission prompt or a question, from the bottom of its
  * screen. Adapted from Herdr's detection rules (herdrdev/herdr, distribution/agent-detection).
  */
-export function blockedScreen(screen: string, agent: 'claude' | 'codex', title = ''): boolean {
+export function blockedScreen(screen: string, agent: AgentProvider, title = ''): boolean {
   const lines = screen.toLowerCase().split('\n');
+  // A prompt takes the place of OpenCode's input box, so its keys are on the last lines.
+  if (agent === 'opencode') return lines.filter((l) => l.trim()).slice(-3).some((l) => /^\s*┃.*(enter (confirm|submit|toggle)|esc (dismiss|cancel))/.test(l));
   if (agent === 'codex') {
     // Text after Codex's last `›` prompt line, so an answered prompt above it does not count.
     const prompt = lines.findLastIndex((l) => l.startsWith('›'));

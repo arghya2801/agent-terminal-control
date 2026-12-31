@@ -20,6 +20,7 @@ graph LR
   App <-->|JSON lines| Sidecar[sidecar: Bun]
   Sidecar <-->|Agent SDK| Claude[claude]
   Sidecar <-->|app-server| Codex[codex]
+  Sidecar <-->|HTTP| OpenCode[OpenCode's background server]
 ```
 
 ## Desktop boundary
@@ -64,7 +65,7 @@ failed spawn. The other events are `index://updated`, `settings://updated` and
 | `app.go` | Lifecycle, command dispatch, PTY registry, file watching, migration |
 | `agents.go` | The agent sidecar: starting it, routing its sessions, the CLI each one runs |
 | `runtime.go` | What runs the sidecar: Bun on PATH, ATC's own pinned Bun (downloaded and checked), or Node |
-| `sidecar/` | Bun: `claude.ts` (Agent SDK), `codex.ts` (app-server), `protocol.ts` (the events) |
+| `sidecar/` | Bun: `claude.ts` (Agent SDK), `codex.ts` (app-server), `opencode.ts` (OpenCode's server), `manage.ts` (its MCP servers, plugins, automations and worktrees), `protocol.ts` (the events) |
 | `limits.go` | Claude's plan-limit HTTP request and Codex's app-server limits |
 | `overview.go` | The overview's CPU, memory and disk, and the branch's pull request through `gh` |
 | `storage.go` | Settings > Storage: folder sizes, and which paths may be deleted. `storageKind` lists those; a path it does not know is never offered, and links are not followed |
@@ -73,12 +74,14 @@ failed spawn. The other events are `index://updated`, `settings://updated` and
 | `sessions.go` | Session preview, transcript search and Rename with Haiku or Luna |
 | `accounts.go` | Claude accounts: DPAPI storage and the env each launch gets |
 | `updates.go` | The release check and Install: download, run the installer, quit |
-| `clis.go` | The Claude and Codex CLIs' versions against npm's latest |
+| `opencode.go` | Stops OpenCode's server once nothing is connected to it |
+| `clis.go` | The agent CLIs' versions against npm's latest |
 | `internal/pty/pty_windows.go` | Shell choice, ConPTY, UTF-8 streaming, backpressure, process cleanup |
 | `internal/pty/conpty.go` | Loads the bundled `conpty.dll` beside the exe, else the one in Windows |
 | `internal/core/settings.go` | Defaults, paths, atomic saves, agent command lines and quoting |
 | `internal/core/validate.go` | Settings JSON validation and legacy defaults |
 | `internal/core/index.go` | Claude and Codex discovery, metadata, grouping, the disk cache |
+| `internal/core/opencode.go`, `sqlite.go` | OpenCode's sessions, search and usage from its database, through `winsqlite3.dll` |
 | `internal/core/costs.go` | Incremental token accounting, deduplication and pricing |
 | `internal/core/prices.json` | Built-in prices; files in the config directory override them |
 
@@ -108,9 +111,9 @@ process tree. Quitting stops the limit helpers, the watchers and every owned PTY
 
 ## Agent sessions
 
-Claude and Codex tabs have no terminal. One Bun process, the sidecar in `sidecar/`, runs
-every session: Claude through the Agent SDK's `query()`, Codex through `codex app-server`.
-Both become the same events (`sidecar/protocol.ts`): `ready` with commands, skills,
+Agent tabs have no terminal. One Bun process, the sidecar in `sidecar/`, runs
+every session: Claude through the Agent SDK's `query()`, Codex through `codex app-server`,
+OpenCode through its background server. All become the same events (`sidecar/protocol.ts`): `ready` with commands, skills,
 models and modes; `item`, `delta`, `output`, `result` and `progress` for the chat;
 `request` and `resolved` for permissions, questions and plans; `working`; `exit`.
 
@@ -151,8 +154,47 @@ session's history comes from `getSessionMessages`, which follows the `parentUuid
 Codex history comes from `thread/resume`, approvals are server requests, and `$name` in a
 message adds that skill as a `skill` input.
 
+OpenCode is off until `opencode.enabled`. It needs OpenCode 2 (npm package `@opencode/cli`);
+the older `opencode-ai` has another API. Its sessions live in one background server, which the
+TUI and other programs share. `Server.join` in `sidecar/opencode.ts` finds it or runs `opencode
+service start`, and only an OpenCode chat that opens or wakes calls that. The model catalog only
+looks for a running server, and restored OpenCode tabs wait in `parked` (`manager.ts`) until you
+show them or send them something. One event stream serves all tabs, and `route` hands each event to the tab of its
+session or its subagent's parent. The server picks the session id:
+OpenCode's gateway refuses its free models, with a 429 that reads like a usage limit, to a
+session whose id it did not make. A terminal tab's session is found as Claude's and Codex's are. "Always allow in project" is a rule
+OpenCode saves for the project. A Chat gets read-only tools through the session's permissions.
+Rewind uses OpenCode's revert, which restores the files too. It is staged, so `redo` can clear it;
+the next prompt commits it. Until then the server and the database still list the messages it
+took, so the chat (`shows`), a fork and `OpenCodeTurns` leave them out.
+
+What the page needs an answer to goes as `ask` and comes back as `asked`: fork, export, plan
+limits and the Tools page (`src/side/Tools.svelte`), all through `manage` in the sidecar. Adding
+an MCP server or a plugin runs the `opencode` CLI, which writes the config; the server picks that
+up by itself. `!command` is the server's own `session.shell`. It runs outside a turn, so the page
+shows it as running while it is in `background`. A message sent to an idle chat goes as `steer`:
+as `queue`, the model would first answer the command alone.
+
+The server would stay up on its own, at about 160 MB, so `opencode.go` stops it. From the first
+OpenCode tab on, it checks every 5 s which processes have a connection to the server's port.
+After three checks without one it runs `opencode service stop`. Another OpenCode window has a
+connection, so it keeps the server. So do an active automation, a server that listens beyond this
+computer, and a turn that still runs, whoever started it: one goes on after its window closes.
+When the server stops by itself, as for an update, its chats look for it for 15 s and load again
+(`lost`); they don't start it. Quitting ATC does the same check at once, so a turn left running then keeps the server up. An idle chat lets go of the server like the other
+agents' chats stop their CLI (`sleep`). The sidecar asks for `connection: close`, or its pooled
+connections would keep the server up.
+
+ATC reads OpenCode's database (`internal/core/opencode.go`) through Windows' own
+`winsqlite3.dll` (`sqlite.go`), read-only, and never writes to it. The session list, previews,
+search and usage come from there, with no server. A session's `file` is the database's path, `#`
+and the session id. Windows reports no write to a database that its program keeps open, so
+`watch` compares `OpenCodeStamp`, the commit counter in the `-shm` file, every 2 s.
+
 ATC's own tools are listed once, in `sidecar/tools.ts`. Claude gets them as an in-process MCP
 server, Codex as `dynamicTools` on `thread/start`; a Codex thread keeps them when it resumes.
+OpenCode gets them from an MCP server on 127.0.0.1 (`serveTools`), added per folder while a chat
+is open in it. Each call names its session, and one from a session without a chat is refused.
 A call the page must answer goes out as `call`, `src/agent/tools.ts` runs it, and `callResult`
 brings the answer back. `show_html` needs no answer: the call's own item carries the page, whole,
 and `HtmlCard.svelte` draws it in the viewer's sandbox. Chats started without tools and
@@ -207,11 +249,12 @@ limits meter use the default.
 
 ## Agents in a terminal
 
-`core.AgentCommand` builds the PowerShell line that starts Claude or Codex: the command,
+`core.AgentCommand` builds the PowerShell line that starts an agent: the command,
 `--no-daemon` for Codex, the `args` setting, the `chatArgs` setting for chats, then
 `resumeArgs` with `{session}` filled in. Arguments are quoted with `core.Argument`, which
 leaves plain words alone and single-quotes the rest. The line is typed into the tab's
-shell 400 ms after it starts.
+shell 400 ms after it starts. OpenCode's line begins with `opencode service start`, so the TUI joins
+the shared server, unless the arguments have `--standalone` or `--server`.
 
 Chats start in the scratch directory with chat arguments. Claude's defaults are
 `--tools=` and `--strict-mcp-config`: no built-in tools and no MCP servers. Codex has no
@@ -314,7 +357,7 @@ Windows PowerShell, which breaks when it inherits PowerShell 7's `PSModulePath` 
 | `src/sidebar/TaskBox.svelte` | The task box at the top of the Open view |
 | `src/lib/triage.ts` | `triageOrder`, `nextWaiting`, `triageGroup`, `stateWord` |
 | `src/lib/stores.svelte.ts` | `appState`: index, settings, notes; applying them (`applySettings` on a theme, zoom or terminal change, the cheap `applyUi` on every save, `previewTheme` for the theme picker); refresh intervals |
-| `src/lib/keymap.ts` | Chords, `ui.keys` overrides (each replaces all of its action's defaults), the shortcut list, newline handling for Claude and Codex |
+| `src/lib/keymap.ts` | Chords, `ui.keys` overrides (each replaces all of its action's defaults), the shortcut list, newline handling for the agents |
 | `src/settings/SetupPanel.svelte` | The setup screen: opened by itself when ATC started without a `settings.json` (`FirstRun`), else offered once in the sidebar until `ui.setupSeen` |
 | `src/lib/agents.ts` | `enabledAgents`, which every menu that starts an agent and both limits readers go through |
 | `src/settings/KeysSection.svelte` | Settings > Keyboard: record, clear and reset shortcuts |
@@ -453,6 +496,8 @@ Things that cost time once. Add to this list.
   back with no turns. Read the thread with `includeTurns` afterwards.
 - Codex's app-server sessions don't offer `update_plan`, so `turn/plan/updated` may never
   arrive.
+- OpenCode's TUI submits on the Shift+Enter key record Codex reads as a newline, so
+  `manager.ts` sends it a line feed.
 - Codex's first shell command can take half a minute when `pwsh` loads a heavy profile.
   The tool line shows it running; nothing is stuck.
 - The first `bun run play` after a lockfile change makes Vite re-optimize dependencies and

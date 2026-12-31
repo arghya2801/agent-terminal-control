@@ -64,14 +64,14 @@ export function AgentClose(id: string): $CancellablePromise<void> {
 
 /**
  * AgentCommand is the line typed into a terminal to start an agent, with task as its first
- * message.
+ * message. run says it is about to run, and not only copied.
  */
-export function AgentCommand(provider: string, sessionID: string, chat: boolean, task: string): $CancellablePromise<string> {
-    return $Call.ByID(3268285279, provider, sessionID, chat, task);
+export function AgentCommand(provider: string, sessionID: string, chat: boolean, task: string, run: boolean): $CancellablePromise<string> {
+    return $Call.ByID(3268285279, provider, sessionID, chat, task, run);
 }
 
 /**
- * AgentOpen starts a Claude or Codex session in cwd, resuming session when it is set, and
+ * AgentOpen starts an agent session in cwd, resuming session when it is set, and
  * streams its events on channel. chat adds the chat arguments; model and effort, when set,
  * choose them for the session; account is the Claude account it runs as.
  */
@@ -126,8 +126,8 @@ export function CliUpdate(provider: string): $CancellablePromise<string> {
 }
 
 /**
- * CliVersions compares the Claude and Codex CLIs with their latest releases on npm, which
- * native installs share version numbers with.
+ * CliVersions compares the agent CLIs with their latest releases on npm, which native
+ * installs share version numbers with.
  */
 export function CliVersions(): $CancellablePromise<$models.Cli[]> {
     return $Call.ByID(740453448).then(($result: any) => {
