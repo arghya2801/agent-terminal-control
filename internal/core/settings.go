@@ -75,11 +75,9 @@ func Defaults() Object {
 // Providers are the agents ATC runs, in the order it lists them.
 var Providers = []string{"claude", "codex", "opencode"}
 
+// Merge lays src over dst. Keys dst lacks are kept: a newer ATC sharing the file wrote them.
 func Merge(dst, src Object) {
 	for k, v := range src {
-		if _, ok := dst[k]; !ok {
-			continue
-		}
 		if m, ok := v.(map[string]any); ok {
 			if d, ok := dst[k].(map[string]any); ok {
 				if k == "names" || k == "sessionNames" || k == "sessionAccounts" || k == "keys" || k == "projectThemes" || k == "profiles" || k == "snoozed" {
@@ -114,6 +112,12 @@ func Save(path string, v any) error {
 		return e
 	}
 	return WriteFile(path, b)
+}
+
+// KeepBad copies a file that does not load to path.bad-<time>, before anything writes over it.
+func KeepBad(path string, b []byte) (string, error) {
+	bad := path + ".bad-" + time.Now().Format("20060102-150405.000")
+	return bad, WriteFile(bad, b)
 }
 
 // WriteFile replaces path atomically.

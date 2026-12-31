@@ -34,8 +34,8 @@ func TestSettingsDefaultsAndPartial(t *testing.T) {
 	if Bool(Obj(s["ui"])["sidebarOpen"]) || number(Obj(s["terminal"])["fontSize"]) != 16 || number(Obj(s["ui"])["sidebarWidth"]) != 260 {
 		t.Fatal(s)
 	}
-	if _, ok := s["unknown"]; ok {
-		t.Fatal("unknown setting retained")
+	if s["unknown"] != 42.0 {
+		t.Fatal("unknown setting dropped")
 	}
 	if e = Save(p, s); e != nil {
 		t.Fatal(e)

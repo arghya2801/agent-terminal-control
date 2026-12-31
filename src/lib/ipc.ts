@@ -74,6 +74,8 @@ export function indexSnapshot(): Promise<IndexSnapshot> { return App.IndexScan(f
 export function indexRefresh(force = false): Promise<IndexSnapshot> { return App.IndexScan(force); }
 
 export function settingsGet(): Promise<Settings> { return App.SettingsGet() as unknown as Promise<Settings>; }
+/** Why settings.json last failed to load, or ''. */
+export function settingsError(): Promise<string> { return App.SettingsError(); }
 
 export function settingsSet(settings: Settings): Promise<void> { return App.SettingsSet(settings); }
 
@@ -137,6 +139,8 @@ export function openSettingsFile(): Promise<void> { return App.OpenSettingsFile(
 
 /** Token use and list-price cost per (UTC hour, project, model), across all transcripts. */
 export function usageCosts(): Promise<CostRow[]> { return App.UsageCosts(); }
+/** Why those rows lack older sessions, or ''. */
+export function usageHistoryError(): Promise<string> { return App.UsageHistoryError(); }
 
 /** Each session's context window on its latest request, by `provider:sessionId`. */
 export function usageContext(): Promise<Record<string, { used: number; window: number; first?: number }>> { return App.UsageContext(); }

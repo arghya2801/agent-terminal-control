@@ -448,6 +448,13 @@ export function SetWindowTheme(light: boolean): $CancellablePromise<void> {
     return $Call.ByID(2182416316, light);
 }
 
+/**
+ * SettingsError is why settings.json last failed to load, or empty.
+ */
+export function SettingsError(): $CancellablePromise<string> {
+    return $Call.ByID(4009243190);
+}
+
 export function SettingsGet(): $CancellablePromise<core$0.$Object> {
     return $Call.ByID(3976832780).then(($result: any) => {
         return $$createType8($result);
@@ -526,6 +533,13 @@ export function UsageCosts(): $CancellablePromise<any[]> {
     return $Call.ByID(1276991634).then(($result: any) => {
         return $$createType10($result);
     });
+}
+
+/**
+ * UsageHistoryError is why UsageCosts lacks older sessions, or empty.
+ */
+export function UsageHistoryError(): $CancellablePromise<string> {
+    return $Call.ByID(2300330110);
 }
 
 /**

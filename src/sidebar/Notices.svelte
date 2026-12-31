@@ -40,6 +40,12 @@
     <button class="dismiss" onclick={() => dismissCli(c)} title="Dismiss" aria-label="Dismiss"><Icon name="close" size={12} /></button>
   </div>
 {/each}
+{#if appState.settingsError}
+  <div class="notice" role="alert">
+    <div class="text error">{appState.settingsError}</div>
+    <button class="dismiss" onclick={() => (appState.settingsError = '')} title="Dismiss" aria-label="Dismiss"><Icon name="close" size={12} /></button>
+  </div>
+{/if}
 {#if cliState.error}
   <div class="notice" role="alert">
     <div class="text error">{cliState.error}</div>

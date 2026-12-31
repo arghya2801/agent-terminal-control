@@ -267,6 +267,7 @@
     </label>
   </div>
   {#if exportError}<p class="err">{exportError}</p>{/if}
+  {#if planState.historyError}<p class="err">{planState.historyError}</p>{/if}
 
   {#if costError}
     <p class="err">{costError}</p>

@@ -14,6 +14,11 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Export a chat as Markdown from its tab's right-click menu; OpenCode chats also as JSON.
 - ATC keeps a record of its own crashes. `crash.log` in the config folder takes what a crash prints, `atc.log` covers the whole app, chats' processes, the page, and failed or slow calls, and the next start says when the last run ended without quitting. Prompts, commands and secrets stay out of the logs.
 
+### Fixed
+- A settings.json that does not load is no longer replaced with defaults: ATC keeps a copy next to it and says why it did not load. (#460)
+- A damaged or unreadable usage-history.json is no longer overwritten, and the Usage page says the history is incomplete. (#461)
+- Going back to an older version no longer removes the settings it does not know. (#468)
+
 ## [0.8.5-beta] - 2026-12-29
 
 ### Added

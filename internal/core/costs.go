@@ -40,6 +40,8 @@ type Costs struct {
 	// Every row last written to usage-history.json, and a hash of its bytes.
 	ledger []Object
 	sum    [32]byte
+	// Why the history is incomplete.
+	history string
 	// The price table and the price files' sizes and times it was read at.
 	priceKey string
 	rates    Object
@@ -443,16 +445,45 @@ func (c *Costs) scan(settings Object) map[string][]string {
 	return paths
 }
 
+// HistoryError is why older usage is missing from the last Rows, or empty.
+func (c *Costs) HistoryError() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.history
+}
+
 // remember keeps rows for sessions whose transcripts are gone. Claude Code deletes
 // transcripts after 30 days by default, which used to drop those days from the history.
 // ponytail: rewrites the whole ledger when anything changes; split it by month if it grows large.
 func (c *Costs) remember(config string, fresh []any) []any {
 	path := filepath.Join(config, "usage-history.json")
 	if c.ledger == nil {
-		b, _ := os.ReadFile(path)
-		if e := json.Unmarshal(b, &c.ledger); e != nil && len(b) > 0 {
-			slog.Error("usage history not read", "error", e)
+		before := c.history
+		defer func() {
+			if c.history != "" && c.history != before {
+				slog.Error("usage history not read", "error", c.history)
+			}
+		}()
+		var ledger []Object
+		b, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			// Writing now would drop the sessions that only the file still has.
+			c.history = fmt.Sprintf("Usage history is incomplete: usage-history.json could not be read: %v", err)
+			return fresh
 		}
+		c.history = ""
+		if err == nil {
+			if err = json.Unmarshal(b, &ledger); err != nil {
+				ledger = nil
+				bad, e := KeepBad(path, b)
+				if e != nil {
+					c.history = fmt.Sprintf("Usage history is incomplete: usage-history.json is damaged (%v) and could not be copied: %v", err, e)
+					return fresh
+				}
+				c.history = "Usage history is incomplete: usage-history.json was damaged. A copy is in " + bad
+			}
+		}
+		c.ledger = ledger
 	}
 	live := map[string]bool{}
 	for _, r := range fresh {

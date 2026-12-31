@@ -1,6 +1,6 @@
 import { enabledAgents } from './agents';
 import { appState } from './stores.svelte';
-import { claudeUsage, codexUsage, limitsHistory, usageContext, usageCosts } from './ipc';
+import { claudeUsage, codexUsage, limitsHistory, usageContext, usageCosts, usageHistoryError } from './ipc';
 import { codexLimits, planLimits, type PlanLimit } from './plan';
 import { dailyTotals, localDay } from './costs';
 import type { CostRow } from '../types';
@@ -26,6 +26,7 @@ class PlanState {
   /** Every transcript's usage by hour, for the header's session stats. */
   costRows = $state.raw<CostRow[]>([]);
   costError = $state<string | null>(null);
+  historyError = $state('');
   /** Past readings, for how fast each limit fills (#27, #161). */
   claudeHistory = $state.raw<{ t: number; limits: PlanLimit[] }[]>([]);
   codexHistory = $state.raw<{ t: number; limits: PlanLimit[] }[]>([]);
@@ -96,6 +97,7 @@ export function loadCosts(): Promise<void> {
   costsLoading ??= (async () => {
     try {
       planState.costRows = await usageCosts();
+      planState.historyError = await usageHistoryError();
       planState.today = dailyTotals(planState.costRows, 'cost').get(localDay(new Date())) ?? 0;
       planState.costError = null;
     } catch (e) {

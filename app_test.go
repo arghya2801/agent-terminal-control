@@ -47,6 +47,88 @@ func TestACancelledDialogIsNotAnError(t *testing.T) {
 		t.Fatal("a real failure was hidden")
 	}
 }
+func badCopy(t *testing.T, path, want string) {
+	t.Helper()
+	copies, _ := filepath.Glob(path + ".bad-*")
+	for _, c := range copies {
+		if b, _ := os.ReadFile(c); string(b) == want {
+			return
+		}
+	}
+	t.Fatal("no copy holds the original bytes", copies)
+}
+func TestAMalformedSettingsFileSurvivesASave(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "settings.json")
+	original := `{"ui":{"zoom":1.2} "projects":{}}`
+	os.WriteFile(path, []byte(original), 0600)
+	a := NewApp(dir)
+	a.load()
+	if !strings.Contains(a.SettingsError(), path+".bad-") {
+		t.Fatalf("%q", a.SettingsError())
+	}
+	if e := a.SettingsSet(core.Defaults()); e != nil {
+		t.Fatal(e)
+	}
+	badCopy(t, path, original)
+}
+func TestABadEditWhileRunningSurvivesASave(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "settings.json")
+	a := NewApp(dir)
+	a.load()
+	for i, save := range []func(){a.refreshFiles, func() {}} {
+		original := fmt.Sprintf(`{"ui":{"zoom":"%d"}}`, i)
+		os.WriteFile(path, []byte(original), 0600)
+		save() // the watcher saw it, or the app saved before it did
+		if e := a.SettingsSet(core.Defaults()); e != nil {
+			t.Fatal(e)
+		}
+		badCopy(t, path, original)
+		if !strings.Contains(a.SettingsError(), "ui.zoom") {
+			t.Fatalf("%q", a.SettingsError())
+		}
+	}
+}
+func TestSettingsUnreadAtStartupAreNotSavedOver(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "settings.json")
+	os.Mkdir(path, 0700) // unreadable
+	a := NewApp(dir)
+	a.load()
+	if e := a.SettingsSet(core.Defaults()); e == nil {
+		t.Fatal("saved over a file that was never read")
+	}
+	os.Remove(path)
+	original := `{"ui":{"sidebarWidth":300}}`
+	os.WriteFile(path, []byte(original), 0600)
+	if e := a.SettingsSet(core.Defaults()); e == nil {
+		t.Fatal("the defaults from startup replaced the file")
+	}
+	if b, _ := os.ReadFile(path); string(b) != original || core.Num(core.Obj(a.SettingsGet()["ui"])["sidebarWidth"]) != 300 {
+		t.Fatal(string(b))
+	}
+}
+func TestASaveKeepsSettingsThisVersionDoesNotKnow(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "settings.json")
+	os.WriteFile(path, []byte(`{"later":{"a":1},"ui":{"laterToo":"x"}}`), 0600)
+	a := NewApp(dir)
+	a.load()
+	s := a.SettingsGet()
+	core.Obj(s["ui"])["sidebarWidth"] = 300
+	if e := a.SettingsSet(s); e != nil {
+		t.Fatal(e)
+	}
+	saved, e := core.LoadSettings(path)
+	if e != nil || core.Num(core.Obj(saved["later"])["a"]) != 1 || core.Obj(saved["ui"])["laterToo"] != "x" || core.Num(core.Obj(saved["ui"])["sidebarWidth"]) != 300 {
+		t.Fatal(saved, e)
+	}
+}
 func TestInvalidSettingsAreNeverRewrittenOnLoad(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ATC_CONFIG_DIR", dir)
