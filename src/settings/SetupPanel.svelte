@@ -11,7 +11,6 @@
   /** The few choices worth making before the first session (#363). Each applies at once. */
   let { onClose, onSettings }: { onClose: () => void; onSettings: () => void } = $props();
 
-
   const on = $derived(enabledAgents(appState.settings));
 
   function change(edit: (s: Settings) => void) {

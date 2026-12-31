@@ -372,7 +372,7 @@ export class OpenCodeChat implements AgentSession {
   }
 
   private live = (ev: AgentEvent) => emit(this.id, ev);
-  /** OpenCode takes no tools from ATC. */
+  /** Its calls of ATC's own tools, which come in through `serveTools`. */
   readonly calls = new Calls((ev) => this.live(ev));
   private get api(): OpenCodeClient {
     if (!this.server) throw new Error('OpenCode is not running');
@@ -469,6 +469,8 @@ export class OpenCodeChat implements AgentSession {
   }
 
   private shows(events: AgentEvent[]) {
+    // History shows every message under its own id.
+    this.shown.clear();
     if (events.length) this.live({ t: 'history', events });
     if (this.undone) this.live({ t: 'rewound', to: this.undone, redo: true });
     for (const e of events) if (e.t === 'item' && e.item.tool === 'Shell' && !e.item.done && e.item.id.startsWith('sh_')) this.runs(e.item.id, e.item.input ?? '');
@@ -798,14 +800,22 @@ export class OpenCodeChat implements AgentSession {
       this.commanded = this.commanded.filter((c) => c !== asked);
       // The server had it already when it said so before the call failed.
       if (waits || !told) this.unsent({ ...item, sentImages: undefined });
-      if (!this.began) this.live({ t: 'working', on: false });
+      if (!this.began) {
+        this.stop = this.mine = false;
+        this.live({ t: 'working', on: false });
+      }
       this.live({ t: 'error', message: String(e?.message ?? e) });
     });
   }
 
-  /** Before the turn starts, Stop waits for it. */
+  /** Before the turn starts, Stop waits for it. A message the server has not had yet stays unsent. */
   interrupt() {
-    this.stop = !this.began;
+    if (this.waiting.size) {
+      for (const item of this.waiting) this.unsent(item);
+      this.waiting.clear();
+      if (!this.began) this.live({ t: 'working', on: false });
+    }
+    this.stop = !this.began && this.mine;
     if (this.began) void this.api.session.interrupt({ sessionID: this.session }).catch(this.failed("Can't stop"));
   }
 

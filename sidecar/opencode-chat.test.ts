@@ -233,6 +233,46 @@ it('holds a message back until the history is in, which would hide it', async ()
   expect(said.findIndex((e) => e.t === 'session')).toBeLessThan(said.findIndex((e) => e.t === 'item'));
 });
 
+it('leaves a message unsent when Stop comes before the server is there', async () => {
+  let up = () => {};
+  const waits = new Promise<void>((r) => (up = r));
+  const get = fake.api.session.get;
+  fake.api.session.get = async (a: any) => (await waits, get(a));
+  const chat = open({ resume: 'ses_1' });
+  chat.send('hi');
+  chat.interrupt();
+  expect(items()).toMatchObject([{ text: 'hi', error: true }]);
+  up();
+  await ready();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(got('prompt')).toHaveLength(0);
+});
+
+it('does not stop a later turn when Stop is pressed with nothing running', async () => {
+  const chat = open({ resume: 'ses_1' });
+  await ready();
+  chat.interrupt();
+  await event('session.execution.started', { sessionID: 'ses_1' });
+  expect(got('interrupt')).toHaveLength(0);
+});
+
+it('rewinds to a command after the chat was read again', async () => {
+  fake.api.command.list = async () => ({ data: [{ name: 'fix' }] });
+  const chat = open({ resume: 'ses_1' });
+  await ready();
+  chat.send('/fix it');
+  await vi.waitFor(() => expect(got('command')).toHaveLength(1));
+  const item = { type: 'user', payload: { text: 'Fix it' } };
+  await event('session.inbox.enqueued', { sessionID: 'ses_1', inboxID: 'msg_1', item });
+  const staged = () => event('session.revert.staged', { sessionID: 'ses_1', revert: { messageID: 'msg_1' } });
+  await staged();
+  messages = [{ id: 'msg_1', type: 'user', text: 'Fix it', time: { created: 1 } }];
+  await event('session.revert.cleared', { sessionID: 'ses_1' });
+  await vi.waitFor(() => expect(said.some((e) => e.t === 'history')).toBe(true));
+  await staged();
+  expect(said.findLast((e) => e.t === 'rewound')).toMatchObject({ to: 'msg_1' });
+});
+
 it('keeps a question open when the typed answer does not fit it', async () => {
   const chat = open({ resume: 'ses_1' });
   await ready();
