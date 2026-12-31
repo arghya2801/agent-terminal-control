@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -51,6 +52,9 @@ type App struct {
 	cancel       context.CancelFunc
 	lastIndex    string
 	lastSettings string
+	settingsErr  string // why settings.json last failed to load, for the page
+	badCopied    string // the bad settings.json already copied aside; under diskMu
+	unread       bool   // the settings in memory are defaults, and the file has no copy; under diskMu
 	agents       sidecar
 	searches     atomic.Uint64 // the latest transcript search; older ones stop scanning
 	open         string        // the folder from --open, until the page takes it
@@ -177,7 +181,12 @@ func (a *App) load() {
 	}
 	_, e := os.Stat(path)
 	a.firstRun = os.IsNotExist(e)
-	a.settings, _ = core.LoadSettings(path)
+	s, err := a.readSettings()
+	a.unread = err != nil
+	if s == nil {
+		s = core.Defaults()
+	}
+	a.settings = s
 	a.lastSettings = jsonText(a.settings)
 	// Tasks were retired for notes.md (#132). Copy them over once; tasks.json stays on disk.
 	notes := filepath.Join(a.config, "notes.md")
@@ -188,6 +197,73 @@ func (a *App) load() {
 	}
 	b, _ := os.ReadFile(notes)
 	a.notes = string(b)
+}
+
+// readSettings loads settings.json and copies one that does not load aside, so a later save
+// cannot lose it. No settings and no error means the copy was made; an error means it was
+// not, and the file must not be saved over. The caller holds diskMu, except at startup.
+func (a *App) readSettings() (core.Object, error) {
+	path := filepath.Join(a.config, "settings.json")
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return core.Defaults(), nil
+	}
+	read := err == nil
+	var s core.Object
+	if read {
+		if s, err = core.ParseSettings(b); err == nil {
+			return s, nil
+		}
+		if string(b) == a.badCopied {
+			return nil, nil
+		}
+	}
+	message := fmt.Sprintf("settings.json did not load: %v. ", err)
+	if read {
+		bad, e := core.KeepBad(path, b)
+		if e == nil {
+			a.badCopied, err = string(b), nil
+			message += "A copy is in " + bad
+		} else {
+			err = e
+		}
+	}
+	if err != nil {
+		message += "It could not be copied, so ATC will not save over it."
+		err = errors.New(message)
+	}
+	a.mu.Lock()
+	changed := a.settingsErr != message
+	a.settingsErr = message
+	a.mu.Unlock()
+	if changed {
+		a.emit("settings://error", message)
+	}
+	return nil, err
+}
+
+// SettingsError is why settings.json last failed to load, or empty.
+func (a *App) SettingsError() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.settingsErr
+}
+
+// adopt takes settings read from disk as the current ones and tells the page.
+func (a *App) adopt(s core.Object) {
+	a.unread = false
+	a.mu.Lock()
+	text := jsonText(s)
+	changed := text != a.lastSettings
+	if changed {
+		a.settings = s
+		a.lastSettings = text
+	}
+	a.mu.Unlock()
+	if changed {
+		a.emit("settings://updated", s)
+		a.arm()
+	}
 }
 func jsonText(v any) string { b, _ := json.Marshal(v); return string(b) }
 func (a *App) getSettings() core.Object {
@@ -326,19 +402,8 @@ func refreshNeeded(e fsnotify.Event, config, claude, codex string) bool {
 }
 func (a *App) refreshFiles() {
 	a.diskMu.Lock()
-	if s, e := core.LoadSettings(filepath.Join(a.config, "settings.json")); e == nil {
-		a.mu.Lock()
-		text := jsonText(s)
-		changed := text != a.lastSettings
-		if changed {
-			a.settings = s
-			a.lastSettings = text
-		}
-		a.mu.Unlock()
-		if changed {
-			a.emit("settings://updated", s)
-			a.arm()
-		}
+	if s, _ := a.readSettings(); s != nil {
+		a.adopt(s)
 	}
 	if b, e := os.ReadFile(filepath.Join(a.config, "notes.md")); e == nil {
 		a.mu.Lock()
@@ -415,6 +480,16 @@ func (a *App) SettingsSet(settings any) error {
 	if err != nil {
 		return err
 	}
+	onDisk, err := a.readSettings()
+	if err != nil {
+		return err
+	}
+	// The page still holds the defaults from startup, so the file wins over this save.
+	if a.unread && onDisk != nil {
+		a.adopt(onDisk)
+		return errors.New("settings.json has been read now; make the change again")
+	}
+	a.unread = false
 	if e := core.Save(filepath.Join(a.config, "settings.json"), next); e != nil {
 		return e
 	}

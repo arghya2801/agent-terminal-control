@@ -13,6 +13,7 @@ import {
   indexRefresh,
   indexSnapshot,
   settingsGet,
+  settingsError,
   settingsSet,
   notesGet,
   userCss,
@@ -58,6 +59,8 @@ class AppState {
   loadError = $state<string | null>(null);
   /** Any other failure; shown as a dismissable line above the list. */
   error = $state<string | null>(null);
+  /** settings.json did not load; shown at the bottom of the sidebar in either view. */
+  settingsError = $state('');
   /** Bumped on every applied snapshot, so the debug overlay can show whether the
    *  watcher is causing a re-render storm. */
   indexRevision = $state(0);
@@ -218,6 +221,7 @@ export async function initStores() {
     appState.settings = await settingsGet();
     appState.settings.ui.sidebarView = appState.settings.ui.defaultSidebarView === 'sessions' ? 'sessions' : 'open';
     applySettings(appState.settings);
+    appState.settingsError = await settingsError();
     appState.notes = await notesGet();
     applyUserCss(await userCss());
     await loadAccounts();
@@ -239,6 +243,8 @@ export async function initStores() {
     appState.settings = s;
     applySettings(s);
   });
+
+  await listen<string>('settings://error', (e) => (appState.settingsError = e));
 
   // notes.md edited outside the app.
   await listen<string>(EVENT_NOTES_UPDATED, (t) => (appState.notes = t));

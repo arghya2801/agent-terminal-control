@@ -109,6 +109,12 @@ func Save(path string, v any) error {
 	return WriteFile(path, b)
 }
 
+// KeepBad copies a file that does not load to path.bad-<time>, before anything writes over it.
+func KeepBad(path string, b []byte) (string, error) {
+	bad := path + ".bad-" + time.Now().Format("20060102-150405.000")
+	return bad, WriteFile(bad, b)
+}
+
 // WriteFile replaces path atomically.
 func WriteFile(path string, b []byte) error {
 	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {

@@ -74,6 +74,8 @@ export function indexSnapshot(): Promise<IndexSnapshot> { return App.IndexScan(f
 export function indexRefresh(force = false): Promise<IndexSnapshot> { return App.IndexScan(force); }
 
 export function settingsGet(): Promise<Settings> { return App.SettingsGet() as unknown as Promise<Settings>; }
+/** Why settings.json last failed to load, or ''. */
+export function settingsError(): Promise<string> { return App.SettingsError(); }
 
 export function settingsSet(settings: Settings): Promise<void> { return App.SettingsSet(settings); }
 

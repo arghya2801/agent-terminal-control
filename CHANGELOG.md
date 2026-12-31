@@ -6,6 +6,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+### Fixed
+- A settings.json that does not load is no longer replaced with defaults: ATC keeps a copy next to it and says why it did not load. (#460)
+
 ## [0.8.5-beta] - 2026-12-29
 
 ### Added
