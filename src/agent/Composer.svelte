@@ -2,16 +2,20 @@
   import { untrack, type Snippet } from 'svelte';
   import Icon from '../lib/Icon.svelte';
   import { markUsed, matchCommands, typedCommand, type Sigil } from './commands';
+  import { IMAGE_TYPES, toUrl } from './files';
   import { appState } from '../lib/stores.svelte';
   import { putAside, stash, takeOut, type Attached } from './stash.svelte';
   import { splitQuotes, withQuotes } from './work';
   import type { Command } from '../../sidecar/protocol';
 
-  let { text = $bindable(''), quotes = $bindable([]), name, history, hints = true, sigils, commands, ready = true, working, waiting = false, disabled, suggestion = null, onDismiss, onSend, onSendNow, onStop, onFiles, onInput, onCycleMode, toolbar }: {
+  let { text = $bindable(''), quotes = $bindable([]), images = $bindable([]), name, history, hints = true, sigils, commands, ready = true, working, waiting = false, disabled, opencode = false, suggestion = null, onDismiss, onSend, onSendNow, onStop, onFiles, onInput, onCycleMode, toolbar }: {
     /** What is in the box; a rewind puts its prompt back here. */
     text?: string;
     /** Cited text, shown above the box and sent in front of the message. */
     quotes?: string[];
+    /** Files to send with it, one copy each, as a data URL: it shows here and in the chat, and
+     *  is sent as is. */
+    images?: Attached[];
     name: string;
     /** Earlier prompts, oldest first: Up and Down walk them from an empty box. */
     history: string[];
@@ -26,6 +30,8 @@
     /** A card above waits for an answer. */
     waiting?: boolean;
     disabled: boolean;
+    /** It takes other files than images, and runs `!command`. */
+    opencode?: boolean;
     /** What Claude expects you to say next, shown in the empty box: Tab takes it, Esc drops it. */
     suggestion?: string | null;
     onDismiss?: () => void;
@@ -51,8 +57,6 @@
   let dismissed = $state(false);
   let chordAt = 0;
 
-  /** One copy each, as a data URL: it shows here and in the chat, and is sent as is. */
-  let images = $state<Attached[]>([]);
   const filled = $derived(!!text.trim() || quotes.length > 0 || images.length > 0);
 
   const typed = $derived(typedCommand(text, caret, sigils));
@@ -136,38 +140,33 @@
         localStorage.setItem(RECENT, JSON.stringify(recent));
       } catch {}
     }
-    (now && onSendNow ? onSendNow : onSend)(withQuotes(quotes, text.trim()), images.map((i) => i.url));
+    const said = [withQuotes(quotes, text.trim()), images.map((i) => i.url)] as const;
+    // First, since /undo puts a message in the box.
     clear();
+    (now && onSendNow ? onSendNow : onSend)(...said);
   }
 
   /** Pictures to send with the message: pasted, or dropped on the box. */
   let problem = $state('');
+  // Left from before the chat moved to an agent that takes images only.
+  $effect(() => {
+    const kept = opencode ? images : images.filter((i) => i.url.startsWith('data:image/'));
+    if (kept.length === images.length) return;
+    problem = `${name} takes only images, so ${images.length - kept.length > 1 ? 'the other files were' : 'the other file was'} removed`;
+    images = kept;
+  });
   let dragging = $state(false);
   let picker = $state<HTMLInputElement>();
-  // What both CLIs' models take, and the API's size limit for one image.
-  const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-  const MAX = 5 * 1024 * 1024;
   async function attach(files: File[]) {
     problem = '';
     for (const f of files) {
-      if (!TYPES.includes(f.type)) {
-        problem = `${f.name || 'That file'} is not a PNG, JPEG, GIF or WebP image`;
-        continue;
-      }
-      if (f.size > MAX) {
-        problem = `${f.name || 'That image'} is over 5 MB`;
-        continue;
-      }
-      const url = await new Promise<string>((done) => {
-        const r = new FileReader();
-        r.onload = () => done(String(r.result));
-        r.readAsDataURL(f);
-      });
-      images = [...images, { url, name: f.name || 'pasted image' }];
+      const r = await toUrl(f, opencode).catch(() => ({ problem: `${f.name} can't be read` }));
+      if ('problem' in r) problem = r.problem;
+      else images = [...images, { url: r.url, name: f.name || 'pasted image' }];
     }
   }
   function onPaste(e: ClipboardEvent) {
-    const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+    const files = [...(e.clipboardData?.files ?? [])].filter((f) => opencode || f.type.startsWith('image/'));
     if (!files.length) return;
     e.preventDefault();
     void attach(files);
@@ -314,7 +313,7 @@
       <!-- Unkeyed: the same image pasted twice has the same URL. -->
       {#each images as img, i}
         <figure>
-          <img src={img.url} alt={img.name} />
+          {#if img.url.startsWith('data:image/')}<img src={img.url} alt={img.name} />{:else}<span class="paper" title={img.name}><Icon name="file" size={14} /><span>{img.name}</span></span>{/if}
           <button class="remove" onclick={() => (images = images.filter((_, j) => j !== i))} aria-label="Remove {img.name}" title="Remove">×</button>
         </figure>
       {/each}
@@ -335,6 +334,10 @@
         {/each}
       </ul>
       <div class="keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to bring back <kbd>Del</kbd> to delete <kbd>Esc</kbd> to close</div>
+    </div>
+  {:else if opencode && text.startsWith('!')}
+    <div class="menu" role="status">
+      <div class="keys note"><kbd>Enter</kbd> runs this in the project's folder. The agent sees the output with your next message.</div>
     </div>
   {:else if menu.length}
     <div class="menu">
@@ -378,8 +381,8 @@
     aria-activedescendant={menu.length ? `${uid}-${pick}` : undefined}
   ></textarea>
   <div class="bar">
-    <button class="attach" onclick={() => picker?.click()} {disabled} title="Attach images (or paste or drop them)" aria-label="Attach images"><Icon name="image" size={15} /></button>
-    <input type="file" accept={TYPES.join(',')} multiple hidden bind:this={picker} onchange={(e) => (void attach([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
+    <button class="attach" onclick={() => picker?.click()} {disabled} title="Attach {opencode ? 'files' : 'images'} (or paste or drop them)" aria-label="Attach {opencode ? 'files' : 'images'}"><Icon name={opencode ? 'file' : 'image'} size={15} /></button>
+    <input type="file" accept={opencode ? null : IMAGE_TYPES.join(',')} multiple hidden bind:this={picker} onchange={(e) => (void attach([...(e.currentTarget.files ?? [])]), (e.currentTarget.value = ''))} />
     {#if stash.list.length}<button class="stashed" onmousedown={(e) => e.preventDefault()} onclick={toggleStash} {disabled} aria-expanded={listing} title="Stashed prompts (Ctrl+S in an empty box)">{stash.list.length} stashed</button>{/if}
     {@render toolbar?.()}
     <div class="grow"></div>
@@ -470,6 +473,27 @@
     object-fit: cover;
     border-radius: calc(6px * var(--radius-scale, 1));
     border: 1px solid var(--border);
+  }
+  .paper {
+    display: flex;
+    box-sizing: border-box;
+    height: 56px;
+    max-width: 200px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: calc(6px * var(--radius-scale, 1));
+    font-size: calc(12px * var(--chat-scale, 1));
+  }
+  .paper > :global(svg) {
+    flex: none;
+    color: var(--fg-dim);
+  }
+  .paper span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .remove {
     position: absolute;

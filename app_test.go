@@ -245,8 +245,11 @@ func TestLinksAndCommands(t *testing.T) {
 	if e := a.PtyWrite("missing", ""); e == nil {
 		t.Fatal("missing terminal accepted")
 	}
-	if _, e := a.AgentCommand("wrong", "", false, ""); e == nil {
+	if _, e := a.AgentCommand("wrong", "", false, "", true); e == nil {
 		t.Fatal("invalid provider accepted")
+	}
+	if cmd, e := a.AgentCommand("opencode", "", false, "it's", false); e != nil || !strings.HasSuffix(cmd, " --prompt 'it''s'") {
+		t.Fatal(cmd, e)
 	}
 	if e := a.OpenInExplorer(os.Args[0]); e == nil {
 		t.Fatal("opened a file, which would run it")

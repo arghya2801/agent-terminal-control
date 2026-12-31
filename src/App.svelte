@@ -4,7 +4,7 @@
   import { cubicOut } from 'svelte/easing';
   import ProviderPicker from './lib/ProviderPicker.svelte';
   import SetupPanel from './settings/SetupPanel.svelte';
-  import { enabledAgents, providerName, sessionKey } from './lib/agents';
+  import { AGENTS, enabledAgents, providerName, sessionKey } from './lib/agents';
   import { checkClis } from './lib/clis.svelte';
   import InlineRename from './lib/InlineRename.svelte';
   import TabBar from './tabs/TabBar.svelte';
@@ -31,6 +31,7 @@
     requestPermission,
     sendNotification,
     pageZoom,
+    saveText,
     listen,
   } from './lib/desktop';
   import {
@@ -96,14 +97,19 @@
     unsplit,
     openAgentTab,
     setAgentTitle,
+    sendText,
     pressEsc,
     markDone,
     restoreStopped,
     type AttentionReason,
     type Tab,
+    parked,
   } from './terminal/manager';
   import AgentView from './agent/AgentView.svelte';
-  import { agents, contextOf, interrupt, startAgent, whenClosed } from './agent/agent.svelte';
+  import { agents, ask, contextOf, interrupt, startAgent, whenClosed } from './agent/agent.svelte';
+  import { markdownOf } from './agent/export';
+  import { attachments, drafts } from './agent/quotes.svelte';
+  import type { Attached } from './agent/stash.svelte';
   import { planLimits, sessionLimit } from './lib/plan';
   import { actionList, chordFor, matchChord, type Action } from './lib/keymap';
   import CommandPalette, { type Command, type CommandAction } from './lib/CommandPalette.svelte';
@@ -115,6 +121,7 @@
   import { projectKey } from './lib/paths';
   import { handoffPrompt, resolveSessions, type TabRef } from './lib/sessions';
   import { zoomLabel } from './lib/zoom';
+  import type { ChatItem } from '../sidecar/protocol';
   import type { Account, AgentProvider, Project, SessionMeta, TabKey, TabSummary } from './types';
   import { describeThreads } from './lib/about.svelte';
   import { markTitle, tabMark, type SessionMark } from './lib/format';
@@ -171,23 +178,40 @@
     }
   });
 
+  $effect(() => {
+    if (restoring || !activeKey) return;
+    const start = parked.get(activeKey);
+    parked.delete(activeKey);
+    if (start) untrack(() => start());
+  });
+
   /**
-   * An agent tab: Claude or Codex as ATC's chat over the sidecar, or with `terminal` (by
-   * default the setting) the CLI's own TUI in a terminal. `session` resumes one; `task` is
-   * the first message.
+   * An agent tab: ATC's chat over the sidecar, or with `terminal` (by default the setting)
+   * the CLI's own TUI in a terminal. `session` resumes one; `task` is the first message.
    */
-  async function openAgent(key: TabKey, title: string, cwd: string, projectKey: string | null, provider: AgentProvider, o: { session?: string | null; chat?: boolean; task?: string; terminal?: boolean; account?: string; model?: string; resumeAt?: number } = {}) {
+  async function openAgent(key: TabKey, title: string, cwd: string, projectKey: string | null, provider: AgentProvider, o: { session?: string | null; chat?: boolean; task?: string; terminal?: boolean; account?: string; model?: string; effort?: string; mode?: string; resumeAt?: number } = {}) {
     if (o.chat) chatTabs.add(key);
     const account = provider === 'claude' ? (o.account ?? accountFor(o.session ? `claude:${o.session}` : null)) : '';
-    if (o.terminal ?? appState.settings?.ui.agentView === 'terminal') {
+    const isNew = !getTab(key);
+    // One left by a tab closed before it was shown.
+    if (isNew) parked.delete(key);
+    const park = provider === 'opencode' && restoring;
+    // OpenCode's terminal can't start read-only: only a session made by the chat is.
+    const chatOnly = provider === 'opencode' && o.chat && !o.session;
+    if (!chatOnly && (o.terminal ?? appState.settings?.ui.agentView === 'terminal')) {
+      const command = (task?: string) => agentCommand(provider, session, o.chat, task);
       // A new session is found by what was not there before it started.
-      const known = o.session ? [] : appState.index.projects.flatMap((p) => p.sessions.map(sessionKey));
-      await guard(async () => openTab(key, title, { cwd, account, initialCommand: await agentCommand(provider, o.session ?? null, o.chat, o.task) }, projectKey, provider, known));
+      const session = o.session ?? null;
+      const known = session ? [] : appState.index.projects.flatMap((p) => p.sessions.map(sessionKey));
+      await guard(async () => {
+        await openTab(key, title, { cwd, account, initialCommand: park ? null : await command(o.task) }, projectKey, provider, known);
+        if (isNew && park) parked.set(key, (task) => void guard(async () => sendText(key, await command(task))));
+      });
       return;
     }
-    const isNew = !getTab(key);
     openAgentTab(key, title, cwd, projectKey, provider, account);
-    if (isNew) void startAgent(key, provider, cwd, { ...o, account });
+    const start = (task = o.task) => void startAgent(key, provider, cwd, { ...o, task, account });
+    if (isNew) park ? parked.set(key, start) : start();
   }
 
   /** What the switch warning is about; null when it is not showing. */
@@ -305,7 +329,7 @@
       };
       const done = { ...(t.done ? { done: true as const } : {}), ...(t.stoppedAt ? { since: t.stoppedAt } : {}), ...(t.startedBy ? { startedBy: t.startedBy.title } : {}) };
       const sessionId = sessionIdOf(t);
-      if (sessionId && t.cwd) return { kind: 'session', provider: t.provider ?? 'claude', sessionId, cwd: t.cwd, ...common, ...done, ...(agents[t.key]?.resumeAt ? { resumeAt: agents[t.key].resumeAt! } : {}) };
+      if (sessionId && t.cwd) return { kind: 'session', provider: t.provider ?? 'claude', sessionId, cwd: t.cwd, ...common, ...done, ...(agents[t.key]?.resumeAt ? { resumeAt: agents[t.key].resumeAt! } : {}), ...(t.provider === 'opencode' && !t.term && t.autoTitle ? { title: t.autoTitle } : {}) };
       if (t.provider && t.cwd) return { kind: 'agent', provider: t.provider, cwd: t.cwd, ...common, ...done };
       return { kind: 'shell', cwd: t.cwd, project: t.key.startsWith('project:'), projectKey: t.projectKey, customTitle: t.customTitle };
     });
@@ -341,6 +365,7 @@
           .flatMap((p) => p.sessions)
           .find((s) => s.id === t.sessionId && s.provider === t.provider)?.label;
         await openAgent(key, label ?? providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { session: t.sessionId, chat: t.chat, terminal: !!t.terminal, account: t.account, resumeAt: t.resumeAt });
+        if (t.title) setAgentTitle(key, t.title);
       } else if (t.kind === 'agent') {
         counter += 1;
         key = t.chat ? `agent:${t.provider}:chat-${counter}` : `agent:${t.provider}:${counter}`;
@@ -610,6 +635,51 @@
     }
   }
 
+  /** A copy of an OpenCode chat in a new tab, whole or up to before one of your messages,
+   *  which then waits in the new tab's box. */
+  function forkChat(key: TabKey, before?: ChatItem) {
+    const t = getTab(key);
+    if (!t?.cwd) return;
+    const { cwd, projectKey: pk } = t;
+    void guard(async () => {
+      const f = await ask<{ id: string; title: string }>(key, 'fork', before?.turn ? { before: before.turn } : {});
+      const next: TabKey = `session:opencode:${f.id}`;
+      if (before?.text) drafts[next] = before.text;
+      await openAgent(next, f.title, cwd, pk, 'opencode', { session: f.id, chat: chatTabs.has(key), terminal: false });
+    });
+  }
+
+  /** Reopens a chat that has not started yet in another folder. */
+  function moveTo(key: TabKey, cwd: string, text: string, images: Attached[]) {
+    const t = getTab(key);
+    if (!t?.provider) return;
+    const { provider, projectKey: pk, account } = t;
+    const title = displayTitle(t);
+    const chat = chatTabs.has(key);
+    const { model, mode, effort } = agents[key];
+    void guard(async () => {
+      await closeTab(key);
+      await whenClosed(key);
+      counter += 1;
+      const next: TabKey = chat ? `agent:${provider}:chat-${counter}` : `agent:${provider}:${counter}`;
+      drafts[next] = text;
+      attachments[next] = images;
+      await openAgent(next, title, cwd, pk, provider, { chat, account, terminal: false, model: model ?? undefined, mode: mode ?? undefined, effort: effort ?? undefined });
+    });
+  }
+
+  function exportChat(key: TabKey, as: 'md' | 'json') {
+    const t = getTab(key);
+    if (!t?.provider || !agents[key]) return;
+    const title = displayTitle(t);
+    const name = providerName(t.provider);
+    void guard(async () => {
+      const text = as === 'json' ? await ask<string>(key, 'export') : markdownOf(title, name, agents[key].items);
+      const file = title.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').trim().slice(0, 80) || 'chat';
+      await saveText({ defaultPath: `${file}.${as}`, filters: [{ name: as === 'json' ? 'JSON' : 'Markdown', extensions: [as] }] }, text);
+    });
+  }
+
   /** Ask an agent, or with `chat` chat with one, in the scratch directory. */
   function inScratch(provider: AgentProvider, chat = false) {
     void guard(async () => {
@@ -818,6 +888,14 @@
     setTimeout(focusActiveTerminal);
   }
 
+  /** `opencode auth login` in a tab of its own; OpenCode asks for the provider there. */
+  async function connectProvider() {
+    page = null;
+    counter += 1;
+    const key: TabKey = `plain:${counter}`;
+    await guard(async () => openTab(key, 'Connect a provider', { cwd: null, initialCommand: `${await agentCommand('opencode', null)} auth login` }));
+  }
+
   /** Get a token (#252): `claude setup-token` in a tab of its own. The token it prints goes
    *  back to Settings, filled in, to check against the tab and save. */
   async function signIn(a: Account) {
@@ -876,19 +954,15 @@
   // --- command palette
   let paletteOpen = $state(false);
   /** Right-click in the Open view (#253): a project per row, the most recently used first,
-   *  with Claude, Codex and a shell as buttons; or any folder, picked first. */
+   *  with the agents and a shell as buttons; or any folder, picked first. */
   let launcher = $state(false);
   function launchActions(project: () => Project | null | Promise<Project | null>): CommandAction[] {
     const go = (open: (p: Project) => unknown) => async () => {
       const p = await project();
       if (p) void open(p);
     };
-    const agents: Record<AgentProvider, CommandAction> = {
-      claude: { label: 'Claude', icon: 'claude', colour: 'var(--claude)', run: go((p) => newAgentIn(p, 'claude')) },
-      codex: { label: 'Codex', icon: 'codex', colour: 'var(--codex)', run: go((p) => newAgentIn(p, 'codex')) },
-    };
     return [
-      ...enabledAgents(appState.settings).map((p) => agents[p]),
+      ...enabledAgents(appState.settings).map((a): CommandAction => ({ label: providerName(a), icon: a, colour: `var(--${a})`, run: go((p) => newAgentIn(p, a)) })),
       { label: 'Shell', icon: 'terminal', colour: 'var(--accent)', run: go(newShellIn) },
     ];
   }
@@ -942,12 +1016,11 @@
     const on = enabledAgents(appState.settings);
     const extras: Command[] = [
       { id: 'x:folder', label: 'Open a folder…', detail: 'Pick a folder, then an agent', icon: 'folder', run: () => void openFolder() },
-      { id: 'x:claude', label: 'Ask Claude', detail: 'In the scratch directory', icon: 'claude', run: () => askAgent('claude') },
-      { id: 'x:codex', label: 'Ask Codex', detail: 'In the scratch directory', icon: 'codex', run: () => askAgent('codex') },
-      { id: 'x:chat-claude', label: 'Chat with Claude', detail: 'No tools or MCP servers: it cannot run commands or touch files', icon: 'claude', run: () => inScratch('claude', true) },
-      { id: 'x:chat-codex', label: 'Chat with Codex', detail: 'Read-only sandbox: its commands cannot change files', icon: 'codex', run: () => inScratch('codex', true) },
+      ...on.map((p): Command => ({ id: `x:${p}`, label: `Ask ${providerName(p)}`, detail: 'In the scratch directory', icon: p, run: () => askAgent(p) })),
+      ...on.map((p): Command => ({ id: `x:chat-${p}`, label: `Chat with ${providerName(p)}`, detail: AGENTS[p].chatDetail, icon: p, run: () => inScratch(p, true) })),
+      ...(enabledAgents(appState.settings).includes('opencode') ? [{ id: 'x:connect', label: 'Connect a provider', detail: "Sign in to a model provider or add its key, for OpenCode's models", icon: 'opencode' as const, run: () => void connectProvider() }] : []),
       { id: 'x:update', label: 'Check for updates', detail: 'Download and install a newer ATC', icon: 'chevron', run: () => void sidebar?.checkForUpdates() },
-    ].filter((c) => !/claude|codex/.test(c.id) || on.some((p) => c.id.endsWith(p))) as Command[];
+    ];
     const pages: Command[] = [
       { id: 'g:usage', label: 'Usage and spend', icon: 'usage', chord: chordFor('openUsage'), run: openUsage },
       { id: 'g:settings', label: 'Settings', icon: 'settings', chord: chordFor('openSettings'), run: () => (page = 'settings') },
@@ -1007,7 +1080,7 @@
       void closeTab(key);
       return;
     }
-    const agent = tab.provider && /codex|claude|node/i.test(running);
+    const agent = tab.provider && /claude|codex|opencode|node/i.test(running);
     closing = { key, title: displayTitle(tab), what: agent ? `${providerName(tab.provider!)} session` : running };
   }
 
@@ -1428,6 +1501,8 @@
         onRenameTab={startRename}
         sessions={tabToSession}
         onCopySession={copySessionId}
+        onExport={exportChat}
+        onFork={forkChat}
         onNameSessions={nameSessionsAndTabs}
         onProjectFiles={openFiles}
         onFreshFrom={freshFrom}
@@ -1495,7 +1570,7 @@
       {@const tab = t.provider ? getTab(t.key) : undefined}
       {#if tab && !tab.term && t.provider}
         <div use:portal={tab.container}>
-          <AgentView tabKey={t.key} provider={t.provider} cwd={t.cwd} queued={t.queued} ctx={contextOf(t.key, tabToSession.get(t.key))} lastMs={sessionMtimes.get(tabToSession.get(t.key) ?? '')} onTerminal={() => requestSwitch(t.key)} onNewSession={(m) => newSessionOn(t.key, m)} />
+          <AgentView tabKey={t.key} provider={t.provider} cwd={t.cwd} queued={t.queued} ctx={contextOf(t.key, tabToSession.get(t.key))} lastMs={sessionMtimes.get(tabToSession.get(t.key) ?? '')} onTerminal={() => requestSwitch(t.key)} onNewSession={(m) => newSessionOn(t.key, m)} onFork={(p) => forkChat(t.key, p)} onWorktree={(dir, text, images) => moveTo(t.key, dir, text, images)} />
         </div>
       {/if}
     {/each}
@@ -1611,7 +1686,7 @@
 
   <!-- Popups, outside everything they make inert. -->
   {#if page === 'settings'}
-    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} project={activeProject()?.path ?? ''} section={settingsAt} openIds={tabs.flatMap((t) => tabToSession.get(t.key)?.split(':')[1] ?? [])} />
+    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} onConnect={connectProvider} project={activeProject()?.path ?? ''} section={settingsAt} openIds={tabs.flatMap((t) => tabToSession.get(t.key)?.split(':')[1] ?? [])} />
   {:else if page === 'setup'}
     <SetupPanel onClose={() => (page = null)} onSettings={() => (page = 'settings')} />
   {:else if page === 'shortcuts'}
