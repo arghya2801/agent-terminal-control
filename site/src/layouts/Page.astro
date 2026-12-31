@@ -1,0 +1,47 @@
+---
+import '@fontsource/b612/latin-400.css';
+import '@fontsource/b612/latin-700.css';
+import '@fontsource/b612-mono/latin-400.css';
+import '../global.css';
+import logo from '../../../assets/atc-logo.svg?url';
+import { cssVariables } from '../../../src/lib/theme';
+import { home, repo, siteTheme } from '../themes';
+
+const { title, description } = Astro.props;
+const vars = Object.entries(cssVariables(siteTheme)).map(([k, v]) => `${k}:${v}`).join(';');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <link rel="icon" type="image/svg+xml" href={logo} />
+    <meta name="theme-color" content={siteTheme.background} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={new URL(`${home}og.png`, Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <style is:inline set:html={`:root{${vars}}`}></style>
+  </head>
+  <body>
+    <nav class="wrap" aria-label="Main">
+      <a class="brand" href={home}><img src={logo} width="28" height="28" alt="" />ATC</a>
+      <a href={`${home}screenshots/`}>Screenshots</a>
+      <a href={`${home}#themes`}>Themes</a>
+      <a class="extra" href={`${repo}/blob/main/CHANGELOG.md`}>Changelog</a>
+      <a href={repo}>GitHub</a>
+    </nav>
+
+    <main><slot /></main>
+
+    <footer class="wrap">
+      <p>ATC is an independent project. It is not made or endorsed by Anthropic or OpenAI.</p>
+      <p><a href={`${repo}/issues`}>Report a problem</a></p>
+    </footer>
+  </body>
+</html>

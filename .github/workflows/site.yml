@@ -1,0 +1,57 @@
+# Builds site/ and deploys it to GitHub Pages. The page reads the latest release when it
+# is built, so publishing a release rebuilds it.
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'src/lib/**', 'src/themes/**', 'assets/**', '.github/workflows/site.yml']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: site-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  # Pages only accepts deploys from main, and a release runs on its tag.
+  rebuild:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run site.yml --ref main -R ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  deploy:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+        working-directory: site
+      - run: bun run build
+        working-directory: site
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/dist
+      - id: deploy
+        uses: actions/deploy-pages@v5
