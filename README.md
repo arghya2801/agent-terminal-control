@@ -155,7 +155,8 @@ results from that move.
   memory and disk. The pull request needs the GitHub CLI. Its rows open pages over the chat.
   Changes shows everything uncommitted; comment on lines there and send the comments to the
   agent in one message. Subagents lists a chat's subagents, nested ones too; click one to read
-  its conversation while it runs
+  its conversation while it runs. Instructions and memory edits the project's CLAUDE.md,
+  AGENTS.md, rules and memory as formatted text
 - Claude and Codex can draw charts, diagrams and small interactive pages in the chat, and read
   ATC's version and logs when you ask about ATC. Settings > Agents > ATC tools turns this off
 - With your permission they also start other Claude and Codex agents as tabs, up to three working

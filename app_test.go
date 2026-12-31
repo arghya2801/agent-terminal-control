@@ -547,6 +547,20 @@ func TestConfigFiles(t *testing.T) {
 	if len(got) != 9 || got[0].Path != filepath.Join(claude, "settings.json") || got[0].Exists || got[4].Label != "ATC styles" || got[5].Path != filepath.Join(proj, "CLAUDE.md") || !got[5].Exists {
 		t.Fatal(got)
 	}
+	for _, f := range []string{".claude/CLAUDE.md", ".claude/rules/go/tests.md", "web/CLAUDE.md", "node_modules/x/CLAUDE.md", "AGENTS.override.md"} {
+		p := filepath.Join(proj, f)
+		os.MkdirAll(filepath.Dir(p), 0700)
+		os.WriteFile(p, nil, 0600)
+	}
+	groups := map[string]string{}
+	for _, f := range a.ConfigFiles(proj) {
+		groups[f.Label] = f.Group
+	}
+	for label, group := range map[string]string{"Project instructions": "This project", "Project instructions, in .claude": "This project", "Rule: go/tests": "This project", "Codex override": "This project", "web/CLAUDE.md": "Subfolders", "node_modules/x/CLAUDE.md": "", "Memory: MEMORY": "Memory"} {
+		if groups[label] != group {
+			t.Errorf("%s is under %q, want %q", label, groups[label], group)
+		}
+	}
 	if e := a.CreateConfigFile("", got[0].Path); e != nil {
 		t.Fatal(e)
 	}

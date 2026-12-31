@@ -14,6 +14,8 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - The right sidebar is now only the overview. It is narrower and open by default. (#449)
 - Changes and subagents open as pages over the chat. (#458)
 - HTML pages, images and CSV files preview in the chat, with a button to enlarge them. (#458)
+- Instructions and memory is a full page with a formatted Markdown editor. Source shows the plain text. Saving changes only the blocks you edited. (#447)
+- Instructions and memory also finds .claude/CLAUDE.md, rules in subfolders, your own rules, CLAUDE.md and AGENTS.md files in the folders above and below the project, AGENTS.override.md, and a worktree's shared memory. (#447)
 
 ### Fixed
 - A settings.json that does not load is no longer replaced with defaults: ATC keeps a copy next to it and says why it did not load. (#460)

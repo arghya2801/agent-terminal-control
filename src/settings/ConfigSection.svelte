@@ -4,8 +4,7 @@
   import { configFiles, createConfigFile, readTextFile } from '../lib/ipc';
   import type { ConfigFile } from '../types';
 
-  /** `only`: just the project's files, for its own dialog (#388). */
-  let { extra = $bindable([]), project = '', only = false }: { extra?: string[]; project?: string; only?: boolean } = $props();
+  let { extra = $bindable([]), project = '' }: { extra?: string[]; project?: string } = $props();
   let found = $state<ConfigFile[]>([]);
   let exists = $state<Record<string, boolean>>({});
   let editing = $state('');
@@ -13,7 +12,7 @@
   let error = $state('');
 
   async function refresh() {
-    found = (await configFiles(project).catch(() => [])).filter((f) => !only || f.project);
+    found = await configFiles(project).catch(() => []);
     for (const p of extra) exists[p] = await readTextFile(p).then(() => true, () => false);
   }
   onMount(() => void refresh());
@@ -58,12 +57,10 @@
       {#key f.path}<FileEditor path={f.path} onClose={() => (editing = '')} />{/key}
     {/if}
   {/each}
-  {#if !only}
   <div class="row">
     <input class="wide" placeholder="Add a file by its full path" aria-label="Add a config file" bind:value={adding} onkeydown={(e) => e.key === 'Enter' && add()} />
     <button class="btn" onclick={add}>Add</button>
   </div>
-  {/if}
   {#if error}<p class="err">{error}</p>{/if}
 </div>
 
