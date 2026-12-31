@@ -22,7 +22,6 @@ export const HIDEABLE: { area: string; items: { id: string; label: string }[] }[
       { id: 'view-switcher', label: 'Sessions and Open switch' },
       { id: 'sidebar-search', label: 'Search box' },
       { id: 'task-box', label: 'Task box' },
-      { id: 'notes-pane', label: 'Notes' },
       { id: 'update-banner', label: 'Update notice' },
     ],
   },

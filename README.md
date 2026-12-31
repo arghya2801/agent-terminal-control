@@ -212,9 +212,6 @@ results from that move.
   type one line into all of them from the bar at the bottom
 - `Ctrl+Shift+J` goes to the agent that has waited longest. `Ctrl+Shift+G` shows every
   tab at once; click one to go to it
-- A notes pad under the list, stored as `notes.md`: raw Markdown while you type, rendered
-  when you click away, with checkboxes you can tick in place. Click its header to
-  collapse it; drag its top edge to resize
 
 **Terminal**
 - Tabs, each a separate PowerShell process, reopened on the next launch. By default there is
@@ -514,7 +511,7 @@ A malformed file is ignored rather than overwritten; the app keeps its current s
 
 Beside it:
 
-- **`notes.md`** holds the notes pad. Edits made in another editor apply live. On first run
+- **`notes.md`** held the notes pad, which the app no longer shows. The file stays. On first run
   it is filled from `tasks.json`, if there is one; that file is left in place and no longer
   read.
 - **`themes/`** takes extra themes as JSON files, in the shape Windows Terminal and VS Code
