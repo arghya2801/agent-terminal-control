@@ -21,6 +21,7 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - Give an agent a secret before it asks, with the key button under the message box. The message gets the path of a file, never the value. A new value goes into the same file, so the agent does not have to ask again. (#445)
 
 ### Changed
+- Free disk space is its own page, no longer in Settings. Open it from the overview or the command palette.
 - The right sidebar is now only the overview. It is narrower and open by default. (#449)
 - Changes and subagents open as pages over the chat. (#458)
 - HTML pages, images and CSV files preview in the chat, with a button to enlarge them. (#458)

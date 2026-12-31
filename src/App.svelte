@@ -19,6 +19,7 @@
   import FindBar from './terminal/FindBar.svelte';
   import SettingsPanel from './settings/SettingsPanel.svelte';
   import UsagePanel from './usage/UsagePanel.svelte';
+  import StoragePage from './usage/StoragePage.svelte';
   import ShortcutsPanel from './settings/ShortcutsPanel.svelte';
   import ConfirmDialog from './lib/ConfirmDialog.svelte';
   import Icon from './lib/Icon.svelte';
@@ -390,16 +391,12 @@
   }
   let showDebug = $state(false);
   let showFind = $state(false);
-  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup' | 'files';
+  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup' | 'files' | 'storage';
   let page = $state<PageName | null>(null);
-  let settingsAt = $state<string | undefined>();
   function openStorage() {
-    settingsAt = 's-storage';
-    page = 'settings';
+    side.page = null;
+    page = 'storage';
   }
-  $effect(() => {
-    if (page !== 'settings') settingsAt = undefined;
-  });
   /** Settings, setup and shortcuts open over the whole app, which waits behind them. */
   const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup');
   /** The folder of the tab in front. */
@@ -448,7 +445,7 @@
   const toggleSide = () => (side.open = !side.open);
   // One page at a time over the chat, but for a preview, which goes on top.
   $effect(() => {
-    if (side.page) untrack(() => (page === 'usage' || page === 'files') && (page = null));
+    if (side.page) untrack(() => (page === 'usage' || page === 'files' || page === 'storage') && (page = null));
   });
   function startViewerResize(e: PointerEvent) {
     const from = viewerWidth;
@@ -1589,6 +1586,9 @@
     {#if page === 'files' && filesOf}
       <ProjectFiles {...filesOf} onClose={() => (page = null)} />
     {/if}
+    {#if page === 'storage'}
+      <StoragePage openIds={tabs.flatMap((t) => tabToSession.get(t.key)?.split(':')[1] ?? [])} onClose={() => (page = null)} />
+    {/if}
     <SidePages tab={shown} changes={shown ? changes[shown.key] : null} />
     {#if showFind}
       <FindBar onClose={() => (showFind = false)} />
@@ -1681,7 +1681,7 @@
 
   <!-- Popups, outside everything they make inert. -->
   {#if page === 'settings'}
-    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} onConnect={connectProvider} project={activeProject()?.path ?? ''} section={settingsAt} openIds={tabs.flatMap((t) => tabToSession.get(t.key)?.split(':')[1] ?? [])} />
+    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} onConnect={connectProvider} project={activeProject()?.path ?? ''} />
   {:else if page === 'setup'}
     <SetupPanel onClose={() => (page = null)} onSettings={() => (page = 'settings')} />
   {:else if page === 'shortcuts'}
