@@ -68,11 +68,10 @@ func Defaults() Object {
 		"codex":  Object{"enabled": true, "command": "codex", "args": []any{}, "chatArgs": []any{"--sandbox", "read-only"}, "resumeArgs": []any{"resume", "{session}"}, "homeDir": nil, "defaultEffort": "medium"},
 	}
 }
+
+// Merge lays src over dst. Keys dst lacks are kept: a newer ATC sharing the file wrote them.
 func Merge(dst, src Object) {
 	for k, v := range src {
-		if _, ok := dst[k]; !ok {
-			continue
-		}
 		if m, ok := v.(map[string]any); ok {
 			if d, ok := dst[k].(map[string]any); ok {
 				if k == "names" || k == "sessionNames" || k == "sessionAccounts" || k == "keys" || k == "projectThemes" || k == "profiles" || k == "snoozed" {

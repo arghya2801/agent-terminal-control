@@ -112,6 +112,23 @@ func TestSettingsUnreadAtStartupAreNotSavedOver(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+func TestASaveKeepsSettingsThisVersionDoesNotKnow(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ATC_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "settings.json")
+	os.WriteFile(path, []byte(`{"later":{"a":1},"ui":{"laterToo":"x"}}`), 0600)
+	a := NewApp(dir)
+	a.load()
+	s := a.SettingsGet()
+	core.Obj(s["ui"])["sidebarWidth"] = 300
+	if e := a.SettingsSet(s); e != nil {
+		t.Fatal(e)
+	}
+	saved, e := core.LoadSettings(path)
+	if e != nil || core.Num(core.Obj(saved["later"])["a"]) != 1 || core.Obj(saved["ui"])["laterToo"] != "x" || core.Num(core.Obj(saved["ui"])["sidebarWidth"]) != 300 {
+		t.Fatal(saved, e)
+	}
+}
 func TestInvalidSettingsAreNeverRewrittenOnLoad(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ATC_CONFIG_DIR", dir)

@@ -243,13 +243,15 @@ func TestOnlyDirectoryAndProjectionChangesNeedARescan(t *testing.T) {
 
 // --- settings/model.rs
 
-func TestAnEmptyObjectYieldsAllDefaultsAndUnknownFieldsAreIgnored(t *testing.T) {
+func TestAnEmptyObjectYieldsAllDefaultsAndUnknownFieldsAreKept(t *testing.T) {
+	s, e := ParseSettings([]byte(`{}`))
+	if e != nil || !reflect.DeepEqual(Clone(s), Clone(Defaults())) {
+		t.Fatal(s, e)
+	}
 	// A file written by a newer build must still load in an older one.
-	for _, text := range []string{`{}`, `{"somethingNew":42,"ui":{"whatever":true}}`} {
-		s, e := ParseSettings([]byte(text))
-		if e != nil || !reflect.DeepEqual(Clone(s), Clone(Defaults())) {
-			t.Fatal(text, s, e)
-		}
+	s, e = ParseSettings([]byte(`{"somethingNew":42,"ui":{"whatever":true}}`))
+	if e != nil || s["somethingNew"] != 42.0 || Obj(s["ui"])["whatever"] != true || Num(Obj(s["ui"])["zoom"]) != 1 {
+		t.Fatal(s, e)
 	}
 }
 func TestAPartialFileKeepsDefaultsForEverythingElse(t *testing.T) {
