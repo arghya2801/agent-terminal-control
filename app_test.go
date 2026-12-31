@@ -543,7 +543,7 @@ func TestTheLogKeepsTwoDaysOfLines(t *testing.T) {
 	}
 	b, _ := os.ReadFile(filepath.Join(a.config, "atc.log"))
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if len(lines) != 2 || !strings.HasSuffix(lines[0], " kept") || !strings.HasSuffix(lines[1], " new line") {
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], " kept") || !strings.HasSuffix(lines[1], " page: new line") {
 		t.Fatal(lines)
 	}
 }

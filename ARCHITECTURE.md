@@ -87,6 +87,21 @@ failed spawn. The other events are `index://updated`, `settings://updated` and
 | `internal/core/costs.go` | Incremental token accounting, deduplication and pricing |
 | `internal/core/prices.json` | Built-in prices; files in the config directory override them |
 
+## Logs
+
+`log.go` sends `slog`, the `log` package and Wails to `<config>/atc.log`; the page writes there
+through `AppendLog`, and `src/lib/bound.ts` logs every bound method that fails or takes over
+5 s. Never log a prompt, a command, call arguments or a secret's value. Wails logs from Warn
+up, because its debug lines hold every call's arguments.
+
+A release build has no console, and Wails' own logger drops everything there. It also catches
+a panic in a bound method, reports it to that logger and exits, so before `log.go` such a
+panic closed ATC without a trace. `onPanic` now writes it to `crash.log`, and
+`debug.SetCrashOutput` sends the panics nothing catches there too. Each run keeps
+`running-<pid>.txt`, rewritten every minute and deleted on quit; one whose process is gone
+means that run crashed, was killed or was cut off by Windows shutting down, and its time says
+when. No crash output beside it points to a kill.
+
 ## Terminal transport
 
 ConPTY runs every shell. When `conpty.dll` and `OpenConsole.exe` sit beside the exe, ATC
@@ -136,7 +151,12 @@ Each `{id, ev}` line goes to that session's Wails channel. Closing stdin ends ev
 session; quitting and a full page reload do that, then kill whatever is left of the tree.
 The sidecar's stderr goes to `<config>/sidecar.log`; the run before it is
 `sidecar.old.log`. It logs each Codex message it ignores once, and only the method and id
-of an approval, whose command can hold secrets.
+of an approval, whose command can hold secrets. `emit` logs what each session does (starts,
+asks, errors, exits), and `atc.log` gets the exit code and the end of the log when the
+sidecar stops by itself. For Claude it also has the CLI's version, the names of the proxy and
+certificate variables it started with (never their values), and per API error the HTTP status
+of each retry, the CLI's own error text, the request id and the size of each image in the
+conversation (#459).
 
 A resumed tab is often only read, so it starts dormant: its history comes from disk
 (`getSessionMessages`, or Codex's `thread/read` on a shared app-server) and no CLI runs.

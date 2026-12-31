@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -51,6 +52,7 @@ func (a *App) SecretRemove(project, name string) error { return a.changeSecrets(
 func (a *App) changeSecrets(project, name string, to *core.Secret) error {
 	a.diskMu.Lock()
 	defer a.diskMu.Unlock()
+	slog.Info("kept secret changed", "name", name, "project", project, "removed", to == nil)
 	list, e := core.LoadSecrets(a.config)
 	if e != nil {
 		return e
@@ -113,6 +115,7 @@ func (a *App) SecretGive(project, name, value string, keep bool) (string, error)
 	}
 	a.secretFiles[secretKey(project, name)] = f.Name()
 	a.mu.Unlock()
+	slog.Info("secret handed to an agent", "name", name, "project", project)
 	_, e = f.WriteString(value)
 	if c := f.Close(); e == nil {
 		e = c
@@ -147,7 +150,9 @@ func (a *App) sweepSecrets() {
 		files, _ := os.ReadDir(a.secretDir())
 		for _, f := range files {
 			if info, e := f.Info(); e == nil && time.Since(info.ModTime()) > secretLife {
-				_ = os.Remove(filepath.Join(a.secretDir(), f.Name()))
+				if e := os.Remove(filepath.Join(a.secretDir(), f.Name())); e != nil {
+					slog.Error("old secret file not deleted", "file", f.Name(), "error", e)
+				}
 			}
 		}
 		select {
@@ -163,7 +168,9 @@ func (a *App) dropSecrets() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, f := range a.secretFiles {
-		_ = os.Remove(f)
+		if e := os.Remove(f); e != nil && !os.IsNotExist(e) {
+			slog.Error("secret file not deleted", "file", filepath.Base(f), "error", e)
+		}
 	}
 	a.secretFiles = nil
 }

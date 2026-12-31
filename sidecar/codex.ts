@@ -160,6 +160,8 @@ class Server {
     this.proc = spawnCodex(o, args);
     this.exited = new Promise((done) => (this.proc.once('exit', () => done()), this.proc.once('error', () => done())));
     this.proc.stderr.on('data', (d) => log('codex:', String(d).trimEnd()));
+    log('codex app-server', this.proc.pid, key ? 'reader' : 'tab', 'starting');
+    this.proc.on('exit', (code, signal) => log('codex app-server', this.proc.pid, 'ended:', code ?? signal));
     this.proc.on('exit', (code) => this.end(code ? `Codex exited with ${code}` : undefined));
     this.proc.on('error', (e) => this.end(`Can't start Codex: ${e.message}`));
     // A write to a server that has exited fails here, not as an uncaught EPIPE.
@@ -234,6 +236,7 @@ class Server {
   private end(message?: string) {
     if (this.dead) return;
     this.dead = true;
+    if (message) log('codex app-server', this.proc.pid, message);
     if (readers.get(this.key) === this) readers.delete(this.key);
     for (const c of this.calls.values()) c.reject(new Error(message ?? 'Codex exited'));
     if (!this.key) for (const s of this.sessions) s.ended(message);
@@ -355,8 +358,8 @@ export class Codex implements AgentSession {
   private async start() {
     const o = this.o;
     const [skills, models, read] = await Promise.all([
-      this.reader.call('skills/list', { cwds: [o.cwd] }).catch(() => ({ data: [] })),
-      this.reader.call('model/list', {}).catch(() => ({ data: [] })),
+      this.reader.call('skills/list', { cwds: [o.cwd] }).catch((e) => (log(this.id, 'skills:', String(e)), { data: [] })),
+      this.reader.call('model/list', {}).catch((e) => (log(this.id, 'models:', String(e)), { data: [] })),
       o.resume ? this.reader.call('thread/read', { threadId: o.resume, includeTurns: true }) : null,
     ]);
     if (this.closing) return;
