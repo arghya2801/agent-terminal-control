@@ -583,11 +583,18 @@ func BuildProjects(sessions []Object, settings Object) Object {
 		order[Str(p["key"])] = number(pin["order"])
 	}
 	// Shown in the sidebar's Scratch view instead of among the projects.
-	if p := projects[PathKey(Resolve(Scratch(settings, ConfigDir())))]; p != nil {
-		p["name"], p["kind"] = "Scratch", "scratch"
+	scratch, chats := PathKey(Resolve(Scratch(settings, ConfigDir()))), PathKey(Resolve(Chats(ConfigDir())))
+	if old := projects[chats]; old != nil && chats != scratch {
+		if p := projects[scratch]; p != nil {
+			p["sessions"] = append(Arr(p["sessions"]), Arr(old["sessions"])...)
+			p["lastActiveMs"] = max(number(p["lastActiveMs"]), number(old["lastActiveMs"]))
+			delete(projects, chats)
+		} else {
+			scratch = chats
+		}
 	}
-	if p := projects[PathKey(Resolve(Chats(ConfigDir())))]; p != nil {
-		p["name"], p["kind"] = "Chats", "chats"
+	if p := projects[scratch]; p != nil {
+		p["name"], p["kind"] = "Scratch", "scratch"
 	}
 	for path, n := range Obj(cfg["names"]) {
 		if p := projects[PathKey(Resolve(path))]; p != nil && strings.TrimSpace(Str(n)) != "" {

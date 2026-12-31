@@ -84,8 +84,8 @@ export interface Project {
   exists: boolean;
   lastActiveMs: number;
   sessions: SessionMeta[];
-  /** The scratch or chats directory, pinned atop Sessions rather than with projects. */
-  kind?: 'scratch' | 'chats';
+  /** The scratch directory, pinned atop Sessions rather than with projects. */
+  kind?: 'scratch';
 }
 
 /** What the tab bar and the Open view show for a tab. */

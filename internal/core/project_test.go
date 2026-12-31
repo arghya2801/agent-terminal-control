@@ -115,8 +115,11 @@ func TestTheScratchDirectoryIsShownAsScratch(t *testing.T) {
 		t.Fatal(p)
 	}
 	chats := Chats(ConfigDir())
-	if p := projectsOf(BuildProjects([]Object{sess("b", chats, 1)}, s))[0]; p["name"] != "Chats" || p["kind"] != "chats" {
+	if p := projectsOf(BuildProjects([]Object{sess("b", chats, 1)}, s))[0]; p["name"] != "Scratch" || p["kind"] != "scratch" {
 		t.Fatal(p)
+	}
+	if ps := projectsOf(BuildProjects([]Object{sess("a", scratch, 1), sess("b", chats, 2)}, s)); len(ps) != 1 || len(sessionsOf(ps[0])) != 2 || ps[0]["kind"] != "scratch" {
+		t.Fatal("chats from before 0.6.0 must be listed under Scratch", ps)
 	}
 	// An explicit rename still wins over the built-in name.
 	Obj(s["projects"])["names"] = Object{scratch: "Questions"}

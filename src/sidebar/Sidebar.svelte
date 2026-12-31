@@ -11,7 +11,6 @@
   import { agents } from '../agent/agent.svelte';
   import { installUpdate, openUrl, type GitChanges, type Release } from '../lib/ipc';
   import { AGENTS, enabledAgents, providerName } from '../lib/agents';
-  import { pageZoom } from '../lib/desktop';
   import { activate, focusActiveTerminal, markDone, splitWith } from '../terminal/manager';
   import { isWaiting } from '../lib/triage';
   import { snoozeTimes } from '../lib/snooze';
@@ -202,6 +201,13 @@
   }
   const leave = { up: () => void openSearch(), escape: focusActiveTerminal, type: (c: string) => void openSearch(c) };
 
+  /** Hiding the box moves the list up, so a click that took its focus has to land first. */
+  function onSearchBlur() {
+    const hide = () => { if (!query && document.activeElement?.id !== 'sidebar-search') searching = false; };
+    if (document.querySelector(':active')) window.addEventListener('pointerup', () => setTimeout(hide), { once: true });
+    else hide();
+  }
+
   function onSearchKey(e: KeyboardEvent) {
     if (e.key === 'ArrowDown') {
       const list = visibleList();
@@ -222,57 +228,6 @@
     void appState.indexRevision;
     return anyProjectExpanded();
   });
-
-  // The notes pane under the Open list: open or collapsed, and its height. Per machine,
-  // like the usage range; the list takes whatever the pane leaves.
-  const NOTES_OPEN_KEY = 'atc.notesOpen';
-  const NOTES_HEIGHT_KEY = 'atc.notesHeight';
-  let notesOpen = $state(true);
-  let notesHeight = $state(200);
-  // The notes editor (Milkdown, a large part of the bundle) loads the first time the pane
-  // opens, then stays mounted so reopening is instant.
-  let notesLoaded = $state(false);
-  $effect(() => {
-    if (notesOpen) notesLoaded = true;
-  });
-  let openView = $state<HTMLElement>();
-  try {
-    notesOpen = localStorage.getItem(NOTES_OPEN_KEY) !== '0';
-    notesHeight = Number(localStorage.getItem(NOTES_HEIGHT_KEY)) || 200;
-  } catch {
-    // Storage unavailable: keep the defaults.
-  }
-  function remember(key: string, value: string) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // Storage unavailable: the choice just is not remembered.
-    }
-  }
-  function toggleNotes() {
-    notesOpen = !notesOpen;
-    remember(NOTES_OPEN_KEY, notesOpen ? '1' : '0');
-  }
-  /** Leaves the list at least 120px, so it never disappears behind the notes. */
-  function setNotesHeight(h: number) {
-    const most = (openView?.clientHeight ?? window.innerHeight) - 120;
-    notesHeight = Math.max(60, Math.min(Math.round(h), most));
-    remember(NOTES_HEIGHT_KEY, String(notesHeight));
-  }
-  function dragSash(e: PointerEvent) {
-    const handle = e.currentTarget as HTMLElement;
-    const y0 = e.clientY;
-    const h0 = notesHeight;
-    handle.setPointerCapture(e.pointerId);
-    // The pane sits at the bottom, so dragging up makes it taller.
-    const move = (m: PointerEvent) => setNotesHeight(h0 - (m.clientY - y0) / pageZoom());
-    const end = () => {
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', end);
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', end);
-  }
 
   async function doRefresh() {
     refreshing = true;
@@ -297,7 +252,7 @@
         role="tab"
         aria-selected={view === 'open'}
         onclick={() => void setSidebarView('open')}
-        title="Open tabs and notes (Ctrl+Shift+K)"
+        title="Open tabs (Ctrl+Shift+K)"
       >
         Open <span class="n">{tabs.length}</span>
       </button>
@@ -360,7 +315,7 @@
         autocomplete="off"
         bind:value={query}
         onkeydown={onSearchKey}
-        onblur={() => { if (!query) searching = false; }}
+        onblur={onSearchBlur}
       />
     </div>
   {/if}
@@ -369,7 +324,7 @@
        rebuild every project and session row (#117). -->
   <!-- One tab stop per list; Up/Down move between rows (#103). The list only takes focus
        to hand it to a row, the roving-tabindex pattern, hence the ignores. -->
-  <div class="open" hidden={view !== 'open'} bind:this={openView}>
+  <div class="open" hidden={view !== 'open'}>
     <TaskBox {activeKey} {onDispatch} />
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
@@ -411,37 +366,6 @@
     >
       <OpenList bind:this={openRows} {tabs} {activeKey} {query} {sessions} {contextFill} {worktrees} {changes} naming={namingTabs} onClose={onCloseTab} />
     </div>
-    <!-- Collapses to its header, like the Outline pane under VS Code's explorer. -->
-    <section class="notes-pane" style={notesOpen ? `height: ${notesHeight}px` : undefined}>
-      {#if notesOpen}
-        <!-- svelte-ignore a11y_no_static_element_interactions (the header's arrow keys resize too) -->
-        <div
-          class="sash"
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Resize the notes"
-          aria-valuenow={notesHeight}
-          title="Drag to resize"
-          onpointerdown={dragSash}
-        ></div>
-      {/if}
-      <button
-        class="notes-head"
-        aria-expanded={notesOpen}
-        onclick={toggleNotes}
-        onkeydown={(e) => {
-          if (notesOpen && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-            e.preventDefault();
-            setNotesHeight(notesHeight + (e.key === 'ArrowUp' ? 20 : -20));
-          }
-        }}
-        title={notesOpen ? 'Collapse the notes (arrow keys resize)' : 'Show the notes'}
-      >
-        <span class="twisty" class:expanded={notesOpen}><Icon name="chevron" size={12} /></span>
-        Notes <em>notes.md</em>
-      </button>
-      <div class="notes-body" hidden={!notesOpen}>{#if notesLoaded}{#await import('./NotesPad.svelte') then { default: NotesPad }}<NotesPad />{/await}{/if}</div>
-    </section>
   </div>
   {#if menu}
     <ContextMenu x={menu.x} y={menu.y} items={menu.items} dropdown={menu.dropdown} onClose={() => (menu = null)} />
@@ -594,7 +518,6 @@
   }
   :global([data-hide-view-switcher]) .views,
   :global([data-hide-sidebar-search]) .search,
-  :global([data-hide-notes-pane]) .notes-pane,
   :global([data-hide-update-banner]) footer .update {
     display: none;
   }
@@ -707,76 +630,6 @@
     flex-direction: column;
   }
   .open[hidden] {
-    display: none;
-  }
-  .notes-pane {
-    position: relative;
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    min-height: 0;
-    border-top: 1px solid var(--border);
-  }
-  /* Straddles the pane's top border; the line lights up while it is the drag target. */
-  .sash {
-    position: absolute;
-    top: -3px;
-    right: 0;
-    left: 0;
-    z-index: 2;
-    height: 6px;
-    cursor: row-resize;
-  }
-  .sash:hover,
-  .sash:active {
-    box-shadow: inset 0 3px 0 -1px var(--accent);
-  }
-  .notes-head {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 4px;
-    height: 26px;
-    padding: 0 10px 0 6px;
-    border: none;
-    background: transparent;
-    color: var(--fg-dim);
-    font: inherit;
-    font-size: calc(12px * var(--ui-scale, 1));
-    font-weight: 600;
-    text-align: left;
-    cursor: pointer;
-  }
-  .notes-head:hover {
-    color: var(--fg-bright);
-  }
-  .notes-head:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: -1px;
-  }
-  .notes-head em {
-    margin-left: auto;
-    color: var(--fg-faint);
-    font-size: calc(11px * var(--ui-scale, 1));
-    font-style: normal;
-    font-weight: 400;
-  }
-  .twisty {
-    display: flex;
-    flex-shrink: 0;
-    color: var(--fg-faint);
-    transition: transform var(--fast) var(--ease-out);
-  }
-  .twisty.expanded {
-    transform: rotate(90deg);
-  }
-  .notes-body {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-    flex-direction: column;
-  }
-  .notes-body[hidden] {
     display: none;
   }
   .list {

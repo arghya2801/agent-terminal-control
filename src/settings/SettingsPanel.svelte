@@ -614,10 +614,10 @@
           <option value="comfortable">Comfortable</option>
           <option value="compact">Compact</option>
         </select>
-        <label for="ssg">Scratch and chats</label>
+        <label for="ssg">Scratch</label>
         <label class="check">
           <input id="ssg" type="checkbox" bind:checked={draft.ui.showScratchGroup} />
-          <span class="muted">Show scratch sessions and chats at the top of Sessions</span>
+          <span class="muted">Show scratch sessions at the top of Sessions</span>
         </label>
         <label for="gs">Group subfolders</label>
         <label class="check">

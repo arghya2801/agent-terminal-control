@@ -8,6 +8,12 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ### Fixed
 - Updating OpenCode from ATC now works on a network where `curl` cannot check certificate revocation, such as behind some company proxies. For an OpenCode installed in `~/.opencode/bin`, ATC downloads the new version itself and checks its SHA-256, instead of running `opencode update`. Other installs still use `opencode update`. (#494)
+- With animations off, a new shell tab takes the keyboard. Typing used to stay in the sidebar, or go nowhere.
+- Clicking a session while the empty sidebar filter is showing opens it. The box used to close mid-click and move the list, so the click missed.
+
+### Removed
+- The Chats group in Sessions. Chats have been kept in Scratch since 0.6.0, and older ones are now listed there too.
+- The notes pad under the Open tabs. `notes.md` stays in the config folder.
 
 ## [0.8.5-beta.2] - 2026-12-31
 

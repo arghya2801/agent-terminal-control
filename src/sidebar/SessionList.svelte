@@ -41,7 +41,7 @@
     /** For the first-run card; the scratch group has its own empty text. */
     onOpenFolder?: () => void;
     onAsk?: (provider: AgentProvider) => void;
-    /** Only the scratch and chats directories, as fixed sections pinned atop Sessions (#135). */
+    /** Only the scratch directory, as a fixed section pinned atop Sessions (#135). */
     scratch?: boolean;
     /** Only the pinned sessions, from every project (#352). */
     pins?: boolean;
@@ -295,10 +295,6 @@
     !scratch && appState.settings?.ui.groupSubfolders ? groupSubfolders(mine) : mine,
   );
   const shown = $derived(filterProjects(grouped, query));
-  const SECTIONS = [
-    { kind: 'chats', empty: 'No chats yet. Right-click New chat at the top to start one.' },
-    { kind: 'scratch', empty: 'Nothing here yet. Ctrl+Shift+A asks an agent in the scratch directory.' },
-  ] as const;
   // While searching every match is shown: a hit hidden behind "show more" is no hit.
   const limit = $derived(searching ? Infinity : (appState.settings?.ui.sessionsPerProject ?? 15));
 </script>
@@ -370,17 +366,14 @@
 {:else if appState.loadError}
   <div class="hint err">{appState.loadError}</div>
 {:else if scratch}
-  {#each SECTIONS as section (section.kind)}
-    {@const project = shown.find((p) => p.kind === section.kind)}
-    {#if project}
-      {@render node(project, true)}
-    {:else if !searching}
-      <div class="hint section">
-        <strong>{section.kind === 'chats' ? 'Chats' : 'Scratch'}</strong>
-        {section.empty}
-      </div>
-    {/if}
-  {/each}
+  {#if shown[0]}
+    {@render node(shown[0], true)}
+  {:else if !searching}
+    <div class="hint section">
+      <strong>Scratch</strong>
+      Nothing here yet. Ctrl+Shift+A asks an agent in the scratch directory.
+    </div>
+  {/if}
 {:else if mine.length === 0}
   <div class="first-run">
     <h3>No sessions yet</h3>

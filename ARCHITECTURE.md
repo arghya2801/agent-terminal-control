@@ -281,8 +281,8 @@ the shared server, unless the arguments have `--standalone` or `--server`.
 Chats start in the scratch directory with chat arguments. Claude's defaults are
 `--tools=` and `--strict-mcp-config`: no built-in tools and no MCP servers. Codex has no
 switch for its tools or MCP servers, so its default is `--sandbox read-only`. Chats
-started before 0.6.0 live in `<config>/chats`, which is still indexed into the Scratch
-view. A chat tab's key is `agent:<provider>:chat-N`, and saved tabs carry `chat: true`, so
+started before 0.6.0 live in `<config>/chats`, whose sessions are listed
+under Scratch. A chat tab's key is `agent:<provider>:chat-N`, and saved tabs carry `chat: true`, so
 a restored chat keeps its arguments.
 
 The task box opens a tab with the agent command plus the task as one quoted argument,
@@ -320,7 +320,7 @@ reports a sharing conflict. A mutex serializes saves and watcher reloads, and AT
 saves are not echoed back into an editor that is open.
 
 The WebView2 profile is `webview-wails` under the config directory, so localStorage
-(saved tabs, the notes pane's size, the usage range) lives there.
+(saved tabs, the usage range) lives there.
 
 ## Usage
 
@@ -375,7 +375,7 @@ Windows PowerShell, which breaks when it inherits PowerShell 7's `PSModulePath` 
 | `src/App.svelte` | Layout, the pane header (or `TabBar` with `ui.showTabBar`), every chord's action, launching and restoring tabs, toasts |
 | `src/terminal/manager.ts` | Every tab, terminal or agent, and every PTY: open, close, split panes, mosaic, WebGL budget, fitting, state marks, output history, blocked detection, `screenText`, `sendText` |
 | `src/agent/` | Agent tabs: the session store, `apply` (events to state), the view, the composer and its command menu, request cards |
-| `src/sidebar/Sidebar.svelte` | The Sessions and Open views, the filter, the notes pane |
+| `src/sidebar/Sidebar.svelte` | The Sessions and Open views, the filter |
 | `src/sidebar/OpenList.svelte` | The Open view: triage order, sections, output graph, Done, Queue, broadcast |
 | `src/sidebar/TaskBox.svelte` | The task box at the top of the Open view |
 | `src/lib/triage.ts` | `triageOrder`, `nextWaiting`, `triageGroup`, `stateWord` |
