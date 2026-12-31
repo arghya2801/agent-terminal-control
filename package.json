@@ -19,7 +19,7 @@
     "desktop:build": "bun scripts/build.mjs",
     "desktop:dev": "bun scripts/dev.mjs",
     "test:go": "go test ./...",
-    "lint:go": "go vet ./... && bun -e \"const o=require('child_process').execSync('gofmt -l app.go app_test.go limits.go main.go parity_test.go internal')+'';if(o.trim()){console.error('Run gofmt -w on: '+o);process.exit(1)}\"",
+    "lint:go": "go vet ./... && bun -e \"const o=require('child_process').execSync('gofmt -l '+require('child_process').execSync('git ls-files *.go **/*.go').toString().trim().split(/\\s+/).join(' '))+'';if(o.trim()){console.error('Run gofmt -w on: '+o);process.exit(1)}\"",
     "desktop:package": "bun scripts/package.mjs"
   },
   "dependencies": {
