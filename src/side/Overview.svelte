@@ -68,12 +68,11 @@
     const timer = setInterval(read, 5000);
     return () => (clearTimeout(soon), clearInterval(timer));
   });
-  /** How This computer is drawn; its button goes to the next one. */
-  const VIEWS = ['tiles', 'bars', 'line'];
+  /** How This computer is drawn. */
+  const VIEWS = ['tiles', 'bars', 'line'] as const;
   const view = $derived(VIEWS.find((v) => v === appState.settings?.ui.machineView) ?? 'tiles');
-  const nextView = $derived(VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]);
-  function switchView() {
-    if (appState.settings) void saveSettings({ ...appState.settings, ui: { ...appState.settings.ui, machineView: nextView } });
+  function show(machineView: string) {
+    if (appState.settings) void saveSettings({ ...appState.settings, ui: { ...appState.settings.ui, machineView } });
   }
   onMount(() => void loadCosts());
 
@@ -159,7 +158,7 @@
   {@const memoryText = `${gb(pc.memoryUsed)} of ${gb(pc.memoryTotal)}`}
   {@const free = gb(pc.diskTotal - pc.diskUsed)}
   <section>
-    <div class="line"><h2>This computer</h2><button class="view" onclick={switchView} title="Show as {nextView}" aria-label="Shown as {view}. Show as {nextView}">{view}</button></div>
+    <div class="line"><h2>This computer</h2><div class="views" role="group" aria-label="Show as">{#each VIEWS as v (v)}<button aria-pressed={v === view} onclick={() => show(v)} title="Show as {v}" aria-label={v}><Icon name={v} size={12} /></button>{/each}</div></div>
     {#if view === 'bars'}
       {@render meter('CPU', pc.cpu, `${Math.round(pc.cpu)}%`)}
       {#if pc.memoryTotal}{@render meter('Memory', memory, memoryText)}{/if}
@@ -256,22 +255,27 @@
     justify-content: space-between;
     gap: 12px;
   }
-  .view {
-    margin: -3px -8px 5px 0;
-    padding: 2px 8px;
+  .views {
+    display: flex;
+    margin: -4px -6px 4px 0;
+  }
+  .views button {
+    display: grid;
+    width: 24px;
+    height: 22px;
+    place-items: center;
+    padding: 0;
     border: none;
     border-radius: calc(5px * var(--radius-scale, 1));
     background: none;
-    color: var(--fg-dim);
-    font: inherit;
-    font-size: calc(12px * var(--ui-scale, 1));
+    color: var(--fg-faint);
     cursor: pointer;
   }
-  .view::first-letter {
-    text-transform: uppercase;
+  .views button:hover {
+    color: var(--fg-bright);
   }
-  .view:hover {
-    background: var(--bg-hover);
+  .views button[aria-pressed='true'] {
+    background: var(--bg-surface);
     color: var(--fg-bright);
   }
   .tiles {
