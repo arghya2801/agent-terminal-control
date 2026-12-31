@@ -354,6 +354,18 @@ func ProjectionKey(snap Object) string {
 	return string(b)
 }
 
+// Activity is when each session's transcript last changed, by provider:id.
+func Activity(snap Object) map[string]int64 {
+	out := map[string]int64{}
+	for _, p := range Arr(snap["projects"]) {
+		for _, v := range Arr(Obj(p)["sessions"]) {
+			s := Obj(v)
+			out[Str(s["provider"])+":"+Str(s["id"])] = number(s["mtimeMs"])
+		}
+	}
+	return out
+}
+
 func (idx *Index) Scan(settings Object, force bool) Object {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()

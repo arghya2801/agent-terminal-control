@@ -81,7 +81,7 @@ export async function loadLimitsHistory() {
   }
 }
 
-export async function loadContext() {
+async function loadContext() {
   try {
     const read = await usageContext();
     // An OpenCode chat reports its own.
@@ -90,6 +90,16 @@ export async function loadContext() {
   } catch {
     // Keeps the last answer; the next transcript change asks again.
   }
+}
+let contextAt = 0;
+let contextTimer: ReturnType<typeof setTimeout> | undefined;
+/** Every 5 seconds at most: it looks at every transcript, and agents write all the time. */
+export function loadContextSoon() {
+  contextTimer ??= setTimeout(() => {
+    contextTimer = undefined;
+    contextAt = Date.now();
+    void loadContext();
+  }, Math.max(0, contextAt + 5000 - Date.now()));
 }
 
 /** Callers that arrive during a read share it. */

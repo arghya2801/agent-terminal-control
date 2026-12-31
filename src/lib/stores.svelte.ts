@@ -36,6 +36,7 @@ import { findTheme, loadThemes } from './themes';
 import type { Account, IndexSnapshot, SessionMeta, Settings } from '../types';
 
 const EVENT_INDEX_UPDATED = 'index://updated';
+const EVENT_ACTIVITY_UPDATED = 'activity://updated';
 const EVENT_SETTINGS_UPDATED = 'settings://updated';
 const EVENT_NOTES_UPDATED = 'notes://updated';
 const EVENT_USER_CSS_UPDATED = 'usercss://updated';
@@ -61,6 +62,8 @@ class AppState {
   error = $state<string | null>(null);
   /** settings.json did not load; shown at the bottom of the sidebar in either view. */
   settingsError = $state('');
+  /** When transcripts changed since the last snapshot, by `provider:sessionId`. */
+  activity = $state.raw<Record<string, number>>({});
   /** Bumped on every applied snapshot, so the debug overlay can show whether the
    *  watcher is causing a re-render storm. */
   indexRevision = $state(0);
@@ -127,6 +130,7 @@ export function toggleAllProjects() {
 
 function applySnapshot(snap: IndexSnapshot) {
   appState.index = snap;
+  appState.activity = {};
   appState.indexRevision += 1;
 }
 
@@ -236,6 +240,8 @@ export async function initStores() {
   // Go emits only when the rendered projection actually changed, so this is not a
   // firehose even while a session is being written to.
   await listen<IndexSnapshot>(EVENT_INDEX_UPDATED, applySnapshot);
+  // A transcript grew, which the sidebar does not show.
+  await listen<Record<string, number>>(EVENT_ACTIVITY_UPDATED, (moved) => (appState.activity = { ...appState.activity, ...moved }));
 
   // settings.json edited outside the app. Go only emits when it genuinely differs
   // from what is loaded, so our own saves do not bounce back.

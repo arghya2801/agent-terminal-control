@@ -337,7 +337,8 @@ on disk is recounted from it; one without keeps its saved rows.
 `Costs.Context` reports each session's latest request against its model's window:
 Claude's input plus cache tokens over the `context` size in `prices.json` (200K when a
 model has none), Codex's `last_token_usage` over its own `model_context_window`. The app
-asks again whenever the index updates, which is whenever a transcript is written.
+asks again when a transcript is written, every 5 s at most. The index does not update for a
+transcript that only grew; `activity://updated` carries those sessions' new times instead.
 
 Claude's plan limits use the credentials in `CLAUDE_CONFIG_DIR`, else `~/.claude`, and
 never leave Go. Codex limits start the configured CLI as `codex app-server`, run

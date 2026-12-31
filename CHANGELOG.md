@@ -36,6 +36,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 - A reopened Claude chat shows the messages from before it was compacted. Rewind still can't go back past a compaction. (#457)
 - Reading a subagent's conversation while it runs no longer jumps to the bottom when you have scrolled up. (#451)
 - The sidebar's count of failed tool calls no longer touches the number before it. (#450)
+- Context use and the idle hints update while a Claude session runs. (#463)
+- Fast typing in a terminal and quick changes to settings or notes always arrive in order. (#465)
+- The overview stops reading CPU, memory and disk use while the window is hidden. (#452)
 
 ## [0.8.5-beta] - 2026-12-29
 

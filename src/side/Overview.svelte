@@ -61,7 +61,7 @@
   let pc = $state<Machine | null>(null);
   $effect(() => {
     const dir = tab.cwd ?? '';
-    const read = () => void machine(dir).then((m) => (pc = m), () => {});
+    const read = () => document.hidden || void machine(dir).then((m) => (pc = m), () => {});
     read();
     // The first reading has no CPU use: that is measured between two.
     const soon = setTimeout(read, 1000);
