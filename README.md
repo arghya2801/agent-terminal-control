@@ -239,10 +239,11 @@ results from that move.
   context window, effort, permission mode, auto-compact, memory and more
 - Right-click a project and pick Instructions and memory to edit its `CLAUDE.md`, `AGENTS.md`,
   rules, Claude's memory of it and its settings
-- Settings > Storage lists the folders ATC and the agents fill, `%TEMP%\claude` among
-  them, with the size of everything inside. Select files, folders or chats and move them to the
-  Recycle Bin or delete them for good. Select what is safe to delete picks caches, old
-  installers, older Codex versions, and temporary files unchanged for a week
+- Free disk space, in the overview and the command palette, lists the folders ATC and the
+  agents fill, `%TEMP%\claude` among them, with the size of everything inside. Select files,
+  folders or chats and move them to the Recycle Bin or delete them for good. Select what is safe
+  to delete picks caches, old installers, older Codex versions, and temporary files unchanged
+  for a week
 - Whole-application zoom, persisted
 - Sessions with no recorded working directory are shown but not launchable
 
@@ -441,6 +442,7 @@ Every field is optional; missing ones take their default.
     "notifications": true,              // notify when a background session needs you
     "restoreTabs": true,                // reopen last session's tabs on launch
     "sidebarView": "open",              // "sessions", "open" or "scratch"
+    "machineView": "tiles",             // CPU, memory and disk in the overview: "tiles", "bars" or "line"
     "showTabBar": false,                // tabs across the top as well as in the sidebar
     "usageResetTime": true,             // when the 5-hour limit resets, beside the usage chip
     "stopAtWeeklyReset": false,         // stop working agents just before the weekly limit resets

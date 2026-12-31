@@ -114,7 +114,7 @@
   let openRows = $state<OpenList>();
   const projectOfTab = (key: TabKey) => {
     const p = tabs.find((t) => t.key === key)?.projectKey;
-    return p ? appState.index.projects.find((x) => x.key === (appState.index.worktrees?.[p] ?? p)) : undefined;
+    return p ? appState.projects.get(appState.index.worktrees?.[p] ?? p) : undefined;
   };
   /** A newer release on GitHub (#172). */
   let update = $state<Release | null>(null);

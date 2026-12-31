@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 	"unsafe"
 
@@ -145,7 +144,7 @@ func openCodeStop(ctx context.Context, a *App) *exec.Cmd {
 	}
 	cmd := exec.CommandContext(ctx, exe, "service", "stop")
 	cmd.Env = pty.ChildEnv()
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = pty.Hidden()
 	return cmd
 }
 

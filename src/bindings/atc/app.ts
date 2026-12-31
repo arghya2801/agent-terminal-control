@@ -95,8 +95,7 @@ export function AgentSend(id: string, op: core$0.$Object): $CancellablePromise<v
 }
 
 /**
- * AppendLog adds one timestamped line to atc.log in the config folder, dropping lines
- * more than two days old.
+ * AppendLog adds a line from the page to atc.log in the config folder.
  */
 export function AppendLog(line: string): $CancellablePromise<void> {
     return $Call.ByID(3871155845, line);
@@ -397,8 +396,8 @@ export function SearchTranscripts(query: string): $CancellablePromise<$models.Hi
 }
 
 /**
- * SecretGive writes a secret to a new file only this Windows user can read and returns its
- * path. An empty value takes the one kept for the project.
+ * SecretGive writes a secret to a file only this Windows user can read and returns its path,
+ * the same one each time. An empty value takes the one kept for the project.
  */
 export function SecretGive(project: string, name: string, value: string, keep: boolean): $CancellablePromise<string> {
     return $Call.ByID(261957048, project, name, value, keep);
@@ -489,7 +488,7 @@ export function StorageDelete(paths: string[], forGood: boolean): $CancellablePr
 }
 
 /**
- * StorageFolder lists what is in a folder, largest first.
+ * StorageFolder lists what is in a folder, largest first, with sizes from the last scan.
  */
 export function StorageFolder(path: string): $CancellablePromise<$models.StorageEntry[]> {
     return $Call.ByID(2677955966, path).then(($result: any) => {
@@ -507,12 +506,29 @@ export function StorageRoots(): $CancellablePromise<$models.StorageEntry[]> {
 }
 
 /**
+ * StorageScan measures everything again. Without force a scan from the last minute will do.
+ */
+export function StorageScan(force: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1982045307, force);
+}
+
+/**
  * StorageSuggested lists files made again when needed, and temporary ones unchanged for
  * a week.
  */
 export function StorageSuggested(): $CancellablePromise<$models.StorageEntry[]> {
     return $Call.ByID(2024216965).then(($result: any) => {
         return $$createType25($result);
+    });
+}
+
+/**
+ * SubfolderConfigFiles lists the instruction files in the folders below project. It is apart
+ * from ConfigFiles because a big project takes seconds when Windows has not cached its folders.
+ */
+export function SubfolderConfigFiles(project: string): $CancellablePromise<$models.ConfigFile[]> {
+    return $Call.ByID(1616439518, project).then(($result: any) => {
+        return $$createType5($result);
     });
 }
 

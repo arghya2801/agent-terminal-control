@@ -233,7 +233,7 @@ const op = (key: TabKey, o: Record<string, unknown>, sent?: string[]) => {
 async function autoName(key: TabKey, session: string) {
   const named = (s?: SessionMeta) => !s || s.labelSource === 'custom' || s.labelSource === 'agentName' || !!getTab(key)?.customTitle || !!appState.settings?.projects.sessionNames[session];
   await refresh();
-  const meta = appState.index.projects.flatMap((p) => p.sessions).find((s) => sessionKey(s) === session);
+  const meta = appState.sessions.get(session)?.session;
   if (named(meta)) return;
   try {
     const title = await suggestSessionName(meta!.file);

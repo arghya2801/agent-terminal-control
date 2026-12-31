@@ -88,6 +88,8 @@ export function openInExplorer(path: string): Promise<void> { return App.OpenInE
 
 export function configFiles(project: string): Promise<ConfigFile[]> { return App.ConfigFiles(project); }
 
+export function subfolderConfigFiles(project: string): Promise<ConfigFile[]> { return App.SubfolderConfigFiles(project); }
+
 export function createConfigFile(path: string, project = ''): Promise<void> { return App.CreateConfigFile(project, path); }
 
 export function readTextFile(path: string): Promise<string> { return App.ReadTextFile(path); }
@@ -186,13 +188,15 @@ export interface Machine { cpu: number; memoryUsed: number; memoryTotal: number;
 /** How busy this computer is, and how full the drive that holds `dir`. */
 export function machine(dir: string): Promise<Machine> { return App.Machine(dir); }
 
-/** A file or folder in Settings > Storage. An empty `kind` cannot be deleted; storage.go lists the rest. */
+/** A file or folder on the Free disk space page. An empty `kind` cannot be deleted; storage.go lists the rest. */
 export interface StorageEntry { name: string; path: string; dir: boolean; size: number; files: number; modified: number; kind: string; note: string }
 /** The folders ATC and the agents fill, without their sizes. */
 export async function storageRoots(): Promise<StorageEntry[]> { return (await App.StorageRoots()) ?? []; }
 /** What is in a folder, largest first. */
 export async function storageFolder(path: string): Promise<StorageEntry[]> { return (await App.StorageFolder(path)) ?? []; }
 /** Files made again when needed, and temporary ones unchanged for a week. */
+export function storageScan(force: boolean): Promise<void> { return App.StorageScan(force); }
+
 export async function storageSuggested(): Promise<StorageEntry[]> { return (await App.StorageSuggested()) ?? []; }
 /** Answers with what could not be deleted. */
 export async function storageDelete(paths: string[], forGood: boolean): Promise<{ path: string; error: string }[]> { return (await App.StorageDelete(paths, forGood)) ?? []; }

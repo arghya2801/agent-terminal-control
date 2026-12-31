@@ -223,7 +223,8 @@ func TestNewerComparesVersionsNumerically(t *testing.T) {
 	for _, c := range []struct {
 		a, b string
 		want bool
-	}{{"0.10.0", "0.9.3", true}, {"0.6.0", "0.6.0", false}, {"0.6", "0.6.1", false}, {"1.0.0", "0.99.99", true}, {"0.7.1", "0.7.3-beta", false}, {"0.7.3", "0.7.3-beta", true}, {"0.7.3-beta", "0.7.3", false}} {
+	}{{"0.10.0", "0.9.3", true}, {"0.6.0", "0.6.0", false}, {"0.6", "0.6.1", false}, {"1.0.0", "0.99.99", true}, {"0.7.1", "0.7.3-beta", false}, {"0.7.3", "0.7.3-beta", true}, {"0.7.3-beta", "0.7.3", false},
+		{"1.4.0", "1.3.14", true}, {"1.4.0", "1.4.5", false}, {"1.4.0", "2.0", false}, {"1.4.1", "1.4", true}} {
 		if newer(c.a, c.b) != c.want {
 			t.Error(c)
 		}
@@ -587,7 +588,7 @@ func TestConfigFiles(t *testing.T) {
 		os.WriteFile(p, nil, 0600)
 	}
 	groups := map[string]string{}
-	for _, f := range a.ConfigFiles(proj) {
+	for _, f := range append(a.ConfigFiles(proj), a.SubfolderConfigFiles(proj)...) {
 		groups[f.Label] = f.Group
 	}
 	for label, group := range map[string]string{"Project instructions": "This project", "Project instructions, in .claude": "This project", "Rule: go/tests": "This project", "Codex override": "This project", "web/CLAUDE.md": "Subfolders", "node_modules/x/CLAUDE.md": "", "Memory: MEMORY": "Memory"} {

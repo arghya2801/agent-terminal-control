@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import ConfirmDialog from '../lib/ConfirmDialog.svelte';
   import Icon from '../lib/Icon.svelte';
+  import Page from '../lib/Page.svelte';
   import { formatBytes, relativeTime } from '../lib/format';
-  import { openInExplorer, storageDelete, storageFolder, storageRoots, storageSuggested, type StorageEntry } from '../lib/ipc';
+  import { openInExplorer, storageDelete, storageFolder, storageRoots, storageScan, storageSuggested, type StorageEntry } from '../lib/ipc';
   import { appState } from '../lib/stores.svelte';
 
-  /** `active`: on screen; nothing is measured before that. `openIds`: the sessions open in tabs. */
-  let { active, openIds }: { active: boolean; openIds: string[] } = $props();
+  /** What ATC and the agents keep on disk, to delete (#436). `openIds`: the sessions open in tabs. */
+  let { openIds, onClose }: { openIds: string[]; onClose: () => void } = $props();
 
   const DAY = 86_400_000;
   /** Rows shown of a folder before "Show all". */
@@ -22,6 +23,8 @@
   const picked = new SvelteMap<string, StorageEntry>();
   let busy = $state('');
   let status = $state('');
+  /** The sizes shown are from an earlier scan, and a new one runs. */
+  let updating = $state(false);
   let failed = $state<{ path: string; error: string }[]>([]);
   let asking = $state(false);
   let forGood = $state(false);
@@ -35,21 +38,29 @@
 
   async function load(path: string) {
     try {
-      folders.set(path, await storageFolder(path));
+      const list = await storageFolder(path);
+      folders.set(path, list);
+      for (const e of list) if (picked.has(e.path)) picked.set(e.path, e);
       errors.delete(path);
     } catch (e) {
       folders.delete(path);
       errors.set(path, String(e));
     }
   }
-  async function refresh() {
+  const loadAll = () => Promise.all([...new Set([...roots.map((r) => r.path), ...folders.keys()])].map(load));
+  async function refresh(force: boolean) {
+    updating = true;
+    status = '';
+    await storageScan(force).catch((e) => (status = String(e)));
+    await loadAll();
+    updating = false;
+  }
+  onMount(async () => {
     busy = 'Measuring…';
     roots = await storageRoots().catch(() => []);
-    await Promise.all([...new Set([...roots.map((r) => r.path), ...folders.keys()])].map(load));
+    await loadAll();
     busy = '';
-  }
-  $effect(() => {
-    if (active) untrack(() => void refresh());
+    await refresh(false);
   });
 
   async function toggle(e: StorageEntry) {
@@ -144,37 +155,39 @@
   {/if}
 {/snippet}
 
-<div class="storage">
-  <p class="muted intro">What ATC and the agents keep on disk, largest first. Rows without a checkbox are still needed.</p>
-  <div class="tools">
-    <button class="btn" disabled={!!busy} onclick={() => void suggest()} title="Caches, old logs and installers, older Codex versions, and temporary files unchanged for a week">Select what is safe to delete</button>
-    <button class="btn" disabled={!!busy} onclick={() => void refresh()}>Refresh</button>
-    <span class="muted" role="status">{busy || status}</span>
+<Page title="Free disk space" {onClose}>
+  <div class="storage">
+    <p class="muted intro">What ATC and the agents keep on disk, largest first. Rows without a checkbox are still needed.</p>
+    <div class="tools">
+      <button class="btn" disabled={!!busy} onclick={() => void suggest()} title="Caches, old logs and installers, older Codex versions, and temporary files unchanged for a week">Select what is safe to delete</button>
+      <button class="btn" disabled={!!busy || updating} onclick={() => void refresh(true)}>Refresh</button>
+      <span class="muted" role="status">{busy || (updating ? 'Updating sizes…' : status)}</span>
+    </div>
+    {#if failed.length}
+      <div class="err" role="alert">
+        <p>Not deleted:</p>
+        <ul>{#each failed as f (f.path)}<li>{f.path}{f.path ? ': ' : ''}{f.error}</li>{/each}</ul>
+      </div>
+    {/if}
+
+    {#each roots as r (r.path)}
+      <div class="root">
+        <h3>{r.name}</h3>
+        <button class="path muted" onclick={() => void openInExplorer(r.path)} title="Open in Explorer">{r.path}</button>
+        <span class="size">{folders.has(r.path) ? formatBytes(sum(folders.get(r.path)!)) : ''}</span>
+      </div>
+      {@render list(r.path, 0)}
+    {/each}
+
+    {#if picked.size}
+      <div class="foot">
+        <span><strong>{formatBytes(size)}</strong> in {picked.size} {picked.size === 1 ? 'item' : 'items'}</span>
+        <button class="btn" onclick={() => picked.clear()}>Clear selection</button>
+        <button class="btn danger" disabled={!!busy} onclick={() => (asking = true)}>Delete…</button>
+      </div>
+    {/if}
   </div>
-  {#if failed.length}
-    <div class="err" role="alert">
-      <p>Not deleted:</p>
-      <ul>{#each failed as f (f.path)}<li>{f.path}{f.path ? ': ' : ''}{f.error}</li>{/each}</ul>
-    </div>
-  {/if}
-
-  {#each roots as r (r.path)}
-    <div class="root">
-      <h3>{r.name}</h3>
-      <button class="path muted" onclick={() => void openInExplorer(r.path)} title="Open in Explorer">{r.path}</button>
-      <span class="size">{folders.has(r.path) ? formatBytes(sum(folders.get(r.path)!)) : ''}</span>
-    </div>
-    {@render list(r.path, 0)}
-  {/each}
-
-  {#if picked.size}
-    <div class="foot">
-      <span><strong>{formatBytes(size)}</strong> in {picked.size} {picked.size === 1 ? 'item' : 'items'}</span>
-      <button class="btn" onclick={() => picked.clear()}>Clear selection</button>
-      <button class="btn danger" disabled={!!busy} onclick={() => (asking = true)}>Delete…</button>
-    </div>
-  {/if}
-</div>
+</Page>
 
 {#if asking}
   <ConfirmDialog confirmLabel={forGood ? 'Delete for good' : 'Move to Recycle Bin'} onConfirm={() => void remove()} onCancel={() => (asking = false)}>
@@ -193,7 +206,7 @@
     font-size: calc(12px * var(--ui-scale, 1));
   }
   .intro {
-    margin: 0 0 12px;
+    margin: 12px 0;
   }
   .tools {
     display: flex;
@@ -315,7 +328,7 @@
     margin-top: 14px;
     padding: 10px 0;
     border-top: 1px solid var(--border);
-    background: var(--bg-chrome);
+    background: var(--bg);
   }
   .foot > span {
     flex: 1;

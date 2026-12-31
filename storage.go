@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,7 +22,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// StorageEntry is a file or folder in Settings > Storage (#436).
+// StorageEntry is a file or folder on the Free disk space page (#436).
 type StorageEntry struct {
 	Name     string `json:"name"`
 	Path     string `json:"path"`
@@ -43,7 +44,10 @@ type StorageFailure struct {
 
 type storageRoot struct{ id, name, path string }
 
-const tempUnused = 7 * 24 * time.Hour
+const (
+	tempUnused    = 7 * 24 * time.Hour
+	storageAnyAge = 1 << 62
+)
 
 // storageSlots keeps the disk usable while several folders are measured.
 var storageSlots = make(chan struct{}, min(8, runtime.NumCPU()))
@@ -188,54 +192,147 @@ func (a *App) storageFind(path string) (storageRoot, string, error) {
 	return storageRoot{}, "", bad
 }
 
-// storageEntry measures a path. Links count as themselves, not as what they point to.
-func storageEntry(root storageRoot, rel string) StorageEntry {
-	path := filepath.Join(root.path, rel)
-	out := StorageEntry{Name: filepath.Base(path), Path: path}
-	var own int64
-	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, e error) error {
-		if e != nil {
-			return nil
-		}
-		if p == path {
-			out.Dir = d.IsDir()
-		}
-		if d.IsDir() && p != path {
-			return nil
-		}
-		s, e := d.Info()
-		if e != nil {
-			return nil
-		}
-		if d.IsDir() {
-			own = s.ModTime().UnixMilli()
-			return nil
-		}
-		out.Files++
-		out.Size += s.Size()
-		out.Modified = max(out.Modified, s.ModTime().UnixMilli())
-		return nil
-	})
-	if out.Files == 0 {
-		out.Modified = own
+type storageSize struct {
+	size, modified int64
+	files          int
+}
+
+// storageSizes keeps what every folder in the roots holds, so a list needs no walk.
+type storageSizes struct {
+	scanning sync.Mutex // one scan at a time
+	at       time.Time  // when the last one ended; under scanning
+	mu       sync.Mutex
+	dirs     map[string]storageSize // by lower-case path
+}
+
+// scan reads every folder again, unless that was done less than maxAge ago.
+func (s *storageSizes) scan(roots []storageRoot, maxAge time.Duration) {
+	s.scanning.Lock()
+	defer s.scanning.Unlock()
+	if !s.at.IsZero() && time.Since(s.at) < maxAge {
+		return
 	}
-	out.Kind, out.Note = storageKind(root, rel)
+	start := time.Now()
+	fresh := &storageSizes{}
+	for _, root := range roots {
+		children, _ := storageChildren(root, "")
+		for _, rel := range children {
+			path := filepath.Join(root.path, rel)
+			if i, e := os.Lstat(path); e == nil && i.IsDir() {
+				fresh.walk(path)
+			}
+		}
+	}
+	s.mu.Lock()
+	s.dirs = fresh.dirs
+	s.mu.Unlock()
+	s.at = time.Now()
+	slog.Info("storage scan", "folders", len(fresh.dirs), "took", time.Since(start).Round(time.Millisecond))
+}
+
+// walk measures a folder and those below it, several at once while there are free slots.
+// Links count as themselves, not as what they point to.
+func (s *storageSizes) walk(dir string) storageSize {
+	var out storageSize
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	add := func(x storageSize) {
+		mu.Lock()
+		out.size, out.files, out.modified = out.size+x.size, out.files+x.files, max(out.modified, x.modified)
+		mu.Unlock()
+	}
+	list, _ := os.ReadDir(dir)
+	for _, d := range list {
+		path := filepath.Join(dir, d.Name())
+		if !d.IsDir() {
+			if i, e := d.Info(); e == nil {
+				add(storageSize{i.Size(), i.ModTime().UnixMilli(), 1})
+			}
+			continue
+		}
+		select {
+		case storageSlots <- struct{}{}:
+			wg.Go(func() {
+				defer func() { <-storageSlots }()
+				add(s.walk(path))
+			})
+		default:
+			add(s.walk(path))
+		}
+	}
+	wg.Wait()
+	s.mu.Lock()
+	if s.dirs == nil {
+		s.dirs = map[string]storageSize{}
+	}
+	s.dirs[strings.ToLower(dir)] = out
+	s.mu.Unlock()
 	return out
 }
 
-func storageMeasure(root storageRoot, rels []string) []StorageEntry {
-	out := make([]StorageEntry, len(rels))
-	var wg sync.WaitGroup
-	for i, rel := range rels {
-		wg.Go(func() {
-			storageSlots <- struct{}{}
-			out[i] = storageEntry(root, rel)
-			<-storageSlots
-		})
+// of is what the folder at path holds; one made since the scan is measured now.
+func (s *storageSizes) of(path string) storageSize {
+	s.mu.Lock()
+	got, ok := s.dirs[strings.ToLower(path)]
+	s.mu.Unlock()
+	if !ok {
+		got = s.walk(path)
 	}
-	wg.Wait()
+	return got
+}
+
+// drop takes a deleted path out of the totals of the folders above it.
+func (s *storageSizes) drop(root, path string, gone storageSize) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := strings.ToLower(path)
+	maps.DeleteFunc(s.dirs, func(k string, _ storageSize) bool { return k == key || strings.HasPrefix(k, key+`\`) })
+	for up := filepath.Dir(key); len(up) > len(root); up = filepath.Dir(up) {
+		if t, ok := s.dirs[up]; ok {
+			t.size, t.files = t.size-gone.size, t.files-gone.files
+			s.dirs[up] = t
+		}
+	}
+}
+
+// storageMeasure describes paths inside a root, largest first.
+func (a *App) storageMeasure(root storageRoot, rels []string) []StorageEntry {
+	out := []StorageEntry{}
+	for _, rel := range rels {
+		path := filepath.Join(root.path, rel)
+		i, e := os.Lstat(path)
+		if e != nil {
+			continue
+		}
+		has := storageSize{i.Size(), i.ModTime().UnixMilli(), 1}
+		if i.IsDir() {
+			if has = a.storage.of(path); has.files == 0 {
+				has.modified = i.ModTime().UnixMilli()
+			}
+		}
+		kind, note := storageKind(root, rel)
+		out = append(out, StorageEntry{filepath.Base(path), path, i.IsDir(), has.size, has.files, has.modified, kind, note})
+	}
 	slices.SortFunc(out, func(x, y StorageEntry) int { return cmp.Compare(y.Size, x.Size) })
 	return out
+}
+
+// StorageScan measures everything again. Without force a scan from the last minute will do.
+func (a *App) StorageScan(force bool) {
+	age := time.Minute
+	if force {
+		age = 0
+	}
+	a.storage.scan(a.storageRoots(), age)
+}
+
+// scanStorage has the sizes ready before anyone asks, once ATC has finished starting.
+func (a *App) scanStorage() {
+	select {
+	case <-time.After(30 * time.Second):
+		a.storage.scan(a.storageRoots(), storageAnyAge)
+	case <-a.ctx.Done():
+	}
 }
 
 // StorageRoots lists the folders ATC and the agents fill, without their sizes.
@@ -272,7 +369,7 @@ func storageChildren(root storageRoot, rel string) ([]string, error) {
 	return out, e
 }
 
-// StorageFolder lists what is in a folder, largest first.
+// StorageFolder lists what is in a folder, largest first, with sizes from the last scan.
 func (a *App) StorageFolder(path string) ([]StorageEntry, error) {
 	root, rel, e := a.storageFind(path)
 	if e != nil {
@@ -282,13 +379,16 @@ func (a *App) StorageFolder(path string) ([]StorageEntry, error) {
 	if e != nil {
 		return nil, e
 	}
-	return storageMeasure(root, children), nil
+	a.storage.scan(a.storageRoots(), storageAnyAge)
+	return a.storageMeasure(root, children), nil
 }
 
 // StorageSuggested lists files made again when needed, and temporary ones unchanged for
 // a week.
 func (a *App) StorageSuggested() []StorageEntry {
 	defer timed("storage scan", 10*time.Second)()
+	// Afresh: a file counts as unused by when it last changed.
+	a.StorageScan(true)
 	out := []StorageEntry{}
 	for _, root := range a.storageRoots() {
 		rels := []string{}
@@ -310,7 +410,7 @@ func (a *App) StorageSuggested() []StorageEntry {
 		}
 		find("", 0)
 		unused := time.Now().Add(-tempUnused).UnixMilli()
-		for _, entry := range storageMeasure(root, rels) {
+		for _, entry := range a.storageMeasure(root, rels) {
 			if entry.Size > 0 && (entry.Kind == "safe" || entry.Modified < unused) {
 				out = append(out, entry)
 			}
@@ -342,6 +442,14 @@ func (a *App) storageDelete(path string, forGood bool) error {
 		return errors.New("still needed, so ATC does not delete it")
 	}
 	path = filepath.Join(root.path, rel)
+	i, e := os.Lstat(path)
+	if e != nil {
+		return e
+	}
+	gone := storageSize{size: i.Size(), files: 1}
+	if i.IsDir() {
+		gone = a.storage.of(path)
+	}
 	// Windows renames nothing that is open, so a folder in use fails here, whole.
 	probe := path + ".atc-delete"
 	if e := os.Rename(path, probe); e != nil {
@@ -353,10 +461,15 @@ func (a *App) storageDelete(path string, forGood bool) error {
 	if e := os.Rename(probe, path); e != nil {
 		return e
 	}
-	if !forGood {
-		return recycle(path)
+	if forGood {
+		e = os.RemoveAll(path)
+	} else {
+		e = recycle(path)
 	}
-	return os.RemoveAll(path)
+	if e == nil {
+		a.storage.drop(root.path, path, gone)
+	}
+	return e
 }
 
 var shFileOperation = windows.NewLazySystemDLL("shell32.dll").NewProc("SHFileOperationW")

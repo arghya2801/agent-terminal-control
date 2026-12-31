@@ -9,15 +9,13 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"atc/internal/core"
+	"atc/internal/pty"
 	"golang.org/x/sys/cpu"
-	"golang.org/x/sys/windows"
 )
 
 // The Bun that agent chats run on when none is on PATH. Bumping it means new hashes from
@@ -91,7 +89,8 @@ func findBun(look func(string) (string, error)) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	if older(v, bunMin) {
+	// A prerelease of the minimum is new enough.
+	if release, _, _ := strings.Cut(v, "-"); newer(bunMin, release) {
 		return "", fmt.Errorf("bun %s on PATH is older than %s", v, bunMin)
 	}
 	return bun, nil
@@ -99,25 +98,9 @@ func findBun(look func(string) (string, error)) (string, error) {
 
 func bunVersionOf(exe string) (string, error) {
 	cmd := exec.Command(exe, "--version")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = pty.Hidden()
 	b, e := cmd.Output()
 	return strings.TrimSpace(string(b)), e
-}
-
-// older compares dotted versions numerically; a pre-release suffix is ignored.
-func older(v, than string) bool {
-	a, b := strings.Split(strings.SplitN(v, "-", 2)[0], "."), strings.Split(than, ".")
-	for i := range b {
-		x, y := 0, 0
-		if i < len(a) {
-			x, _ = strconv.Atoi(a[i])
-		}
-		y, _ = strconv.Atoi(b[i])
-		if x != y {
-			return x < y
-		}
-	}
-	return false
 }
 
 // runtimeProgress reports a download to the page at most four times a second.

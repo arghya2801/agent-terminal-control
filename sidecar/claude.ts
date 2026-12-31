@@ -406,7 +406,7 @@ export class Claude implements AgentSession {
           const ev = promptOf(content);
           if (ev?.t === 'item') out({ t: 'item', item: { ...ev.item, id: m.uuid ?? `u${++this.n}`, parent } });
           // A resumed session has nothing from before its summary to rewind to.
-          if (ev?.t === 'item' && ev.item.tool === 'Compact' && out !== this.live) this.before.clear();
+          if (ev?.t === 'item' && ev.item.tool === 'Compact' && out !== this.live) this.before.clear(), (this.images = []);
           this.chain(m.uuid, parent, ev?.t === 'item' && ev.item.kind === 'user');
           return;
         }

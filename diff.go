@@ -9,10 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
-	"golang.org/x/sys/windows"
+	"atc/internal/pty"
 )
 
 const (
@@ -35,7 +34,7 @@ func (a *App) GitDiff(dir string) (*Diff, error) {
 	defer timed("git diff", 3*time.Second, "dir", dir)()
 	run := func(dir string, limit int64, args ...string) ([]byte, bool, error) {
 		cmd := exec.Command("git", append([]string{"-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-C", dir}, args...)...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+		cmd.SysProcAttr = pty.Hidden()
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
 		pipe, e := cmd.StdoutPipe()

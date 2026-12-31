@@ -9,7 +9,7 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import { jsonError, langOf, restoreEol } from '../agent/work';
   import CodeEditor from '../lib/CodeEditor.svelte';
-  import { configFiles, createConfigFile, readTextFile, writeTextFile } from '../lib/ipc';
+  import { configFiles, createConfigFile, readTextFile, subfolderConfigFiles, writeTextFile } from '../lib/ipc';
   import { mergeable, mergeMarkdown } from '../lib/mergeMarkdown';
   import Page from '../lib/Page.svelte';
   import { appState } from '../lib/stores.svelte';
@@ -18,7 +18,10 @@
   /** A project's CLAUDE.md, AGENTS.md, rules, Claude's memory of it and its settings (#388, #447). */
   let { path, name, onClose }: { path: string; name: string; onClose: () => void } = $props();
 
-  let files = $state<ConfigFile[] | null>(null);
+  let near = $state<ConfigFile[] | null>(null);
+  /** From the subfolders, which take seconds to read in a big project; null until then. */
+  let below = $state<ConfigFile[] | null>(null);
+  const files = $derived(near && [...near, ...(below ?? [])]);
   let at = $state('');
   let error = $state('');
   let saved = $state('');
@@ -49,9 +52,8 @@
 
   async function refresh() {
     try {
-      const got = await configFiles(path);
-      files = got;
-      if (!got.some((f) => f.path === at)) at = '';
+      const got = (near = await configFiles(path));
+      if (!files?.some((f) => f.path === at)) at = '';
       if (!at) await pick((got.find((f) => f.project && f.exists) ?? got.find((f) => f.exists))?.path ?? '');
       else if (drafts[at] && !dirty(at)) await read(at);
     } catch (e) {
@@ -80,7 +82,7 @@
   async function create(p: string) {
     try {
       await createConfigFile(p, path);
-      files = await configFiles(path);
+      near = await configFiles(path);
       await pick(p);
     } catch (e) {
       error = String(e);
@@ -122,7 +124,10 @@
     if (start.plain !== null && drafts[at]) drafts[at].text = start.head + mergeMarkdown(start.body, start.plain, md);
   }
 
-  onMount(() => void refresh());
+  onMount(() => {
+    void refresh();
+    void subfolderConfigFiles(path).then((got) => (below = got), (e) => ((below = []), (error = String(e))));
+  });
   onDestroy(() => {
     editor?.flush();
     for (const p of Object.keys(drafts)) if (!dirty(p)) delete drafts[p];
@@ -161,6 +166,7 @@
           </button>
         {/each}
       {/each}
+      {#if near && !below}<p class="muted looking" role="status">Looking in subfolders...</p>{/if}
     </nav>
     <section style:--mono={appState.settings?.ui.codeFontFamily?.trim() || appState.settings?.terminal.fontFamily}>
       {#if file && open}
@@ -243,6 +249,10 @@
     flex: 1;
     min-width: 0;
     flex-direction: column;
+  }
+  .looking {
+    margin: 16px 8px 0;
+    font-size: calc(12px * var(--ui-scale, 1));
   }
   .path {
     margin: 0;

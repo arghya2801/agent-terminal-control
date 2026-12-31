@@ -19,6 +19,7 @@
   import FindBar from './terminal/FindBar.svelte';
   import SettingsPanel from './settings/SettingsPanel.svelte';
   import UsagePanel from './usage/UsagePanel.svelte';
+  import StoragePage from './usage/StoragePage.svelte';
   import ShortcutsPanel from './settings/ShortcutsPanel.svelte';
   import ConfirmDialog from './lib/ConfirmDialog.svelte';
   import Icon from './lib/Icon.svelte';
@@ -202,7 +203,7 @@
       const command = (task?: string) => agentCommand(provider, session, o.chat, task);
       // A new session is found by what was not there before it started.
       const session = o.session ?? null;
-      const known = session ? [] : appState.index.projects.flatMap((p) => p.sessions.map(sessionKey));
+      const known = session ? [] : [...appState.sessions.keys()];
       await guard(async () => {
         await openTab(key, title, { cwd, account, initialCommand: park ? null : await command(o.task) }, projectKey, provider, known);
         if (isNew && park) parked.set(key, (task) => void guard(async () => sendText(key, await command(task))));
@@ -361,9 +362,7 @@
       let key: TabKey;
       if (t.kind === 'session') {
         key = `session:${t.provider}:${t.sessionId}`;
-        const label = appState.index.projects
-          .flatMap((p) => p.sessions)
-          .find((s) => s.id === t.sessionId && s.provider === t.provider)?.label;
+        const label = appState.sessions.get(`${t.provider}:${t.sessionId}`)?.session.label;
         await openAgent(key, label ?? providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { session: t.sessionId, chat: t.chat, terminal: !!t.terminal, account: t.account, resumeAt: t.resumeAt });
         if (t.title) setAgentTitle(key, t.title);
       } else if (t.kind === 'agent') {
@@ -372,7 +371,7 @@
         await openAgent(key, providerName(t.provider), t.cwd ?? '', t.projectKey, t.provider, { chat: t.chat, terminal: !!t.terminal, account: t.account });
       } else if (t.kind === 'shell' && t.project && t.projectKey) {
         key = `project:${t.projectKey}`;
-        const name = appState.index.projects.find((p) => p.key === t.projectKey)?.name ?? 'pwsh';
+        const name = appState.projects.get(t.projectKey)?.name ?? 'pwsh';
         await guard(() => openTab(key, name, { cwd: t.cwd }, t.projectKey));
       } else {
         // Fresh plain keys, so the counter cannot collide with a restored tab.
@@ -392,16 +391,12 @@
   }
   let showDebug = $state(false);
   let showFind = $state(false);
-  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup' | 'files';
+  type PageName = 'settings' | 'usage' | 'shortcuts' | 'setup' | 'files' | 'storage';
   let page = $state<PageName | null>(null);
-  let settingsAt = $state<string | undefined>();
   function openStorage() {
-    settingsAt = 's-storage';
-    page = 'settings';
+    side.page = null;
+    page = 'storage';
   }
-  $effect(() => {
-    if (page !== 'settings') settingsAt = undefined;
-  });
   /** Settings, setup and shortcuts open over the whole app, which waits behind them. */
   const popup = $derived(page === 'settings' || page === 'shortcuts' || page === 'setup');
   /** The folder of the tab in front. */
@@ -450,7 +445,7 @@
   const toggleSide = () => (side.open = !side.open);
   // One page at a time over the chat, but for a preview, which goes on top.
   $effect(() => {
-    if (side.page) untrack(() => (page === 'usage' || page === 'files') && (page = null));
+    if (side.page) untrack(() => (page === 'usage' || page === 'files' || page === 'storage') && (page = null));
   });
   function startViewerResize(e: PointerEvent) {
     const from = viewerWidth;
@@ -535,6 +530,7 @@
     tabSessions = all.map((t) => ({
       key: t.key,
       provider: t.provider,
+      chat: !!t.provider && !t.term,
       projectKey: t.projectKey,
       cwd: t.cwd,
       claudeName: t.claudeName,
@@ -628,11 +624,8 @@
     });
   }
   function newSessionOn(tab: TabKey, model: string) {
-    const id = tabToSession.get(tab);
-    for (const p of appState.index.projects) {
-      const s = p.sessions.find((x) => sessionKey(x) === id);
-      if (s) return freshFrom(p, s, model);
-    }
+    const at = appState.sessions.get(tabToSession.get(tab) ?? '');
+    if (at) freshFrom(at.project, at.session, model);
   }
 
   /** A copy of an OpenCode chat in a new tab, whole or up to before one of your messages,
@@ -708,7 +701,7 @@
   /** A folder as a project: the indexed one, else a new one named after the folder. */
   function folderProject(path: string): Project {
     const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-    return appState.index.projects.find((p) => p.key === projectKey(path)) ?? { key: projectKey(path), path, name, pinned: false, exists: true, lastActiveMs: 0, sessions: [] };
+    return appState.projects.get(projectKey(path)) ?? { key: projectKey(path), path, name, pinned: false, exists: true, lastActiveMs: 0, sessions: [] };
   }
 
   /** A folder that is not a project yet: pick it, then pick the agent to start there. */
@@ -814,8 +807,8 @@
   const shownSession = $derived(shown ? (tabToSession.get(shown.key) ?? null) : null);
   const shownWhere = $derived.by(() => {
     if (!shown) return [];
-    const branch = allSessions.find((s) => sessionKey(s) === shownSession)?.gitBranch;
-    return [appState.index.projects.find((p) => p.key === shown.projectKey)?.name, branch].filter((x): x is string => !!x);
+    const branch = appState.sessions.get(shownSession ?? '')?.session.gitBranch;
+    return [appState.projects.get(shown.projectKey ?? '')?.name, branch].filter((x): x is string => !!x);
   });
   $effect(() => setThemeProject(activeProject()?.path ?? ''));
   // Context changes when a transcript is written.
@@ -876,8 +869,7 @@
   }
   const namingTabs = $derived(new Set(tabs.filter((t) => naming.has(tabToSession.get(t.key) ?? '')).map((t) => t.key)));
   function nameTabs(keys: TabKey[]) {
-    const all = appState.index.projects.flatMap((p) => p.sessions);
-    const sessions = keys.flatMap((k) => all.filter((s) => sessionKey(s) === tabToSession.get(k)));
+    const sessions = keys.flatMap((k) => appState.sessions.get(tabToSession.get(k) ?? '')?.session ?? []);
     if (sessions.length) nameSessionsAndTabs(sessions);
     else appState.error = 'No open tab has a session to name yet';
   }
@@ -1005,7 +997,7 @@
 
   /** Built when the palette opens, from what is open and indexed at that moment. */
   function paletteCommands(): { all: Command[]; initial: Command[] } {
-    const projectName = (key: string | null) => appState.index.projects.find((p) => p.key === key)?.name;
+    const projectName = (key: string | null) => appState.projects.get(key ?? '')?.name;
     const tabCmds: Command[] = tabs.map((t) => ({
       id: `t:${t.key}`,
       label: t.title,
@@ -1138,7 +1130,7 @@
 
   function activeProject(): Project | undefined {
     const key = activeKey ? getTab(activeKey)?.projectKey : null;
-    return key ? appState.index.projects.find((p) => p.key === key) : undefined;
+    return key ? appState.projects.get(key) : undefined;
   }
 
   // One implementation of every chord, so a shortcut behaves identically whether focus
@@ -1594,6 +1586,9 @@
     {#if page === 'files' && filesOf}
       <ProjectFiles {...filesOf} onClose={() => (page = null)} />
     {/if}
+    {#if page === 'storage'}
+      <StoragePage openIds={tabs.flatMap((t) => tabToSession.get(t.key)?.split(':')[1] ?? [])} onClose={() => (page = null)} />
+    {/if}
     <SidePages tab={shown} changes={shown ? changes[shown.key] : null} />
     {#if showFind}
       <FindBar onClose={() => (showFind = false)} />
@@ -1680,13 +1675,13 @@
   {#if side.open}
     <aside class="viewer" aria-label="Overview" inert={popup}>
       <div class="resize" class:dragging={viewerDrag !== null} role="separator" aria-orientation="vertical" aria-label="Resize the overview" title="Drag to resize" onpointerdown={startViewerResize}></div>
-      <RightSidebar tab={shown} session={shownSession} changes={shown ? changes[shown.key] : null} onUsage={openUsage} onStorage={openStorage} onFiles={activeFolder ? () => openFiles(activeFolder!.path, activeFolder!.name) : undefined} />
+      <RightSidebar tab={shown} session={shownSession} changes={shown ? changes[shown.key] : null} copied={!!shown && copiedId === shown.key} onCopySession={() => shown && void copySessionId(shown.key)} onUsage={openUsage} onStorage={openStorage} onFiles={activeFolder ? () => openFiles(activeFolder!.path, activeFolder!.name) : undefined} />
     </aside>
   {/if}
 
   <!-- Popups, outside everything they make inert. -->
   {#if page === 'settings'}
-    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} onConnect={connectProvider} project={activeProject()?.path ?? ''} section={settingsAt} openIds={tabs.flatMap((t) => tabToSession.get(t.key)?.split(':')[1] ?? [])} />
+    <SettingsPanel onClose={() => (page = null)} onSetup={() => (page = 'setup')} onSignIn={signIn} onConnect={connectProvider} project={activeProject()?.path ?? ''} />
   {:else if page === 'setup'}
     <SetupPanel onClose={() => (page = null)} onSettings={() => (page = 'settings')} />
   {:else if page === 'shortcuts'}

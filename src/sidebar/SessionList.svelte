@@ -73,8 +73,7 @@
   const pinned = $derived(new Set(appState.settings?.projects.pinnedSessions ?? []));
   const pinnedRows = $derived.by(() => {
     if (!pins) return [];
-    const byKey = new Map(appState.index.projects.flatMap((p) => p.sessions.map((s) => [sessionKey(s), { project: p, session: s }] as const)));
-    return [...pinned].flatMap((k) => (archived.has(k) ? [] : (byKey.get(k) ?? [])));
+    return [...pinned].flatMap((k) => (archived.has(k) ? [] : (appState.sessions.get(k) ?? [])));
   });
   async function togglePin(key: string) {
     if (!appState.settings) return;
@@ -144,11 +143,8 @@
   /** Each hit with its session from the index; hits the index does not list are dropped. */
   const found = $derived(
     hits.flatMap((h) => {
-      for (const p of appState.index.projects) {
-        const s = p.sessions.find((x) => sessionKey(x) === h.session);
-        if (s) return [{ ...h, project: p, meta: s }];
-      }
-      return [];
+      const at = appState.sessions.get(h.session);
+      return at ? [{ ...h, project: at.project, meta: at.session }] : [];
     }),
   );
 

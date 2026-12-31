@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { edited, FIELDS, read, type Field, type Json } from '../lib/claudeSettings';
   import { configFiles, createConfigFile, readTextFile, writeTextFile } from '../lib/ipc';
+  import { loadClaudeSettings } from '../lib/limits.svelte';
 
   // Claude Code's own settings.json, not ATC's: each change is written at once, over what the
   // file holds then, so an edit made elsewhere meanwhile is kept.
@@ -34,6 +35,7 @@
       return;
     }
     await load();
+    void loadClaudeSettings();
   }
   function setNumber(f: Field, input: HTMLInputElement) {
     if (input.value === '') return void set(f, undefined);

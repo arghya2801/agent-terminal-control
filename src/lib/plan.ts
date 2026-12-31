@@ -118,6 +118,14 @@ export function codexLimits(plan: Record<string, unknown>): PlanLimit[] {
   });
 }
 
+/** A limit's name for a small box: "Session", "Week", "Week (Opus)". */
+export function limitName(l: PlanLimit): string {
+  const [name, span] = l.label.split(' · ');
+  if (!span) return name.replace(/^Current (\w)/, (_, c: string) => c.toUpperCase()).replace(' (all models)', '');
+  const window = l.windowMinutes === 300 ? 'Session' : l.windowMinutes === 10080 ? 'Week' : span;
+  return /^codex$/i.test(name) ? window : `${window} (${name})`;
+}
+
 /** One reading of a limit: when, and how much of it was used. */
 export interface Reading {
   t: number;

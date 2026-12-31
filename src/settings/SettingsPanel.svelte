@@ -4,8 +4,8 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
-  import { enabledAgents, providerName, PROVIDERS, sessionKey, setAgent } from '../lib/agents';
+  import { onDestroy, onMount } from 'svelte';
+  import { enabledAgents, providerName, PROVIDERS, setAgent } from '../lib/agents';
   import { fuzzyScore } from '../lib/fuzzy';
   import Page from '../lib/Page.svelte';
   import SectionNav from '../lib/SectionNav.svelte';
@@ -14,7 +14,6 @@
   import ConfigSection from './ConfigSection.svelte';
   import KeysSection from './KeysSection.svelte';
   import SecretsSection from './SecretsSection.svelte';
-  import StorageSection from './StorageSection.svelte';
   import ProfilesRow from './ProfilesRow.svelte';
   import ThemeEditor from './ThemeEditor.svelte';
   import { findTheme } from '../lib/themes';
@@ -26,7 +25,7 @@
   import { cssVariables } from '../lib/theme';
   import type { Account, AgentProvider, Settings } from '../types';
 
-  let { onClose, onSetup, onSignIn, onConnect, project = '', section, openIds = [] }: { onClose: () => void; onSetup: () => void; onSignIn: (a: Account) => void; onConnect: () => void; project?: string; /** Opens on this section. */ section?: string; /** The sessions open in tabs. */ openIds?: string[] } = $props();
+  let { onClose, onSetup, onSignIn, onConnect, project = '' }: { onClose: () => void; onSetup: () => void; onSignIn: (a: Account) => void; onConnect: () => void; project?: string } = $props();
 
   const SECTIONS = [
     { id: 's-general', label: 'General' },
@@ -43,7 +42,6 @@
     { id: 's-config', label: 'Config' },
     { id: 's-names', label: 'Names' },
     { id: 's-keys', label: 'Keyboard' },
-    { id: 's-storage', label: 'Storage' },
     { id: 's-advanced', label: 'Advanced' },
     { id: 's-about', label: 'About' },
   ];
@@ -203,7 +201,7 @@
    * two per row (three in Agents, under a header row of its own).
    */
   // Back from Get a token, the new account waits in the Accounts tab.
-  let tab = $state(accountState.draft ? 's-accounts' : untrack(() => section ?? lastTab));
+  let tab = $state(accountState.draft ? 's-accounts' : lastTab);
   let query = $state('');
   function pick(id: string) {
     tab = lastTab = id;
@@ -258,10 +256,8 @@
 
   function sessionLabel(id: string): string {
     const shortId = id.slice(id.indexOf(':') + 1, id.indexOf(':') + 9);
-    for (const p of appState.index.projects) {
-      if (p.sessions.some((s) => sessionKey(s) === id)) return `${p.name} · ${shortId}`;
-    }
-    return shortId;
+    const at = appState.sessions.get(id);
+    return at ? `${at.project.name} · ${shortId}` : shortId;
   }
 </script>
 
@@ -797,15 +793,6 @@
 
       <h2 id="s-keys">Keyboard</h2>
       <KeysSection bind:keys={draft.ui.keys} />
-
-      <h2 id="s-storage">Storage</h2>
-      {#if query.trim()}
-        <div class="grid">
-          <span>Free disk space</span>
-          <div class="check"><button class="btn" onclick={() => pick('s-storage')}>Show folders</button><span class="muted">Clean up what ATC, Claude Code and Codex keep on disk</span></div>
-        </div>
-      {/if}
-      <StorageSection active={tab === 's-storage' && !query.trim()} {openIds} />
 
       <h2 id="s-advanced">Advanced</h2>
       <div class="grid">

@@ -19,6 +19,8 @@ export function handoffPrompt(s: Pick<SessionMeta, 'provider' | 'id' | 'file'>, 
 export interface TabRef {
   key: TabKey;
   provider?: AgentProvider | null;
+  /** ATC's own chat, which is told its session, so nothing is guessed for it. */
+  chat?: boolean;
   boundSession?: string | null;
   existingSessions?: string[];
   projectKey: string | null;
@@ -39,13 +41,13 @@ export function resolveSessions(tabs: TabRef[], projects: Project[]): Map<TabKey
   const plain = sessions.map(({ session }) => session);
   for (const tab of tabs) {
     const bound = out.get(tab.key);
-    const moved = bound ? resumedInto(tab, bound, plain, claimed) : null;
+    const moved = bound && !tab.chat ? resumedInto(tab, bound, plain, claimed) : null;
     if (moved) { out.set(tab.key, moved); claimed.add(moved); }
   }
   const candidates = new Map<TabKey, string[]>();
   for (const tab of tabs) {
     const provider = tab.provider ?? (tab.key.startsWith('claude:') ? 'claude' : null);
-    if (!provider || out.has(tab.key) || (!tab.cwd && !tab.projectKey)) continue;
+    if (!provider || tab.chat || out.has(tab.key) || (!tab.cwd && !tab.projectKey)) continue;
     let mine = sessions.filter(({ project, session: s }) => s.provider === provider &&
       (s.cwd && tab.cwd ? samePath(s.cwd, tab.cwd) : !s.cwd &&
         ((tab.projectKey && project.key === tab.projectKey) ||

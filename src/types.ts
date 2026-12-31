@@ -1,8 +1,8 @@
 export type AgentProvider = import('../sidecar/protocol').Provider;
 
-/** Mirrors the Go types in src-tauri/src/pty. Keep the two in sync by hand. */
+/** Mirrors the Go types in internal/pty. Keep the two in sync by hand. */
 
-/** Output and lifecycle share one ordered stream — see PtyEvent in session.rs. */
+/** Output and lifecycle share one ordered stream — see internal/pty. */
 export type PtyEvent =
   | { t: 'o'; d: string }
   | { t: 'x'; code: number | null }
@@ -164,6 +164,8 @@ export interface Settings {
     groupByBranch: boolean;
     /** Which list the sidebar shows. Unknown values read as sessions. */
     sidebarView: string;
+    /** How the overview shows CPU, memory and disk: `tiles`, `bars` or `line`. */
+    machineView: string;
     /** `on`, `off`, or anything else to follow Windows' "Show animations". */
     animations: string;
     /** Multiplies animation speed: 2 is twice as fast, 0.5 half. */
@@ -328,7 +330,7 @@ export interface TerminalSettings {
   gpuTabs: number;
 }
 
-/** Mirrors `CostRow` in src-tauri/src/index/cost.rs. */
+/** Mirrors the rows `Costs.Rows` makes in internal/core/costs.go. */
 export interface CostRow {
   provider: AgentProvider;
   totalTokens: number;

@@ -1,8 +1,9 @@
 import { enabledAgents } from './agents';
 import { appState } from './stores.svelte';
-import { claudeUsage, codexUsage, limitsHistory, usageContext, usageCosts, usageHistoryError } from './ipc';
+import { claudeUsage, codexUsage, configFiles, readTextFile, limitsHistory, usageContext, usageCosts, usageHistoryError } from './ipc';
 import { codexLimits, planLimits, type PlanLimit } from './plan';
 import { dailyTotals, localDay } from './costs';
+import type { Json } from './claudeSettings';
 import type { CostRow } from '../types';
 
 /**
@@ -30,6 +31,8 @@ class PlanState {
   /** Past readings, for how fast each limit fills (#27, #161). */
   claudeHistory = $state.raw<{ t: number; limits: PlanLimit[] }[]>([]);
   codexHistory = $state.raw<{ t: number; limits: PlanLimit[] }[]>([]);
+  /** Claude Code's own settings.json. */
+  claudeSettings = $state.raw<Json>({});
   /** How full each session's context window is, by `provider:sessionId`. */
   context = $state.raw<Record<string, { used: number; window: number; first?: number }>>({});
 }
@@ -78,6 +81,15 @@ export async function loadLimitsHistory() {
     planState.codexHistory = read('codex', codexLimits);
   } catch {
     // No history yet means no forecast, not an error.
+  }
+}
+
+export async function loadClaudeSettings() {
+  try {
+    const f = (await configFiles('')).find((c) => c.label === 'Claude settings');
+    planState.claudeSettings = f?.exists ? JSON.parse((await readTextFile(f.path)).trim() || '{}') : {};
+  } catch {
+    // Settings > Claude says why it can't be read.
   }
 }
 

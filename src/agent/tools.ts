@@ -90,7 +90,7 @@ const TOOLS: Record<string, (key: TabKey, args: any) => string | Promise<string>
 /** The folder a chat's kept secrets belong to. */
 export const secretFolder = (key: TabKey) => {
   const t = getTab(key);
-  return appState.index.projects.find((p) => p.key === t?.projectKey)?.path ?? t?.cwd;
+  return appState.projects.get(t?.projectKey ?? '')?.path ?? t?.cwd;
 };
 /** What an agent reads about a secret handed to it. */
 export const secretNote = (key: TabKey, path: string) =>
