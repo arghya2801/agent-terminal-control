@@ -6,6 +6,9 @@ Add a line under **Unreleased** in each PR. When cutting a release, rename that 
 
 ## [Unreleased]
 
+### Fixed
+- Updating OpenCode from ATC now works on a network where `curl` cannot check certificate revocation, such as behind some company proxies. For an OpenCode installed in `~/.opencode/bin`, ATC downloads the new version itself and checks its SHA-256, instead of running `opencode update`. Other installs still use `opencode update`. (#494)
+
 ## [0.8.5-beta.2] - 2026-12-31
 
 ### Added

@@ -28,9 +28,14 @@ type release struct {
 }
 
 func latestRelease() (release, error) {
+	return fetchRelease("https://api.github.com/repos/arghya2801/agent-terminal-control/releases/latest")
+}
+
+// fetchRelease reads a GitHub "latest release" API URL into a release.
+func fetchRelease(url string) (release, error) {
 	var r release
 	c := http.Client{Timeout: 15 * time.Second}
-	res, e := c.Get("https://api.github.com/repos/arghya2801/agent-terminal-control/releases/latest")
+	res, e := c.Get(url)
 	if e != nil {
 		return r, e
 	}
