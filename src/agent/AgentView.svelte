@@ -24,6 +24,7 @@
   import { cacheTtl, formatTokens, switchNote } from '../lib/costs';
   import { modelInputPrices } from '../lib/ipc';
   import { accountLabel, accountState, appState, runtimeDownload, saveSettings } from '../lib/stores.svelte';
+  import { viewer } from '../lib/viewed.svelte';
   const mb = (n: number) => Math.round(n / 1e6);
   import type { Answer, BackgroundTask, ChatItem, Model } from '../../sidecar/protocol';
   import type { AgentProvider, TabKey } from '../types';
@@ -450,7 +451,7 @@
                   {#if canRewind(p)}<button class="act" onclick={() => (rewinding = p)} title="Rewind: go back to before this message" aria-label="Rewind"><Icon name="rewind" size={13} /></button>{/if}
                 </div>
                 {#if p.images?.length}
-                  <div class="pics">{#each p.images as src, k (k)}<img {src} alt="Sent with the message" />{/each}</div>
+                  <div class="pics">{#each p.images as src, k (k)}<button onclick={() => (viewer.shown = { title: 'Image', kind: 'image', text: src })} title="Open the image" aria-label="Open the image"><img {src} alt="Sent with the message" /></button>{/each}</div>
                 {/if}
                 {#if p.text}<Said text={p.text} />{/if}
               </div>
@@ -840,7 +841,19 @@
   .pics:last-child {
     margin-bottom: 4px;
   }
+  .pics button {
+    padding: 0;
+    border: none;
+    border-radius: calc(10px * var(--radius-scale, 1));
+    background: none;
+    cursor: zoom-in;
+  }
+  .pics button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   .pics img {
+    display: block;
     max-height: 180px;
     max-width: 280px;
     border-radius: calc(10px * var(--radius-scale, 1));
