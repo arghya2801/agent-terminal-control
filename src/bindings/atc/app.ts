@@ -397,8 +397,8 @@ export function SearchTranscripts(query: string): $CancellablePromise<$models.Hi
 }
 
 /**
- * SecretGive writes a secret to a new file only this Windows user can read and returns its
- * path. An empty value takes the one kept for the project.
+ * SecretGive writes a secret to a file only this Windows user can read and returns its path,
+ * the same one each time. An empty value takes the one kept for the project.
  */
 export function SecretGive(project: string, name: string, value: string, keep: boolean): $CancellablePromise<string> {
     return $Call.ByID(261957048, project, name, value, keep);
