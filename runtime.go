@@ -2,11 +2,8 @@ package main
 
 import (
 	"archive/zip"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path"
@@ -148,8 +145,8 @@ func ensureBun(config string, progress func(got, total int64)) (string, error) {
 	archive := exe + ".zip.part"
 	defer os.Remove(dir) // only if a failure left it empty; runs after the archive is gone
 	defer os.Remove(archive)
-	if e := downloadBun(fmt.Sprintf(bunURL, bunVersion, build.asset), archive, build.sha256, progress); e != nil {
-		return "", e
+	if e := download(fmt.Sprintf(bunURL, bunVersion, build.asset), archive, build.sha256, progress); e != nil {
+		return "", fmt.Errorf("downloading Bun: %w", e)
 	}
 	if e := unzipOne(archive, "bun.exe", exe); e != nil {
 		return "", e
@@ -166,35 +163,6 @@ func ensureBun(config string, progress func(got, total int64)) (string, error) {
 		}
 	}
 	return exe, nil
-}
-
-// downloadBun is updates.go's download plus a checksum and progress.
-func downloadBun(url, to, sum string, progress func(got, total int64)) error {
-	client := &http.Client{Timeout: 10 * time.Minute}
-	res, e := client.Get(url)
-	if e != nil {
-		return fmt.Errorf("downloading Bun: %w", e)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("downloading Bun: HTTP %d", res.StatusCode)
-	}
-	f, e := os.Create(to)
-	if e != nil {
-		return e
-	}
-	h := sha256.New()
-	_, e = io.Copy(io.MultiWriter(f, h, &counter{total: res.ContentLength, progress: progress}), res.Body)
-	if ce := f.Close(); e == nil {
-		e = ce
-	}
-	if e != nil {
-		return fmt.Errorf("downloading Bun: %w", e)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		return fmt.Errorf("the downloaded Bun failed its checksum (got %s)", got)
-	}
-	return nil
 }
 
 type counter struct {
