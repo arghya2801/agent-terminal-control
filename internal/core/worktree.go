@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,7 +64,9 @@ func project(dir string, settings Object) (path, branch string) {
 	if f := filepath.Join(ConfigDir(), "worktrees.json"); links.file != f {
 		links.file, links.repo = f, map[string]string{}
 		if b, e := os.ReadFile(f); e == nil {
-			_ = json.Unmarshal(b, &links.repo)
+			if e := json.Unmarshal(b, &links.repo); e != nil {
+				slog.Warn("worktrees.json not read", "error", e)
+			}
 		}
 		if links.repo == nil {
 			links.repo = map[string]string{}
@@ -75,7 +78,9 @@ func project(dir string, settings Object) (path, branch string) {
 		repo = Resolve(repo)
 		if links.repo[key] != repo {
 			links.repo[key] = repo
-			_ = Save(links.file, links.repo)
+			if e := Save(links.file, links.repo); e != nil {
+				slog.Warn("worktrees.json not saved", "error", e)
+			}
 		}
 	} else if !IsDir(dir) {
 		repo, root = links.repo[key], dir

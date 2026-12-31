@@ -531,9 +531,12 @@ Beside it:
   }
   ```
 
-- **`accounts.dat`**, **`usage-history.json`**, **`limits-history.jsonl`**, **`atc.log`**
-  and **`sidecar.log`** are ATC's own: Claude account secrets, usage kept after Claude
-  deletes old transcripts, plan-limit readings, and logs.
+- **`accounts.dat`**, **`usage-history.json`** and **`limits-history.jsonl`** are ATC's own:
+  Claude account secrets, usage kept after Claude deletes old transcripts, and plan-limit
+  readings.
+- **`atc.log`** is the app's log, two days of it, **`sidecar.log`** that of the process that
+  runs the chats, and **`crash.log`** what a crash printed; the next start moves it to
+  **`crash.old.log`**. If ATC closes by itself, start it again and read the end of `atc.log`.
 
 Local token totals include linked child-agent usage. Cached input and reasoning are
 subsets, not extra tokens. Costs are baseline API-price equivalents, not subscription
