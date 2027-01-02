@@ -29,6 +29,7 @@ type sidecar struct {
 	mu       sync.Mutex
 	wmu      sync.Mutex // orders writes to stdin
 	cmd      *exec.Cmd
+	job      *pty.Job // the sidecar and every CLI it starts
 	stdin    io.WriteCloser
 	channels map[string]string        // session id -> its event channel
 	closing  map[string]chan struct{} // sessions AgentClose is waiting on, closed at their exit
@@ -259,17 +260,18 @@ func (s *sidecar) start(a *App) error {
 		return fmt.Errorf("starting the agent sidecar: %w", e)
 	}
 	slog.Info("sidecar started", "pid", cmd.Process.Pid, "runtime", runtime, "script", script)
-	s.cmd, s.stdin = cmd, stdin
+	job := pty.Contain(cmd.Process)
+	s.cmd, s.job, s.stdin = cmd, job, stdin
 	if s.channels == nil {
 		s.channels = map[string]string{}
 	}
-	go s.read(a, cmd, stdout)
+	go s.read(a, cmd, job, stdout)
 	return nil
 }
 
 // read routes each `{id, ev}` line to its session's channel. When the sidecar dies, every
 // session hears about it and the next session starts a new one.
-func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
+func (s *sidecar) read(a *App, cmd *exec.Cmd, job *pty.Job, stdout io.Reader) {
 	started := time.Now()
 	r := bufio.NewReader(stdout)
 	for {
@@ -312,7 +314,7 @@ func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
 	crashed := s.cmd == cmd
 	if crashed {
 		gone = s.channels
-		s.cmd, s.stdin, s.channels = nil, nil, map[string]string{}
+		s.cmd, s.job, s.stdin, s.channels = nil, nil, nil, map[string]string{}
 		s.releaseClosing()
 	}
 	s.mu.Unlock()
@@ -322,9 +324,9 @@ func (s *sidecar) read(a *App, cmd *exec.Cmd, stdout io.Reader) {
 	} else {
 		slog.Info("sidecar ended", end...)
 	}
-	// Codex app-servers the dead sidecar started still name it as their parent.
+	// Codex app-servers the dead sidecar started are still in its job.
 	if crashed {
-		pty.KillTree(uint32(cmd.Process.Pid))
+		job.Kill()
 	}
 	for _, channel := range gone {
 		a.emit(channel, core.Object{"t": "exit", "message": "The agent sidecar stopped. sidecar.log in the config folder says why."})
@@ -367,10 +369,10 @@ func (s *sidecar) write(v any) error {
 // left of its process tree goes.
 func (s *sidecar) stop() {
 	s.mu.Lock()
-	cmd, stdin := s.cmd, s.stdin
+	cmd, job, stdin := s.cmd, s.job, s.stdin
 	// Cleared now, not when read sees the exit: an AgentOpen meanwhile starts a new sidecar
 	// instead of writing to this one's closed pipe (#226).
-	s.cmd, s.stdin, s.channels = nil, nil, map[string]string{}
+	s.cmd, s.job, s.stdin, s.channels = nil, nil, nil, map[string]string{}
 	s.releaseClosing()
 	s.mu.Unlock()
 	if cmd == nil {
@@ -384,8 +386,9 @@ func (s *sidecar) stop() {
 	case <-time.After(2 * time.Second):
 		slog.Warn("sidecar still running after 2 s, so it is killed", "pid", cmd.Process.Pid)
 	}
-	// A CLI that outlived Node still names it as its parent.
-	pty.KillTree(uint32(cmd.Process.Pid))
+	// A CLI that outlived Node is still in its job. KillTree can't be used here: the
+	// sidecar has usually exited, and Windows may have given its id to another program.
+	job.Kill()
 }
 
 // releaseClosing lets every waiting AgentClose return. Call with mu held.

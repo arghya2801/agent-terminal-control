@@ -501,13 +501,26 @@ func ChildEnv(drop ...string) []string {
 	return env
 }
 
+// KillTree ends a running process and its descendants. Windows reuses process ids and
+// never updates a process's parent id, so a process whose own parent is long gone can name
+// pid as its parent: only processes created after their parent count as its children. A
+// pid that is no longer running is left alone, since it may already be someone else's.
 func KillTree(pid uint32) {
+	born, ok := created(pid)
+	if !ok {
+		return
+	}
 	entries := Children()
-	var kill func(uint32)
-	kill = func(id uint32) {
+	seen := map[uint32]bool{}
+	var kill func(uint32, int64)
+	kill = func(id uint32, born int64) {
+		seen[id] = true
 		for _, p := range entries {
-			if p.ParentProcessID == id && p.ProcessID != id {
-				kill(p.ProcessID)
+			if p.ParentProcessID != id || seen[p.ProcessID] {
+				continue
+			}
+			if c, ok := created(p.ProcessID); ok && c >= born {
+				kill(p.ProcessID, c)
 			}
 		}
 		if h, e := windows.OpenProcess(windows.PROCESS_TERMINATE, false, id); e == nil {
@@ -515,7 +528,66 @@ func KillTree(pid uint32) {
 			windows.CloseHandle(h)
 		}
 	}
-	kill(pid)
+	kill(pid, born)
+}
+
+// created is when a running process started, in nanoseconds since 1601.
+func created(pid uint32) (int64, bool) {
+	h, e := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if e != nil {
+		return 0, false
+	}
+	defer windows.CloseHandle(h)
+	var c, x, k, u windows.Filetime
+	if windows.GetProcessTimes(h, &c, &x, &k, &u) != nil {
+		return 0, false
+	}
+	return c.Nanoseconds(), true
+}
+
+// Job holds a process and everything it starts, so they end together even after the
+// process itself has exited and its id has gone to another program.
+type Job struct {
+	h    windows.Handle
+	once sync.Once
+}
+
+// Contain puts a just-started process in a new job. Processes it starts from then on join
+// the job too, and closing ATC ends them. It returns nil if Windows refuses.
+func Contain(p *os.Process) *Job {
+	h, e := windows.CreateJobObject(nil, nil)
+	if e != nil {
+		return nil
+	}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, e := windows.SetInformationJobObject(h, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); e != nil {
+		windows.CloseHandle(h)
+		return nil
+	}
+	// os.Process holds a handle until Wait, so this pid is still p.
+	ph, e := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(p.Pid))
+	if e != nil {
+		windows.CloseHandle(h)
+		return nil
+	}
+	defer windows.CloseHandle(ph)
+	if e := windows.AssignProcessToJobObject(h, ph); e != nil {
+		windows.CloseHandle(h)
+		return nil
+	}
+	return &Job{h: h}
+}
+
+// Kill ends every process still in the job. It is safe to call more than once, and on nil.
+func (j *Job) Kill() {
+	if j == nil {
+		return
+	}
+	j.once.Do(func() {
+		windows.TerminateJobObject(j.h, 1)
+		windows.CloseHandle(j.h)
+	})
 }
 
 var nextID atomic.Uint64

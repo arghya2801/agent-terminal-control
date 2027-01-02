@@ -193,6 +193,7 @@ type limitsClient struct {
 	request sync.Mutex
 	mu      sync.Mutex
 	child   *exec.Cmd
+	job     *pty.Job
 	cancel  context.CancelFunc
 }
 
@@ -202,9 +203,7 @@ func (c *limitsClient) stop() {
 	if c.cancel != nil {
 		c.cancel()
 	}
-	if c.child != nil && c.child.Process != nil {
-		pty.KillTree(uint32(c.child.Process.Pid))
-	}
+	c.job.Kill()
 }
 func (c *limitsClient) read(s core.Object) (any, error) {
 	c.request.Lock()
@@ -238,6 +237,7 @@ func (c *limitsClient) read(s core.Object) (any, error) {
 	}
 	c.mu.Lock()
 	c.child = cmd
+	c.job = pty.Contain(cmd.Process)
 	c.cancel = cancel
 	c.mu.Unlock()
 	defer func() {
@@ -246,6 +246,7 @@ func (c *limitsClient) read(s core.Object) (any, error) {
 		cmd.Wait()
 		c.mu.Lock()
 		c.child = nil
+		c.job = nil
 		c.cancel = nil
 		c.mu.Unlock()
 	}()
